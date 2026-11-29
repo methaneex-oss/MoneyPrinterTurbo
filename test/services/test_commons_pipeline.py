@@ -15,9 +15,18 @@ def test_commons_image_source_renders_and_persists_attribution():
         "title": "File:Example.jpg",
     }
     with (
-        patch("app.services.material.image_materials.search_commons_images", return_value=[candidate]) as search,
-        patch("app.services.material.image_materials.download_commons_image", return_value="/tmp/example.jpg"),
-        patch("app.services.material._render_openai_image_video", return_value="/tmp/example.mp4") as render,
+        patch(
+            "app.services.material.image_materials.search_commons_images",
+            return_value=[candidate],
+        ) as search,
+        patch(
+            "app.services.material.image_materials.download_commons_image",
+            return_value="/tmp/example.jpg",
+        ),
+        patch(
+            "app.services.material._render_openai_image_video",
+            return_value="/tmp/example.mp4",
+        ) as render,
         patch("app.services.material._persist_material_sources") as persist,
     ):
         result = material._download_videos_commons_images_on_demand(
@@ -31,7 +40,9 @@ def test_commons_image_source_renders_and_persists_attribution():
 
     assert result == ["/tmp/example.mp4"]
     search.assert_called_once_with("example subject", limit=3)
-    render.assert_called_once_with("/tmp/example.jpg", 5, image_motion=ImageMotion.static)
+    render.assert_called_once_with(
+        "/tmp/example.jpg", 5, image_motion=ImageMotion.static
+    )
     persist.assert_called_once()
     record = persist.call_args.args[1][0]
     assert record["provider"] == "wikimedia_commons"
