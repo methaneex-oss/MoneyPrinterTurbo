@@ -83,6 +83,55 @@ class TestCommonsImageRetrieval(unittest.TestCase):
         self.assertEqual(result, "")
         response.close.assert_called_once()
 
+    def test_download_http_failure_is_skipped(self):
+        response = Mock()
+        response.raise_for_status.side_effect = requests.HTTPError("404")
+        response.headers = {}
+        with patch(
+            "app.services.image_materials.requests.get", return_value=response
+        ):
+            self.assertEqual(
+                image_materials.download_commons_image(
+                    {"url": "https://upload.wikimedia.org/test.jpg"},
+                    "/tmp/commons-test",
+                ),
+                "",
+            )
+        response.close.assert_called_once()
+
+    def test_download_rejects_images_over_pixel_limit(self):
+        buffer = io.BytesIO()
+        Image.new("RGB", (4, 3), "red").save(buffer, format="JPEG")
+        data = buffer.getvalue()
+        response = Mock()
+        response.headers = {
+            "Content-Type": "image/jpeg",
+            "Content-Length": str(len(data)),
+        }
+        response.status_code = 200
+        response.iter_content.return_value = iter([data])
+        oversized_image = Mock()
+        oversized_image.width = image_materials.MAX_IMAGE_PIXELS + 1
+        oversized_image.height = 1
+        oversized_image.verify.return_value = None
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch(
+                    "app.services.image_materials.requests.get",
+                    return_value=response,
+                ),
+                patch(
+                    "app.services.image_materials.Image.open",
+                    return_value=oversized_image,
+                ),
+            ):
+                result = image_materials.download_commons_image(
+                    {"url": "https://upload.wikimedia.org/test.jpg"}, directory
+                )
+            self.assertEqual(result, "")
+            self.assertEqual(list(Path(directory).iterdir()), [])
+        response.close.assert_called_once()
+
     def test_download_network_error_is_skipped(self):
         with patch(
             "app.services.image_materials.requests.get",
