@@ -49,3 +49,18 @@ def test_commons_image_source_renders_and_persists_attribution():
     assert record["license"] == "CC BY-SA 4.0"
     assert record["artist"] == "Example creator"
     assert record["license_url"] == "https://creativecommons.org/licenses/by-sa/4.0/"
+
+def test_download_videos_dispatches_commons_source():
+    with patch(
+        "app.services.material._download_videos_commons_images_on_demand",
+        return_value=["/tmp/commons.mp4"],
+    ) as commons:
+        result = material.download_videos(
+            task_id="commons-dispatch",
+            search_terms=["subject"],
+            source="commons",
+            audio_duration=5,
+            max_clip_duration=5,
+        )
+    assert result == ["/tmp/commons.mp4"]
+    commons.assert_called_once()
