@@ -49,7 +49,7 @@ def storage_root() -> Path:
 
 
 def _copy_missing_resource(source: Path, target: Path) -> None:
-    """原子补齐内置资源；并发启动和升级都不覆盖用户已有的文件。"""
+    """补齐内置资源并保留用户文件；不支持硬链接时使用独占复制。"""
     if target.exists():
         return
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -65,6 +65,25 @@ def _copy_missing_resource(source: Path, target: Path) -> None:
                 os.link(temporary, target)
         except FileExistsError:
             pass
+        except OSError:
+            if os.name == "nt":
+                raise
+            try:
+                destination_fd = os.open(
+                    target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666
+                )
+            except FileExistsError:
+                pass
+            else:
+                try:
+                    with os.fdopen(destination_fd, "wb") as destination, open(
+                        temporary, "rb"
+                    ) as origin:
+                        shutil.copyfileobj(origin, destination)
+                        destination.flush()
+                except BaseException:
+                    target.unlink(missing_ok=True)
+                    raise
     finally:
         Path(temporary).unlink(missing_ok=True)
 
