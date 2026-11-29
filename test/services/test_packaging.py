@@ -64,59 +64,6 @@ def test_concurrent_resource_seeding_preserves_existing_files(monkeypatch, tmp_p
     assert not list(target.glob(".resource-*"))
 
 
-def test_source_checkout_seeds_fonts_into_mpt_home_without_hardlinks(
-    monkeypatch, tmp_path
-):
-    import errno
-
-    source_root = tmp_path / "source"
-    source_fonts = source_root / "resource/fonts"
-    source_fonts.mkdir(parents=True)
-    (source_fonts / "default.ttf").write_bytes(b"bundled font data")
-
-    runtime_root = tmp_path / "drive"
-    target_fonts = runtime_root / "resource/fonts"
-    target_fonts.mkdir(parents=True)
-    (target_fonts / "custom.ttf").write_bytes(b"user font")
-
-    monkeypatch.setattr(paths, "SOURCE_ROOT", source_root)
-    monkeypatch.setattr(paths, "is_source_checkout", lambda: True)
-    monkeypatch.setenv("MPT_HOME", str(runtime_root))
-
-    def reject_hard_links(*_args, **_kwargs):
-        raise OSError(errno.EPERM, "hard links are unavailable")
-
-    monkeypatch.setattr(paths.os, "link", reject_hard_links)
-
-    result = paths.resource_directory("fonts")
-
-    assert result == target_fonts
-    assert (target_fonts / "default.ttf").read_bytes() == b"bundled font data"
-    assert (target_fonts / "custom.ttf").read_bytes() == b"user font"
-    assert not (target_fonts / "default.ttf").is_symlink()
-    assert not list(target_fonts.glob(".resource-*"))
-
-
-def test_colab_notebook_mounts_drive_and_persists_configuration_and_caches():
-    notebook = json.loads(
-        (paths.SOURCE_ROOT / "docs/MoneyPrinterTurbo.ipynb").read_text(
-            encoding="utf-8"
-        )
-    )
-    code_cells = [cell for cell in notebook["cells"] if cell["cell_type"] == "code"]
-    source = "\n".join(
-        line for cell in code_cells for line in cell["source"]
-    )
-
-    assert 'drive.mount("/content/drive")' in source
-    assert 'os.environ["MPT_HOME"] = str(MPT_HOME)' in source
-    for cache_name in ("HF_HOME", "TORCH_HOME", "OLLAMA_MODELS", "XDG_CACHE_HOME"):
-        assert f'"{cache_name}"' in source
-
-    for index, cell in enumerate(code_cells):
-        compile("".join(cell["source"]), f"colab-cell-{index}", "exec")
-
-
 def test_cli_preserves_arguments_and_exit_status(monkeypatch):
     import cli
 

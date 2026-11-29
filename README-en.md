@@ -363,10 +363,6 @@ Want to try MoneyPrinterTurbo without setting up a local environment? Run it dir
 
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/harry0703/MoneyPrinterTurbo/blob/main/docs/MoneyPrinterTurbo.ipynb)
 
-### Create videos without paid APIs
-
-A paid provider is not required for a complete render. Use a custom script and search terms, upload your own video/image materials and narration (or use the built-in Edge TTS service, which needs an internet connection but no API key), and render locally. For script generation without a per-request cloud charge, configure a local Ollama model on hardware you control. Free cloud tiers are optional and can have account, quota, and availability limits; check the selected provider before sending requests. Paid providers remain available only when you choose and configure them.
-
 ## Installation & Deployment 📥
 
 ### Install the Official Package with pip
