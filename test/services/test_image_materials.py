@@ -67,12 +67,25 @@ class TestCommonsImageRetrieval(unittest.TestCase):
     def test_download_rejects_non_image_response(self):
         response = Mock()
         response.headers = {"Content-Type": "text/html"}
+        response.status_code = 200
         with patch("app.services.image_materials.requests.get", return_value=response):
             result = image_materials.download_commons_image(
                 {"url": "https://upload.wikimedia.org/test.jpg"}, "/tmp/commons-test"
             )
         self.assertEqual(result, "")
         response.close.assert_called_once()
+
+    def test_download_network_error_is_skipped(self):
+        with patch(
+            "app.services.image_materials.requests.get",
+            side_effect=__import__("requests").RequestException("offline"),
+        ):
+            self.assertEqual(
+                image_materials.download_commons_image(
+                    {"url": "https://upload.wikimedia.org/test.jpg"}, "/tmp/commons-test"
+                ),
+                "",
+            )
 
     def test_download_refuses_redirects(self):
         response = Mock()
