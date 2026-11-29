@@ -48,7 +48,7 @@ def search_commons_images(query: str, limit: int = 8) -> list[dict[str, Any]]:
         "action": "query",
         "format": "json",
         "generator": "search",
-        "gsrsearch": f"filetype:image {query}",
+        "gsrsearch": query,
         "gsrnamespace": 6,
         "gsrlimit": limit,
         "prop": "imageinfo",
