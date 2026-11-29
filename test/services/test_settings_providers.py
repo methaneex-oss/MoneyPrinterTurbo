@@ -18,7 +18,7 @@ GROUPS = {
         "useapi",
     ),
     "ai_image": ("openai_image", "codex_image", "useapi_image"),
-    "stock_video": ("pexels", "pixabay", "coverr"),
+    "stock_video": ("pexels", "pixabay", "coverr", "commons"),
 }
 OAUTH = {"openai_codex": False, "openai_chatgpt": False, "kimi_code": False}
 
@@ -281,3 +281,7 @@ def test_infistar_video_does_not_accept_separate_llm_key():
         {"infistar_api_key": "llm-only-key"}, GROUPS
     )
     assert "infistar" not in result["ai_video"]
+
+def test_commons_image_provider_is_keyless_and_available():
+    result = settings_providers.configured_material_providers({}, GROUPS)
+    assert "commons" in result["stock_video"]
