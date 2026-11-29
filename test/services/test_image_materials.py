@@ -1,9 +1,9 @@
 import io
 import tempfile
 import unittest
+from pathlib import Path
 
 import requests
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PIL import Image
@@ -34,13 +34,15 @@ class TestCommonsImageRetrieval(unittest.TestCase):
                 },
             }]},
         }}}
-        with patch("app.services.image_materials.requests.get", return_value=response):
+        with patch(
+            "app.services.image_materials.requests.get", return_value=response
+        ) as get:
             results = image_materials.search_commons_images("example", limit=99)
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["license"], "CC BY-SA 4.0")
         self.assertEqual(results[0]["artist"], "Example Author")
         self.assertEqual(results[0]["search_query"], "example")
-        params = response.get.call_args.kwargs["params"]
+        params = get.call_args.kwargs["params"]
         self.assertEqual(params["gsrlimit"], 20)
         self.assertEqual(params["gsrsearch"], "example")
 
