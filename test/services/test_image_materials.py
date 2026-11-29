@@ -74,12 +74,25 @@ class TestCommonsImageRetrieval(unittest.TestCase):
         self.assertEqual(result, "")
         response.close.assert_called_once()
 
+    def test_download_refuses_redirects(self):
+        response = Mock()
+        response.status_code = 302
+        response.headers = {"Content-Type": "image/jpeg", "Location": "https://evil.example/"}
+        with patch("app.services.image_materials.requests.get", return_value=response) as get:
+            result = image_materials.download_commons_image(
+                {"url": "https://upload.wikimedia.org/test.jpg"}, "/tmp/commons-test"
+            )
+        self.assertEqual(result, "")
+        self.assertFalse(get.call_args.kwargs["allow_redirects"])
+        response.close.assert_called_once()
+
     def test_download_verifies_actual_image_and_saves(self):
         buffer = io.BytesIO()
         Image.new("RGB", (4, 3), "red").save(buffer, format="JPEG")
         data = buffer.getvalue()
         response = Mock()
         response.headers = {"Content-Type": "image/jpeg", "Content-Length": str(len(data))}
+        response.status_code = 200
         response.iter_content.return_value = iter([data])
         with tempfile.TemporaryDirectory() as directory:
             with patch("app.services.image_materials.requests.get", return_value=response):
