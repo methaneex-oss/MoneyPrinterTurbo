@@ -66,6 +66,9 @@ def search_commons_images(query: str, limit: int = 8) -> list[dict[str, Any]]:
         url = info.get("url", "")
         if not _valid_image_url(url):
             continue
+        extension = Path(urlparse(url).path).suffix.lower()
+        if extension not in {".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff"}:
+            continue
         metadata = info.get("extmetadata") or {}
 
         def field(name: str) -> str:
