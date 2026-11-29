@@ -40,7 +40,9 @@ class TestCommonsImageRetrieval(unittest.TestCase):
         self.assertEqual(results[0]["license"], "CC BY-SA 4.0")
         self.assertEqual(results[0]["artist"], "Example Author")
         self.assertEqual(results[0]["search_query"], "example")
-        self.assertEqual(response.get.call_args.kwargs["params"]["gsrlimit"], 20)
+        params = response.get.call_args.kwargs["params"]
+        self.assertEqual(params["gsrlimit"], 20)
+        self.assertEqual(params["gsrsearch"], "example")
 
     def test_search_filters_untrusted_urls(self):
         response = Mock()
