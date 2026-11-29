@@ -97,13 +97,16 @@ def download_commons_image(
     url = candidate.get("url", "")
     if not _valid_image_url(url):
         return ""
-    response = requests.get(
-        url,
-        stream=True,
-        timeout=_TIMEOUT,
-        headers={"User-Agent": _USER_AGENT},
-        allow_redirects=False,
-    )
+    try:
+        response = requests.get(
+            url,
+            stream=True,
+            timeout=_TIMEOUT,
+            headers={"User-Agent": _USER_AGENT},
+            allow_redirects=False,
+        )
+    except requests.RequestException:
+        return ""
     try:
         response.raise_for_status()
         # Refuse redirects rather than following an untrusted destination.
@@ -120,8 +123,11 @@ def download_commons_image(
             except ValueError:
                 return ""
 
-        directory = Path(destination)
-        directory.mkdir(parents=True, exist_ok=True)
+        try:
+            directory = Path(destination)
+            directory.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return ""
         digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:20]
         suffix = Path(urlparse(url).path).suffix.lower()
         if suffix not in {".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff"}:
