@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import html
 import re
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -18,6 +19,7 @@ from PIL import Image, UnidentifiedImageError
 API_URL = "https://commons.wikimedia.org/w/api.php"
 _ALLOWED_HOSTS = {"upload.wikimedia.org"}
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
+MAX_IMAGE_PIXELS = 40_000_000
 _TIMEOUT = (5, 20)
 _USER_AGENT = (
     "MoneyPrinterTurbo/1.0 (image retrieval; "
@@ -111,7 +113,10 @@ def download_commons_image(
     except requests.RequestException:
         return ""
     try:
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except requests.RequestException:
+            return ""
         # Refuse redirects rather than following an untrusted destination.
         if 300 <= response.status_code < 400:
             return ""
@@ -136,7 +141,9 @@ def download_commons_image(
         if suffix not in {".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff"}:
             suffix = ".img"
         target = directory / f"commons_{digest}{suffix}"
-        temporary = target.with_suffix(target.suffix + ".part")
+        temporary = target.with_name(
+            f"{target.name}.{uuid.uuid4().hex}.part"
+        )
         total = 0
         try:
             with temporary.open("wb") as file:
@@ -148,10 +155,12 @@ def download_commons_image(
                         raise ValueError("image exceeds configured download limit")
                     file.write(chunk)
             with Image.open(temporary) as image:
+                if image.width * image.height > MAX_IMAGE_PIXELS:
+                    raise ValueError("image exceeds configured pixel limit")
                 image.verify()
             temporary.replace(target)
             return str(target)
-        except (OSError, ValueError, UnidentifiedImageError):
+        except (OSError, ValueError, UnidentifiedImageError, requests.RequestException):
             temporary.unlink(missing_ok=True)
             return ""
     finally:
