@@ -1,6 +1,10 @@
 import io
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
+
+from PIL import Image
 
 from app.services import image_materials
 
@@ -11,21 +15,48 @@ class TestCommonsImageRetrieval(unittest.TestCase):
             self.assertEqual(image_materials.search_commons_images("   "), [])
             get.assert_not_called()
 
-    def test_search_filters_non_https_and_non_commons_urls(self):
-        payload = {"query": {"pages": {
-            "1": {"title": "File:ok.jpg", "imageinfo": [{"url": "https://upload.wikimedia.org/a.jpg", "extmetadata": {"LicenseShortName": {"value": "CC BY"}}}]},
-            "2": {"title": "File:bad.jpg", "imageinfo": [{"url": "http://upload.wikimedia.org/b.jpg"}]},
-            "3": {"title": "File:evil.jpg", "imageinfo": [{"url": "https://evil.example/c.jpg"}]},
-        }}}
+    def test_search_preserves_license_and_source_metadata(self):
         response = Mock()
-        response.json.return_value = payload
         response.raise_for_status.return_value = None
+        response.json.return_value = {"query": {"pages": {
+            "1": {"title": "File:Example.jpg", "imageinfo": [{
+                "url": "https://upload.wikimedia.org/example.jpg",
+                "thumburl": "https://upload.wikimedia.org/thumb.jpg",
+                "descriptionurl": "https://commons.wikimedia.org/wiki/File:Example.jpg",
+                "extmetadata": {
+                    "LicenseShortName": {"value": "CC BY-SA 4.0"},
+                    "LicenseUrl": {"value": "https://creativecommons.org/licenses/by-sa/4.0/"},
+                    "Artist": {"value": "<a>Example Author</a>"},
+                },
+            }]},
+        }}}
+        with patch("app.services.image_materials.requests.get", return_value=response):
+            results = image_materials.search_commons_images("example", limit=99)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["license"], "CC BY-SA 4.0")
+        self.assertEqual(results[0]["artist"], "Example Author")
+        self.assertEqual(results[0]["search_query"], "example")
+        self.assertEqual(response.get.call_args.kwargs["params"]["gsrlimit"], 20)
+
+    def test_search_filters_untrusted_urls(self):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {"query": {"pages": {
+            "1": {"title": "File:ok.jpg", "imageinfo": [{
+                "url": "https://upload.wikimedia.org/a.jpg",
+            }]},
+            "2": {"title": "File:bad.jpg", "imageinfo": [{
+                "url": "http://upload.wikimedia.org/b.jpg",
+            }]},
+            "3": {"title": "File:evil.jpg", "imageinfo": [{
+                "url": "https://evil.example/c.jpg",
+            }]},
+        }}}
         with patch("app.services.image_materials.requests.get", return_value=response):
             results = image_materials.search_commons_images("test")
-        self.assertEqual(len(results), 1)
-        self.assertEqual(results[0]["license"], "CC BY")
+        self.assertEqual([item["title"] for item in results], ["File:ok.jpg"])
 
-    def test_download_rejects_untrusted_host_before_request(self):
+    def test_download_rejects_untrusted_url_before_request(self):
         with patch("app.services.image_materials.requests.get") as get:
             result = image_materials.download_commons_image(
                 {"url": "https://evil.example/image.jpg"}, "/tmp/commons-test"
@@ -41,6 +72,24 @@ class TestCommonsImageRetrieval(unittest.TestCase):
                 {"url": "https://upload.wikimedia.org/test.jpg"}, "/tmp/commons-test"
             )
         self.assertEqual(result, "")
+        response.close.assert_called_once()
+
+    def test_download_verifies_actual_image_and_saves(self):
+        buffer = io.BytesIO()
+        Image.new("RGB", (4, 3), "red").save(buffer, format="JPEG")
+        data = buffer.getvalue()
+        response = Mock()
+        response.headers = {"Content-Type": "image/jpeg", "Content-Length": str(len(data))}
+        response.iter_content.return_value = iter([data])
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("app.services.image_materials.requests.get", return_value=response):
+                path = image_materials.download_commons_image(
+                    {"url": "https://upload.wikimedia.org/test.jpg"}, directory
+                )
+            self.assertTrue(path)
+            self.assertTrue(Path(path).exists())
+            with Image.open(path) as image:
+                self.assertEqual(image.size, (4, 3))
         response.close.assert_called_once()
 
 
