@@ -1,6 +1,8 @@
 import io
 import tempfile
 import unittest
+
+import requests
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -25,7 +27,9 @@ class TestCommonsImageRetrieval(unittest.TestCase):
                 "descriptionurl": "https://commons.wikimedia.org/wiki/File:Example.jpg",
                 "extmetadata": {
                     "LicenseShortName": {"value": "CC BY-SA 4.0"},
-                    "LicenseUrl": {"value": "https://creativecommons.org/licenses/by-sa/4.0/"},
+                    "LicenseUrl": {
+                        "value": "https://creativecommons.org/licenses/by-sa/4.0/"
+                    },
                     "Artist": {"value": "<a>Example Author</a>"},
                 },
             }]},
@@ -78,11 +82,12 @@ class TestCommonsImageRetrieval(unittest.TestCase):
     def test_download_network_error_is_skipped(self):
         with patch(
             "app.services.image_materials.requests.get",
-            side_effect=__import__("requests").RequestException("offline"),
+            side_effect=requests.RequestException("offline"),
         ):
             self.assertEqual(
                 image_materials.download_commons_image(
-                    {"url": "https://upload.wikimedia.org/test.jpg"}, "/tmp/commons-test"
+                    {"url": "https://upload.wikimedia.org/test.jpg"},
+                    "/tmp/commons-test",
                 ),
                 "",
             )
@@ -90,8 +95,13 @@ class TestCommonsImageRetrieval(unittest.TestCase):
     def test_download_refuses_redirects(self):
         response = Mock()
         response.status_code = 302
-        response.headers = {"Content-Type": "image/jpeg", "Location": "https://evil.example/"}
-        with patch("app.services.image_materials.requests.get", return_value=response) as get:
+        response.headers = {
+            "Content-Type": "image/jpeg",
+            "Location": "https://evil.example/",
+        }
+        with patch(
+            "app.services.image_materials.requests.get", return_value=response
+        ) as get:
             result = image_materials.download_commons_image(
                 {"url": "https://upload.wikimedia.org/test.jpg"}, "/tmp/commons-test"
             )
@@ -104,11 +114,16 @@ class TestCommonsImageRetrieval(unittest.TestCase):
         Image.new("RGB", (4, 3), "red").save(buffer, format="JPEG")
         data = buffer.getvalue()
         response = Mock()
-        response.headers = {"Content-Type": "image/jpeg", "Content-Length": str(len(data))}
+        response.headers = {
+            "Content-Type": "image/jpeg",
+            "Content-Length": str(len(data)),
+        }
         response.status_code = 200
         response.iter_content.return_value = iter([data])
         with tempfile.TemporaryDirectory() as directory:
-            with patch("app.services.image_materials.requests.get", return_value=response):
+            with patch(
+                "app.services.image_materials.requests.get", return_value=response
+            ):
                 path = image_materials.download_commons_image(
                     {"url": "https://upload.wikimedia.org/test.jpg"}, directory
                 )
