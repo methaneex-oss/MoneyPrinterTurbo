@@ -142,7 +142,7 @@ AIGEI_WEBUI_UTM = "utm_source=webui&utm_medium=sponsorship&utm_campaign=moneypri
 # 火山引擎、无限星河排列；其余服务随后展示。这样两个入口的顺序一致，同时
 # 不改变 config.toml、历史任务和 API 请求中的字段语义，旧用户无需迁移配置。
 VIDEO_SOURCE_GROUPS = {
-    "stock_video": ("pexels", "pixabay", "coverr", "aigei"),
+    "stock_video": ("pexels", "pixabay", "coverr", "aigei", "commons"),
     "ai_video": (
         "metaso_minimax",
         "ofox",
@@ -3450,6 +3450,7 @@ def _material_provider_labels():
         "pixabay": tr("Pixabay"),
         "coverr": tr("Coverr"),
         "aigei": tr("Aigei"),
+        "commons": tr("Wikimedia Commons (Free Images)"),
         "metaso_minimax": tr("Metaso MiniMax H3"),
         "ofox": tr("OFox AI Video"),
         "loomloom": tr("Shengsuan Cloud AI Video"),
