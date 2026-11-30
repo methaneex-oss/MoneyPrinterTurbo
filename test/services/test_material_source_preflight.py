@@ -27,6 +27,29 @@ def test_unknown_material_source_fails_before_llm_or_narration(source):
     audio.assert_not_called()
 
 
+def test_wikimedia_commons_is_a_supported_video_source():
+    assert "wikimedia_commons" in tm._SUPPORTED_VIDEO_SOURCES
+
+
+def test_enabled_visual_ranking_rejects_missing_model_before_generation():
+    params = TaskVideoRequest(
+        video_subject="A river",
+        video_source="wikimedia_commons",
+        video_script="Narration",
+        subtitle_enabled=False,
+    )
+    with (
+        patch.dict(tm.config.app, {"material_vision_ranking_enabled": True, "material_vision_model_name": ""}),
+        patch.object(tm.sm, "state", MemoryState()),
+        patch.object(tm.utils, "check_ffmpeg_ready", return_value=True),
+        patch.object(tm, "generate_script") as script,
+    ):
+        result = tm.start("missing-vision-model", params)
+    assert result["failed_stage"] == "preflight"
+    assert "no Ollama vision model" in result["error"]
+    script.assert_not_called()
+
+
 def test_script_only_stage_does_not_require_a_material_provider():
     params = TaskVideoRequest(
         video_subject="Coffee",

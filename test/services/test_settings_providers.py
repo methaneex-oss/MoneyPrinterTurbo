@@ -18,7 +18,7 @@ GROUPS = {
         "useapi",
     ),
     "ai_image": ("openai_image", "codex_image", "useapi_image"),
-    "stock_video": ("pexels", "pixabay", "coverr"),
+    "stock_video": ("pexels", "pixabay", "coverr", "wikimedia_commons"),
 }
 OAUTH = {"openai_codex": False, "openai_chatgpt": False, "kimi_code": False}
 
@@ -31,6 +31,11 @@ def test_malformed_key_lists_do_not_break_general(invalid):
     assert not set(providers) & {
         provider for options in configured.values() for provider in options
     }
+
+
+def test_wikimedia_commons_is_available_without_credentials_or_network():
+    configured = settings_providers.configured_material_providers({}, GROUPS)
+    assert "wikimedia_commons" in configured["stock_video"]
 
 
 @pytest.fixture(autouse=True)
@@ -170,7 +175,7 @@ def test_every_material_provider_requires_local_configuration(provider_id):
     # The useapi.net video and image sources share one token by design.
     assert {
         provider for providers in result.values() for provider in providers
-    } == {provider_id} | SHARED_CREDENTIALS.get(provider_id, set())
+    } - {"wikimedia_commons"} == {provider_id} | SHARED_CREDENTIALS.get(provider_id, set())
 
 
 SHARED_CREDENTIALS = {"useapi": {"useapi_image"}, "useapi_image": {"useapi"}}

@@ -22,7 +22,7 @@ from app.utils import utils
 
 
 MATERIAL_SEARCH_CACHE_TTL_SECONDS = 24 * 60 * 60
-_CACHE_FORMAT_VERSION = 2
+_CACHE_FORMAT_VERSION = 3
 _CACHE_CLEANUP_INTERVAL_SECONDS = 60 * 60
 _CACHE_FILE_PATTERN = re.compile(r"^[0-9a-f]{64}\.json$")
 # 保存缓存时先写入 NamedTemporaryFile(delete=False)，再用 os.replace 发布。
@@ -103,6 +103,29 @@ def _cached_source_info(item: MaterialInfo) -> dict | None:
                 rendition[field] = str(value) if field == "id" else value
         if rendition:
             cached["rendition"] = rendition
+
+    for field in ("retrieved_at", "sha1", "file_title", "description"):
+        value = source.get(field)
+        if isinstance(value, str) and value.strip():
+            cached[field] = value.strip()
+    preview_url = _safe_public_url(source.get("preview_url"))
+    if preview_url:
+        cached["preview_url"] = preview_url
+
+    raw_license = source.get("license")
+    if isinstance(raw_license, dict):
+        license_info = {}
+        for field in ("name", "usage_terms", "attribution", "credit", "restrictions"):
+            value = raw_license.get(field)
+            if isinstance(value, str) and value.strip():
+                license_info[field] = value.strip()
+        license_url = _safe_public_url(raw_license.get("url"))
+        if license_url:
+            license_info["url"] = license_url
+        if isinstance(raw_license.get("attribution_required"), bool):
+            license_info["attribution_required"] = raw_license["attribution_required"]
+        if license_info:
+            cached["license"] = license_info
     return cached
 
 

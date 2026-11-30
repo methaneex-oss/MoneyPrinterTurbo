@@ -95,6 +95,7 @@ def configured_material_providers(settings, groups, codex_connected=False):
         provider: _has_keys(settings.get(f"{provider}_api_keys"))
         for provider in ("pexels", "pixabay", "coverr", "wavespeed")
     }
+    enabled["wikimedia_commons"] = True
     enabled.update(
         {
             "aigei": bool(aigei.api_key(settings)),

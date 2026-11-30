@@ -142,7 +142,7 @@ AIGEI_WEBUI_UTM = "utm_source=webui&utm_medium=sponsorship&utm_campaign=moneypri
 # 火山引擎、无限星河排列；其余服务随后展示。这样两个入口的顺序一致，同时
 # 不改变 config.toml、历史任务和 API 请求中的字段语义，旧用户无需迁移配置。
 VIDEO_SOURCE_GROUPS = {
-    "stock_video": ("pexels", "pixabay", "coverr", "aigei"),
+    "stock_video": ("pexels", "pixabay", "coverr", "wikimedia_commons", "aigei"),
     "ai_video": (
         "metaso_minimax",
         "ofox",
@@ -3449,6 +3449,7 @@ def _material_provider_labels():
         "pexels": tr("Pexels"),
         "pixabay": tr("Pixabay"),
         "coverr": tr("Coverr"),
+        "wikimedia_commons": tr("Wikimedia Commons"),
         "aigei": tr("Aigei"),
         "metaso_minimax": tr("Metaso MiniMax H3"),
         "ofox": tr("OFox AI Video"),
@@ -3669,6 +3670,48 @@ def _render_material_provider_settings(provider):
                 args=("app", "aigei_api_key", "aigei_api_key_input", str.strip),
             )
         _set_runtime_config("app", "aigei_api_key", key.strip())
+    elif provider == "wikimedia_commons":
+        st.caption(
+            "Searches Wikimedia Commons without an API key. Results are filtered to "
+            "video files with license metadata; attribution and license details are "
+            "saved with each downloaded clip."
+        )
+        ranking_enabled_key = "material_vision_ranking_enabled_input"
+        ranking_enabled = st.checkbox(
+            "Rank stock footage with a local vision model",
+            value=bool(app_settings.get("material_vision_ranking_enabled", False)),
+            key=ranking_enabled_key,
+            on_change=_save_settings_change,
+            args=("app", "material_vision_ranking_enabled", ranking_enabled_key, bool),
+        )
+        model_key = "material_vision_model_name_input"
+        st.text_input(
+            "Ollama vision model",
+            value=str(app_settings.get("material_vision_model_name", "") or ""),
+            placeholder="For example: gemma4",
+            key=model_key,
+            on_change=_save_settings_change,
+            args=("app", "material_vision_model_name", model_key, str.strip),
+            disabled=not ranking_enabled,
+        )
+        base_url_key = "material_vision_base_url_input"
+        st.text_input(
+            "Ollama base URL (optional override)",
+            value=str(app_settings.get("material_vision_base_url", "") or ""),
+            placeholder=str(
+                app_settings.get("ollama_base_url")
+                or config.get_default_ollama_base_url()
+            ),
+            key=base_url_key,
+            on_change=_save_settings_change,
+            args=("app", "material_vision_base_url", base_url_key, str.strip),
+            disabled=not ranking_enabled,
+        )
+        st.caption(
+            "When enabled, the model must be installed locally and advertise vision "
+            "capability. An unavailable or invalid model stops at preflight; no "
+            "hosted or paid fallback is used."
+        )
     elif provider in VIDEO_SOURCE_GROUPS["stock_video"]:
         labels = {
             "pexels": "Pexels API Key",

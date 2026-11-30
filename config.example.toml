@@ -92,7 +92,7 @@ tls_verify = true
 # Video Materials / 视频素材
 # -----------------------------------------------------------------------------
 
-# Available values: "pexels", "pixabay", "coverr", "aigei", "wavespeed",
+# Available values: "pexels", "pixabay", "coverr", "wikimedia_commons", "aigei", "wavespeed",
 # "volcengine_seedance", "ofox", "metaso_minimax", "muapi", "useapi",
 # "loomloom", "openai_image", "useapi_image", "infistar", "local".
 # "wavespeed" generates brand-new clips with WaveSpeed AI text-to-video models
@@ -105,7 +105,17 @@ tls_verify = true
 # "openai_image" generates one image per script keyword through any
 # OpenAI-compatible /images/generations endpoint (local ComfyUI/SD gateways
 # or cloud relays) and renders it into a video clip.
+# "wikimedia_commons" searches the public Commons API and needs no API key;
+# results without a machine-readable license are excluded and provenance is saved.
 video_source = "pexels"
+
+# Optional visual candidate ranking. Disabled by default. When enabled, the selected
+# Ollama model is checked for its advertised vision capability before generation.
+# It uses no hosted model or paid fallback; keep the model name empty to disable.
+material_vision_ranking_enabled = false
+material_vision_model_name = ""
+# Optional Ollama server override; otherwise the existing ollama_base_url/default is used.
+material_vision_base_url = ""
 
 # API key lists support key rotation. Use straight ASCII double quotes and
 # separate multiple keys with commas, for example: ["key-1", "key-2"].

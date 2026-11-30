@@ -61,12 +61,25 @@ class TestMaterialSearchCache(unittest.TestCase):
         磁盘缓存必须能跨进程恢复 MaterialInfo 所需的全部字段，不能只缓存 URL
         后丢失 provider 或 duration，导致后续下载与时长计算行为发生变化。
         """
+        item = self._item()
+        item.source_info.update(
+            {
+                "retrieved_at": "2026-11-30T12:00:00Z",
+                "preview_url": "https://example.com/preview.jpg?signature=secret",
+                "license": {
+                    "name": "CC BY 4.0",
+                    "url": "https://creativecommons.org/licenses/by/4.0/",
+                    "usage_terms": "Attribution required",
+                    "attribution_required": True,
+                },
+            }
+        )
         saved = material_cache.save_material_search_cache(
             provider="pixabay",
             search_term="nature",
             minimum_duration=5,
             video_aspect=VideoAspect.portrait,
-            items=[self._item()],
+            items=[item],
         )
         loaded = material_cache.load_material_search_cache(
             provider="pixabay",
@@ -90,6 +103,15 @@ class TestMaterialSearchCache(unittest.TestCase):
             loaded[0].source_info["creator"]["profile_page"],
             "https://pixabay.com/users/creator-456/",
         )
+        self.assertEqual(loaded[0].source_info["retrieved_at"], "2026-11-30T12:00:00Z")
+        self.assertEqual(
+            loaded[0].source_info["preview_url"], "https://example.com/preview.jpg"
+        )
+        self.assertEqual(
+            loaded[0].source_info["license"]["url"],
+            "https://creativecommons.org/licenses/by/4.0/",
+        )
+        self.assertTrue(loaded[0].source_info["license"]["attribution_required"])
 
     def test_expired_cache_is_removed_and_treated_as_miss(self):
         """

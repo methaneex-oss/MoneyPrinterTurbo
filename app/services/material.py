@@ -33,6 +33,7 @@ from app.services import (
     infistar_video,
     jalapeno_video,
     material_cache,
+    material_ranking,
     material_upload,
     metaso_minimax,
     muapi,
@@ -42,6 +43,7 @@ from app.services import (
     video,
     video_orientation,
     volcengine_seedance,
+    wikimedia_commons,
 )
 from app.utils import logging_utils, utils
 
@@ -52,6 +54,23 @@ _api_key_lock = threading.Lock()
 # A provider URL can point to an unexpectedly large object or never-ending stream.
 # Short stock and generated clips should stay well below this conservative cap.
 MAX_VIDEO_DOWNLOAD_BYTES = 512 * 1024 * 1024
+STOCK_VIDEO_LICENSES = {
+    "pexels": {
+        "name": "Pexels License",
+        "url": "https://www.pexels.com/license/",
+        "usage_terms": "Review the current Pexels License before reuse.",
+    },
+    "pixabay": {
+        "name": "Pixabay Content License",
+        "url": "https://pixabay.com/service/license-summary/",
+        "usage_terms": "Review the current Pixabay Content License before reuse.",
+    },
+    "coverr": {
+        "name": "Coverr License",
+        "url": "https://coverr.co/license",
+        "usage_terms": "Review the current Coverr License before reuse.",
+    },
+}
 
 # 默认保持串行，与旧版行为一致；有需要时可在配置中提高库存素材并发数。
 _DEFAULT_MATERIAL_CONCURRENCY = 1
@@ -170,6 +189,26 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
         record["asset_id"] = str(asset_id)
     if source_page:
         record["source_page"] = source_page
+    retrieved_at = source.get("retrieved_at")
+    if isinstance(retrieved_at, str) and retrieved_at.strip():
+        record["retrieved_at"] = retrieved_at.strip()
+    if isinstance(source.get("sha1"), str) and source["sha1"].strip():
+        record["source_sha1"] = source["sha1"].strip()
+
+    raw_license = source.get("license")
+    if isinstance(raw_license, dict):
+        license_info = {}
+        for field in ("name", "usage_terms", "attribution", "credit", "restrictions"):
+            value = raw_license.get(field)
+            if isinstance(value, str) and value.strip():
+                license_info[field] = value.strip()
+        license_url = _safe_public_url(raw_license.get("url"))
+        if license_url:
+            license_info["url"] = license_url
+        if isinstance(raw_license.get("attribution_required"), bool):
+            license_info["attribution_required"] = raw_license["attribution_required"]
+        if license_info:
+            record["license"] = license_info
 
     creator = _creator_info(source.get("creator"))
     if creator:
@@ -184,6 +223,20 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
                 rendition[field] = str(value) if field == "id" else value
         if rendition:
             record["rendition"] = rendition
+    if item.provider in {*STOCK_VIDEO_LICENSES, "wikimedia_commons"}:
+        try:
+            import hashlib
+
+            digest = hashlib.sha256()
+            with open(local_path, "rb") as material_file:
+                for chunk in iter(lambda: material_file.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            record["content_sha256"] = digest.hexdigest()
+        except OSError as exc:
+            logger.warning(
+                "could not hash downloaded stock material: "
+                f"file={Path(local_path).name}, error={type(exc).__name__}"
+            )
     return record
 
 
@@ -493,6 +546,9 @@ def search_videos_pexels(
                 item.source_info = {
                     "provider": "pexels",
                     "search_term": search_term,
+                    "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "license": STOCK_VIDEO_LICENSES["pexels"],
+                    "preview_url": _safe_public_url(v.get("image")),
                     "asset_id": (
                         str(v.get("id")) if v.get("id") is not None else None
                     ),
@@ -646,6 +702,8 @@ def search_videos_pixabay(
                     item.source_info = {
                         "provider": "pixabay",
                         "search_term": search_term,
+                        "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "license": STOCK_VIDEO_LICENSES["pixabay"],
                         "asset_id": (
                             str(v.get("id")) if v.get("id") is not None else None
                         ),
@@ -767,6 +825,8 @@ def search_videos_coverr(
             item.source_info = {
                 "provider": "coverr",
                 "search_term": search_term,
+                "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "license": STOCK_VIDEO_LICENSES["coverr"],
                 "asset_id": str(video_id),
                 "source_page": _safe_public_url(v.get("canonical_url") or v.get("url")),
                 "creator": _creator_info(v.get("creator") or v.get("author")),
@@ -2268,6 +2328,8 @@ def _search_terms_in_parallel(
                 )
             except aigei.AigeiError:
                 raise
+            except material_ranking.VisionRankingError:
+                raise
             except Exception as exc:
                 logger.error(
                     "failed to search material videos: "
@@ -2299,6 +2361,8 @@ def _search_terms_in_parallel(
             try:
                 items = future.result()
             except aigei.AigeiError:
+                raise
+            except material_ranking.VisionRankingError:
                 raise
             except Exception as exc:
                 logger.error(
@@ -2620,6 +2684,9 @@ def download_videos(
     elif source == "coverr":
         provider = "coverr"
         remote_search_videos = search_videos_coverr
+    elif source == "wikimedia_commons":
+        provider = "wikimedia_commons"
+        remote_search_videos = wikimedia_commons.search_videos
     elif source == "aigei":
         key = aigei.api_key()
         if not key:
@@ -2638,14 +2705,21 @@ def download_videos(
     ) -> List[MaterialInfo]:
         if source == "aigei":
             # 文件 ID 和报价依赖当前账号，跳过以公开直链为键的库存搜索缓存。
-            return remote_search_videos(search_term, minimum_duration, video_aspect)
-        return _search_videos_with_cache(
-            provider=provider,
-            search_videos=remote_search_videos,
-            search_term=search_term,
-            minimum_duration=minimum_duration,
-            video_aspect=video_aspect,
-        )
+            items = remote_search_videos(search_term, minimum_duration, video_aspect)
+        else:
+            items = _search_videos_with_cache(
+                provider=provider,
+                search_videos=remote_search_videos,
+                search_term=search_term,
+                minimum_duration=minimum_duration,
+                video_aspect=video_aspect,
+            )
+        if (
+            source in {"pexels", "pixabay", "coverr", "wikimedia_commons"}
+            and config.app.get("material_vision_ranking_enabled") is True
+        ):
+            return material_ranking.rank_candidates_for_scene(search_term, items)
+        return items
 
     material_directory = config.app.get("material_directory", "").strip()
     if material_directory == "task":

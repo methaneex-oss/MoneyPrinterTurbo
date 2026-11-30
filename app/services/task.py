@@ -26,6 +26,7 @@ from app.services import (
     jalapeno_video,
     llm,
     loomloom,
+    material_ranking,
     material,
     metaso_minimax,
     muapi,
@@ -106,7 +107,7 @@ _VIDEO_MUSIC_PROVIDERS = {
 
 
 _SUPPORTED_VIDEO_SOURCES = frozenset({
-    "pexels", "pixabay", "coverr", "aigei", "local", "wavespeed",
+    "pexels", "pixabay", "coverr", "wikimedia_commons", "aigei", "local", "wavespeed",
     "volcengine_seedance", "ofox", "metaso_minimax", "muapi", "useapi",
     "loomloom", "openai_image", "codex_image", "useapi_image", "infistar",
     "jalapeno",
@@ -1612,6 +1613,16 @@ def _run_pipeline(
         return _mark_task_failed(
             task_id, "preflight", f"unsupported video source: {params.video_source!r}"
         )
+
+    if (
+        stop_at in {"materials", "video"}
+        and params.video_source in {"pexels", "pixabay", "coverr", "wikimedia_commons"}
+        and config.app.get("material_vision_ranking_enabled") is True
+    ):
+        try:
+            material_ranking.validate_vision_model()
+        except material_ranking.VisionRankingError as exc:
+            return _mark_task_failed(task_id, "preflight", str(exc))
 
     if stop_at in {"materials", "video"} and params.video_source == "aigei" and not aigei.api_key():
         error = aigei.AigeiError("key_required")
