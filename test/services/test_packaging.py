@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -95,6 +96,76 @@ def test_source_checkout_seeds_fonts_into_mpt_home_without_hardlinks(
     assert (target_fonts / "custom.ttf").read_bytes() == b"user font"
     assert not (target_fonts / "default.ttf").is_symlink()
     assert not list(target_fonts.glob(".resource-*"))
+
+
+def test_concurrent_font_seeding_waits_for_hardlink_fallback(
+    monkeypatch, tmp_path
+):
+    import errno
+
+    source_root = tmp_path / "source"
+    source_fonts = source_root / "resource/fonts"
+    source_fonts.mkdir(parents=True)
+    source_font = source_fonts / "default.ttf"
+    font_data = b"complete font data" * 10000
+    source_font.write_bytes(font_data)
+
+    runtime_root = tmp_path / "drive"
+    target_fonts = runtime_root / "resource/fonts"
+    target_font = target_fonts / source_font.name
+    monkeypatch.setattr(paths, "SOURCE_ROOT", source_root)
+    monkeypatch.setattr(paths, "is_source_checkout", lambda: True)
+    monkeypatch.setenv("MPT_HOME", str(runtime_root))
+
+    def reject_hard_links(*_args, **_kwargs):
+        raise OSError(errno.EPERM, "hard links are unavailable")
+
+    fallback_copy_started = threading.Event()
+    allow_fallback_copy = threading.Event()
+    second_lock_requested = threading.Event()
+    second_call_returned = threading.Event()
+    lock_call_count = 0
+    lock_call_guard = threading.Lock()
+    original_file_lock = paths.FileLock
+    original_copyfileobj = paths.shutil.copyfileobj
+
+    def track_file_lock(lock_path, *args, **kwargs):
+        nonlocal lock_call_count
+        with lock_call_guard:
+            lock_call_count += 1
+            if lock_call_count == 2:
+                second_lock_requested.set()
+        return original_file_lock(lock_path, *args, **kwargs)
+
+    def pause_fallback_copy(source, destination, length=1024 * 1024):
+        if Path(str(source.name)).name.startswith(".resource-"):
+            fallback_copy_started.set()
+            if not allow_fallback_copy.wait(5):
+                raise TimeoutError("fallback copy was not released")
+        return original_copyfileobj(source, destination, length)
+
+    monkeypatch.setattr(paths, "FileLock", track_file_lock)
+    monkeypatch.setattr(paths.os, "link", reject_hard_links)
+    monkeypatch.setattr(paths.shutil, "copyfileobj", pause_fallback_copy)
+
+    def seed_from_second_caller():
+        result = paths.resource_directory("fonts")
+        second_call_returned.set()
+        return result
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(paths.resource_directory, "fonts")
+        try:
+            assert fallback_copy_started.wait(5)
+            second = pool.submit(seed_from_second_caller)
+            assert second_lock_requested.wait(5)
+            assert not second_call_returned.is_set()
+        finally:
+            allow_fallback_copy.set()
+        assert first.result(timeout=5) == target_fonts
+        assert second.result(timeout=5) == target_fonts
+
+    assert target_font.read_bytes() == font_data
 
 
 def test_colab_notebook_uses_persistent_fork_and_supported_tunnel_api():

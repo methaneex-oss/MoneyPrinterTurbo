@@ -1,10 +1,13 @@
 """统一源码版和安装版的资源、配置及运行数据目录。"""
 
+import hashlib
 import os
 import shutil
 import sys
 import tempfile
 from pathlib import Path
+
+from filelock import FileLock
 
 
 SOURCE_ROOT = Path(__file__).resolve().parent.parent
@@ -49,43 +52,50 @@ def storage_root() -> Path:
 
 
 def _copy_missing_resource(source: Path, target: Path) -> None:
-    """补齐内置资源并保留用户文件；不支持硬链接时使用独占复制。"""
-    if target.exists():
-        return
+    """串行补齐内置资源，避免读取到尚未完成的回退复制。"""
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=".resource-", dir=target.parent)
-    try:
-        with os.fdopen(fd, "wb") as destination, source.open("rb") as origin:
-            shutil.copyfileobj(origin, destination)
+    lock_directory = Path(tempfile.gettempdir()) / "moneyprinterturbo-resource-seed"
+    lock_directory.mkdir(parents=True, exist_ok=True)
+    lock_name = hashlib.sha256(
+        os.fsencode(str(target.resolve(strict=False)))
+    ).hexdigest()
+
+    with FileLock(str(lock_directory / f"{lock_name}.lock")):
+        if target.exists():
+            return
+        fd, temporary = tempfile.mkstemp(prefix=".resource-", dir=target.parent)
         try:
-            # Windows rename 拒绝覆盖；POSIX 使用硬链接实现同样的独占发布。
-            if os.name == "nt":
-                os.rename(temporary, target)
-            else:
-                os.link(temporary, target)
-        except FileExistsError:
-            pass
-        except OSError:
-            if os.name == "nt":
-                raise
+            with os.fdopen(fd, "wb") as destination, source.open("rb") as origin:
+                shutil.copyfileobj(origin, destination)
             try:
-                destination_fd = os.open(
-                    target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666
-                )
+                # Windows rename 拒绝覆盖；POSIX 使用硬链接实现同样的独占发布。
+                if os.name == "nt":
+                    os.rename(temporary, target)
+                else:
+                    os.link(temporary, target)
             except FileExistsError:
                 pass
-            else:
-                try:
-                    with os.fdopen(destination_fd, "wb") as destination, open(
-                        temporary, "rb"
-                    ) as origin:
-                        shutil.copyfileobj(origin, destination)
-                        destination.flush()
-                except BaseException:
-                    target.unlink(missing_ok=True)
+            except OSError:
+                if os.name == "nt":
                     raise
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+                try:
+                    destination_fd = os.open(
+                        target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666
+                    )
+                except FileExistsError:
+                    pass
+                else:
+                    try:
+                        with os.fdopen(destination_fd, "wb") as destination, open(
+                            temporary, "rb"
+                        ) as origin:
+                            shutil.copyfileobj(origin, destination)
+                            destination.flush()
+                    except BaseException:
+                        target.unlink(missing_ok=True)
+                        raise
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
 
 def resource_directory(sub_dir: str = "") -> Path:
