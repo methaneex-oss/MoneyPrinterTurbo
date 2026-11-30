@@ -23,7 +23,7 @@ class _Response:
         return self.payload
 
 
-def _candidate(asset_id, preview="https://upload.wikimedia.org/commons/thumb/clip.jpg"):
+def _candidate(asset_id, preview="https://thumb.wikimedia.org/wikipedia/commons/thumb/clip.jpg"):
     return MaterialInfo(
         provider="wikimedia_commons",
         url=f"https://upload.wikimedia.org/commons/video/{asset_id}.webm",
@@ -72,7 +72,7 @@ def test_enabled_ranking_requires_explicit_model_name():
 
 def test_visual_scores_are_validated_and_rank_order_is_stable():
     image = _png_bytes()
-    expected = {"scores": [{"id": "one", "score": 0.8}, {"id": "two", "score": 0.8}, {"id": "three", "score": 0.2}]}
+    responses = [{"score": 0.8}, {"score": 0.2}, {"score": 0.9}]
     with (
         patch.object(
             ranking.requests,
@@ -90,16 +90,23 @@ def test_visual_scores_are_validated_and_rank_order_is_stable():
         patch.object(
             ranking.requests,
             "post",
-            return_value=_Response({"message": {"content": json.dumps(expected)}}),
+            side_effect=[
+                _Response({"message": {"content": json.dumps(result)}})
+                for result in responses
+            ],
         ) as post,
     ):
         ranked = ranking.rank_candidates_for_scene(
             "night market", [_candidate("one"), _candidate("two"), _candidate("three")], _settings()
         )
-    assert [item.source_info["asset_id"] for item in ranked] == ["one", "two", "three"]
+    assert [item.source_info["asset_id"] for item in ranked] == ["three", "one", "two"]
+    assert post.call_count == 3
+    assert all(len(call.kwargs["json"]["messages"][0]["images"]) == 1 for call in post.call_args_list)
     assert get.call_args.kwargs["allow_redirects"] is False
-    sent = post.call_args.kwargs["json"]
+    assert get.call_args.kwargs["headers"]["User-Agent"].startswith("MoneyPrinterTurbo/")
+    sent = post.call_args_list[0].kwargs["json"]
     assert sent["options"] == {"temperature": 0, "seed": 0}
+    assert sent["format"]["required"] == ["score"]
     image_payload = sent["messages"][0]["images"][0]
     assert base64.b64decode(image_payload).startswith(b"\xff\xd8")
 
