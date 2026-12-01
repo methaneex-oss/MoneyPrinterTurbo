@@ -8,7 +8,7 @@ from moviepy import ImageClip
 import numpy as np
 
 from app.services.motion_graphics import (
-    add_scene_motion_graphics, clean_scene_title, render_scene_card, _scene_motif
+    add_scene_motion_graphics, clean_scene_title, render_scene_card, _scene_motif, _title_reveal_stages
 )
 
 
@@ -58,6 +58,13 @@ class TestPresenterFreeMotionGraphics(unittest.TestCase):
         for title, expected in cases.items():
             with self.subTest(title=title):
                 self.assertEqual(_scene_motif(title), expected)
+
+    def test_title_reveal_progressively_adds_words(self):
+        self.assertEqual(
+            _title_reveal_stages("BUILD BETTER CLIENT WORKFLOWS"),
+            ["BUILD", "BUILD BETTER", "BUILD BETTER CLIENT", "BUILD BETTER CLIENT WORKFLOWS"],
+        )
+        self.assertEqual(_title_reveal_stages(""), ["VISUAL STORY"])
 
 
 if __name__ == "__main__":
