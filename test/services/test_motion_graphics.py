@@ -73,6 +73,11 @@ class TestPresenterFreeMotionGraphics(unittest.TestCase):
         self.addCleanup(result.close)
         np.testing.assert_array_equal(result.get_frame(1.0), base.get_frame(1.0))
 
+    def test_motif_progress_changes_rendered_frame(self):
+        early = render_scene_card("", 720, 1280, motif_title="workflow", motif_progress=0.0)
+        late = render_scene_card("", 720, 1280, motif_title="workflow", motif_progress=1.0)
+        self.assertNotEqual(early.tobytes(), late.tobytes())
+
 
 if __name__ == "__main__":
     unittest.main()
