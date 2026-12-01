@@ -119,6 +119,41 @@ class TestTaskService(unittest.TestCase):
             params.video_fit_mode,
         )
 
+    def test_single_video_render_receives_narration_scene_labels(self):
+        """Single-video renders must pass manifest keywords to motion graphics."""
+        params = VideoParams(
+            video_subject="test",
+            video_count=1,
+            match_materials_to_script=True,
+            video_source="pexels",
+        )
+
+        with (
+            patch.object(
+                tm, "_get_material_source_groups",
+                return_value={"material-hash.mp4": "AI coding assistant"},
+            ) as get_groups,
+            patch.object(tm.video, "combine_videos") as combine_videos,
+            patch.object(tm.video, "generate_video"),
+            patch.object(tm.sm.state, "update_task"),
+        ):
+            tm.generate_final_videos(
+                task_id="single-scene-label",
+                params=params,
+                downloaded_videos=["/tmp/material-hash.mp4"],
+                audio_file="audio.mp3",
+                subtitle_path="",
+                audio_duration=5,
+            )
+
+        get_groups.assert_called_once_with(
+            "single-scene-label", ["/tmp/material-hash.mp4"]
+        )
+        self.assertEqual(
+            combine_videos.call_args.kwargs["source_groups"],
+            {"material-hash.mp4": "AI coding assistant"},
+        )
+
     def test_stage_progress_reporter_maps_fraction_into_stage_range(self):
         """
         阶段内 0~1 的完成比例要换算到该阶段占用的进度区间，并保留任务已有的
