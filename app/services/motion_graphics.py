@@ -192,10 +192,12 @@ def render_infographic_panel(title: str, width: int, height: int) -> Image.Image
         radius=4,fill=_CYAN)
     motif=_scene_motif(title)
     header=title[:38].upper() or "VISUAL WORKFLOW"
-    f=_font(max(16,int(28*scale)))
-    avail=panel_w-int(170*scale)
-    while f.size > 16 and draw.textbbox((0,0),header,font=f)[2] > avail:
-        f=_font(f.size-1)
+    title_size=max(16,int(28*scale))
+    f=_font(title_size)
+    avail=max(20,panel_w-int(170*scale))
+    while title_size > 16 and draw.textbbox((0,0),header,font=f)[2] > avail:
+        title_size-=1
+        f=_font(title_size)
     draw.text((x+int(52*scale),y+int(26*scale)),header,font=f,fill=_WHITE)
     box=(x+int(52*scale),y+int(82*scale),x+panel_w-int(38*scale),y+panel_h-int(24*scale))
     _draw_scene_motif(draw,motif,box,scale,1.0)
