@@ -541,7 +541,7 @@ def search_videos_pixabay(
     # Build URL
     params = {
         "q": search_term,
-        "video_type": "all",  # Accepted values: "all", "film", "animation"
+        "video_type": "film",  # Solo Stack technology footage must exclude animated/cartoon stock clips.
         "per_page": 50,
         "key": api_key,
     }
