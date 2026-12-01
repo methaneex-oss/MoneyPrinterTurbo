@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from moviepy import ImageClip
 import numpy as np
 
-from app.services.motion_graphics import (
+from app.services import motion_graphics\nfrom app.services.motion_graphics import (
     add_scene_motion_graphics, clean_scene_title, render_scene_card, _scene_motif, _title_reveal_stages
 )
 
@@ -81,6 +81,32 @@ class TestPresenterFreeMotionGraphics(unittest.TestCase):
         early = render_scene_card("", 720, 1280, motif_title="workflow", motif_progress=0.0)
         late = render_scene_card("", 720, 1280, motif_title="workflow", motif_progress=1.0)
         self.assertNotEqual(early.tobytes(), late.tobytes())
+
+    def test_infographic_panel_renders_with_expected_canvas(self):
+        panel = motion_graphics.render_infographic_panel("workflow steps", 720, 1280)
+        self.assertEqual(panel.size, (720, 1280))
+        self.assertEqual(panel.mode, "RGBA")
+        self.assertGreater(panel.getbbox()[2], 0)
+
+    def test_infographic_scene_is_semantic_and_composes(self):
+        base = ImageClip(np.full((360, 640, 3), 20, dtype=np.uint8)).with_duration(1.2)
+        self.addCleanup(base.close)
+        result = motion_graphics.add_infographic_scene(base, "workflow_steps.mp4", 0.7)
+        self.addCleanup(result.close)
+        self.assertEqual(result.size, base.size)
+        self.assertEqual(result.duration, base.duration)
+        self.assertFalse(motion_graphics._graphic_scene_title("random_abc.mp4"))
+        self.assertTrue(motion_graphics._graphic_scene_title("compare_tools.mp4"))
+
+    def test_motion_wipe_composes_and_preserves_duration(self):
+        base = ImageClip(np.full((120, 80, 3), 60, dtype=np.uint8)).with_duration(0.5)
+        self.addCleanup(base.close)
+        result = motion_graphics.add_motion_wipe(base, 0.25)
+        self.addCleanup(result.close)
+        self.assertEqual(result.size, base.size)
+        self.assertEqual(result.duration, base.duration)
+        self.assertEqual(result.get_frame(0.4).shape, (120, 80, 3)
+
 
 
 if __name__ == "__main__":
