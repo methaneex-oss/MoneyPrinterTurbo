@@ -118,6 +118,12 @@ class TestPresenterFreeMotionGraphics(unittest.TestCase):
         self.assertFalse(motion_graphics.audit_overlay_canvas(Image.fromarray(empty))["ok"])
 
 
+    def test_generic_asset_skips_redundant_title_card(self):
+        base = ImageClip(np.full((120,80,3), 42, dtype=np.uint8)).with_duration(0.5)
+        self.addCleanup(base.close)
+        self.assertIs(add_scene_motion_graphics(base, "pexels_123456.mp4"), base)
+
+
 
 if __name__ == "__main__":
     unittest.main()
