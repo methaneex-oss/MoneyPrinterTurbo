@@ -249,6 +249,22 @@ def add_infographic_scene(clip, title: str, display_seconds: float = 3.0):
     panel=panel.with_position(panel_pos)
     return CompositeVideoClip([clip,panel],size=clip.size).with_duration(clip.duration)
 
+def audit_overlay_canvas(image: Image.Image, safe_margin_ratio: float = 0.025) -> dict:
+    """Lightweight render QA: dimensions, transparency, and safe-frame bounds."""
+    if image.mode != "RGBA":
+        return {"ok": False, "reason": "overlay must use RGBA", "mode": image.mode}
+    alpha=image.getchannel("A")
+    bounds=alpha.getbbox()
+    if bounds is None:
+        return {"ok": False, "reason": "overlay is fully transparent", "bounds": None}
+    width,height=image.size
+    margin_x=int(width*safe_margin_ratio)
+    margin_y=int(height*safe_margin_ratio)
+    x0,y0,x1,y1=bounds
+    within_safe=(x0>=margin_x and y0>=margin_y and x1<=width-margin_x and y1<=height-margin_y)
+    return {"ok": within_safe, "reason": "" if within_safe else "overlay touches unsafe frame edges",
+            "bounds": bounds, "size": image.size, "safe_margin": (margin_x,margin_y)}
+
 def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2.6):
     """Add a restrained animated chapter card to a scene clip.
 
