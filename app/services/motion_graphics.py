@@ -174,6 +174,57 @@ def render_scene_card(title: str, width: int, height: int, motif_title: str | No
     return image
 
 
+def _graphic_scene_title(title: str) -> bool:
+    words = ("workflow", "process", "compare", "versus", "timeline", "checklist", "steps", "data", "metrics", "guide", "review")
+    return any(word in title.lower() for word in words)
+
+
+def render_infographic_panel(title: str, width: int, height: int) -> Image.Image:
+    """Render a larger semi-transparent infographic panel for matching scenes."""
+    scale = max(0.55, min(width / 900.0, 1.25))
+    panel_w, panel_h = int(width * 0.82), int(height * 0.34)
+    x, y = (width-panel_w)//2, int(height*0.40)
+    img = Image.new("RGBA", (width, height), (0,0,0,0))
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle((x,y,x+panel_w,y+panel_h),radius=int(28*scale),
+        fill=(8,18,38,222),outline=(70,150,180,200),width=max(2,int(2*scale)))
+    draw.rounded_rectangle((x+int(22*scale),y+int(24*scale),x+int(30*scale),y+panel_h-int(24*scale)),
+        radius=4,fill=_CYAN)
+    motif=_scene_motif(title)
+    header=title[:38].upper() or "VISUAL WORKFLOW"
+    f=_font(max(16,int(28*scale)))
+    avail=panel_w-int(170*scale)
+    while f.size > 16 and draw.textbbox((0,0),header,font=f)[2] > avail:
+        f=_font(f.size-1)
+    draw.text((x+int(52*scale),y+int(26*scale)),header,font=f,fill=_WHITE)
+    box=(x+int(52*scale),y+int(82*scale),x+panel_w-int(38*scale),y+panel_h-int(24*scale))
+    _draw_scene_motif(draw,motif,box,scale,1.0)
+    # Three compact step labels are deliberately generic visual anchors;
+    # they are decorative, not claims about the content of the narration.
+    labels = ["INPUT", "PROCESS", "OUTPUT"] if motif=="process" else ["A", "B", "RESULT"]
+    label_font=_font(max(11,int(14*scale)))
+    if motif in ("process","timeline"):
+        centers=[box[0]+int((box[2]-box[0])*p) for p in (0.18,0.5,0.82)]
+        for cx,label in zip(centers,labels):
+            draw.text((cx-int(18*scale),box[3]+int(2*scale)),label,font=label_font,fill=(175,200,220,255))
+    return img
+
+
+def add_infographic_scene(clip, title: str, display_seconds: float = 3.0):
+    """Overlay a scene-matched panel for semantic filenames; never replace footage."""
+    if clip is None or not getattr(clip,"duration",0) or not _graphic_scene_title(title):
+        return clip
+    width,height=clip.size
+    duration=min(float(display_seconds),float(clip.duration))
+    panel=ImageClip(np.asarray(render_infographic_panel(title,width,height)),transparent=True).with_duration(duration)
+    start_y=int(height*0.40)
+    def panel_pos(t):
+        p=max(0.0,min(1.0,t/0.38))
+        eased=1-(1-p)**3
+        return (0,int(height*0.09*(1-eased))+start_y)
+    panel=panel.with_position(panel_pos)
+    return CompositeVideoClip([clip,panel],size=clip.size).with_duration(clip.duration)
+
 def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2.6):
     """Add a restrained animated chapter card to a scene clip.
 
