@@ -210,6 +210,28 @@ def render_infographic_panel(title: str, width: int, height: int) -> Image.Image
     return img
 
 
+def add_motion_wipe(clip, duration: float = 0.28):
+    """A lightweight branded accent wipe that doesn't cover the full scene."""
+    if clip is None or not getattr(clip,"duration",0) or clip.duration < 0.08:
+        return clip
+    width,height=clip.size
+    duration=min(float(duration),float(clip.duration))
+    band_w=max(5,int(width*0.018))
+    band_h=max(2,int(height*0.004))
+    band=Image.new("RGBA",(band_w,band_h),(0,0,0,0))
+    px=band.load()
+    for x in range(band_w):
+        f=x/max(1,band_w-1)
+        for y in range(band_h):
+            px[x,y]=(int(_CORAL[0]*(1-f)+_CYAN[0]*f),int(_CORAL[1]*(1-f)+_CYAN[1]*f),int(_CORAL[2]*(1-f)+_CYAN[2]*f),215)
+    overlay=ImageClip(np.asarray(band),transparent=True).with_duration(duration)
+    y=int(height*0.22)
+    def pos(t):
+        p=max(0.0,min(1.0,t/duration))
+        return (int(-band_w+(width+band_w)*p),y)
+    overlay=overlay.with_position(pos)
+    return CompositeVideoClip([clip,overlay],size=clip.size).with_duration(clip.duration)
+
 def add_infographic_scene(clip, title: str, display_seconds: float = 3.0):
     """Overlay a scene-matched panel for semantic filenames; never replace footage."""
     if clip is None or not getattr(clip,"duration",0) or not _graphic_scene_title(title):
