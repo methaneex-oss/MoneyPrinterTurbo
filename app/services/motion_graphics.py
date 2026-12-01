@@ -92,7 +92,8 @@ def _draw_scene_motif(draw, motif: str, box, scale: float, progress: float = 1.0
         draw.line((left+int(8*scale),cy,right-int(8*scale),cy),fill=_CYAN,width=stroke)
         for i, fraction in enumerate((0.15,0.5,0.85)):
             if progress >= (i + 1) / 3:
-                cx=left+int((right-left)*fraction); r=max(5,int(8*scale))
+                cx = left + int((right - left) * fraction)
+                r = max(5, int(8 * scale))
                 draw.ellipse((cx-r,cy-r,cx+r,cy+r),fill=_CORAL if i==1 else _CYAN)
     elif motif == "checklist":
         for i in range(3):
@@ -103,9 +104,12 @@ def _draw_scene_motif(draw, motif: str, box, scale: float, progress: float = 1.0
                 draw.line((xx+int(3*scale),yy+int(6*scale),xx+int(5*scale),yy+int(9*scale),xx+int(10*scale),yy+int(3*scale)),fill=_WHITE,width=stroke)
             draw.line((xx+int(24*scale),yy+int(6*scale),right-int(8*scale),yy+int(6*scale)),fill=(130,160,195,210),width=stroke)
     elif motif == "bars":
-        base=bottom-int(8*scale); bar_w=max(5,int(10*scale)); gap=max(3,int(6*scale))
+        base = bottom - int(8 * scale)
+        bar_w = max(5, int(10 * scale))
+        gap = max(3, int(6 * scale))
         heights=[int((bottom-top)*0.25),int((bottom-top)*0.48),int((bottom-top)*0.72),int((bottom-top)*0.4)]
-        total=4*bar_w+3*gap; start=left+(right-left-total)//2
+        total = 4 * bar_w + 3 * gap
+        start = left + (right - left - total) // 2
         for i,h in enumerate(heights):
             h = int(h * progress)
             if h > 0:
