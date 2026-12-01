@@ -4,7 +4,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from app.services.motion_graphics import clean_scene_title, render_scene_card
+from moviepy import ImageClip
+import numpy as np
+
+from app.services.motion_graphics import (
+    add_scene_motion_graphics, clean_scene_title, render_scene_card
+)
 
 
 class TestPresenterFreeMotionGraphics(unittest.TestCase):
@@ -29,6 +34,17 @@ class TestPresenterFreeMotionGraphics(unittest.TestCase):
         card = render_scene_card("A VERY LONG SCENE LABEL FOR A VIDEO", 1920, 1080)
         self.assertEqual(card.size, (1920, 1080))
         self.assertEqual(card.mode, "RGBA")
+
+    def test_motion_graphics_composes_with_clip_and_keeps_duration(self):
+        base = ImageClip(np.full((96, 64, 3), 35, dtype=np.uint8)).with_duration(0.8)
+        self.addCleanup(base.close)
+        result = add_scene_motion_graphics(base, "client_workflow.mp4")
+        self.addCleanup(result.close)
+        self.assertEqual(result.size, base.size)
+        self.assertEqual(result.duration, base.duration)
+        frame = result.get_frame(0.4)
+        self.assertEqual(frame.shape, (96, 64, 3))
+        self.assertGreater(np.abs(frame.astype(int) - base.get_frame(0.4).astype(int)).max(), 0)
 
 
 if __name__ == "__main__":
