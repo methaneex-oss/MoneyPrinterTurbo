@@ -8,7 +8,7 @@ from moviepy import ImageClip
 import numpy as np
 
 from app.services.motion_graphics import (
-    add_scene_motion_graphics, clean_scene_title, render_scene_card
+    add_scene_motion_graphics, clean_scene_title, render_scene_card, _scene_motif
 )
 
 
@@ -45,6 +45,19 @@ class TestPresenterFreeMotionGraphics(unittest.TestCase):
         frame = result.get_frame(0.4)
         self.assertEqual(frame.shape, (96, 64, 3))
         self.assertGreater(np.abs(frame.astype(int) - base.get_frame(0.4).astype(int)).max(), 0)
+
+    def test_scene_motif_selection_uses_title_keywords(self):
+        cases = {
+            "workflow steps": "process",
+            "compare tools": "compare",
+            "product timeline": "timeline",
+            "quality review": "checklist",
+            "data metrics": "bars",
+            "client story": "spark",
+        }
+        for title, expected in cases.items():
+            with self.subTest(title=title):
+                self.assertEqual(_scene_motif(title), expected)
 
 
 if __name__ == "__main__":
