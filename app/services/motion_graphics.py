@@ -116,7 +116,7 @@ def _title_reveal_stages(title: str, max_words: int = 4) -> list[str]:
     return [" ".join(words[:index]) for index in range(1, len(words) + 1)]
 
 
-def render_scene_card(title: str, width: int, height: int) -> Image.Image:
+def render_scene_card(title: str, width: int, height: int, motif_title: str | None = None) -> Image.Image:
     """Render a transparent, mobile-safe chapter card scaled to the output."""
     scale = max(0.65, min(width / 1080.0, 1.35))
     card_w = int(width * 0.78)
@@ -143,7 +143,7 @@ def render_scene_card(title: str, width: int, height: int) -> Image.Image:
     title_font = _font(title_size)
     draw.text((x + int(28 * scale), y + int(15 * scale)), "SOLO STACK  /  SCENE", font=label_font, fill=_CYAN)
     display_title = title[:32]
-    motif = _scene_motif(title)
+    motif = _scene_motif(motif_title or title)
     motif_box = (x + card_w - int(108 * scale), y + int(25 * scale), x + card_w - int(18 * scale), y + card_h - int(22 * scale))
     available_width = card_w - int(160 * scale)
     while title_size > 16 and draw.textbbox((0, 0), display_title, font=title_font)[2] > available_width:
@@ -173,7 +173,7 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
     overlay_duration = min(float(display_seconds), float(clip.duration))
     # Reveal the heading word-by-word. The blank card provides the moving base;
     # each title stage is a short, fixed-position replacement after the entrance.
-    card = ImageClip(np.asarray(render_scene_card("", width, height)), transparent=True)
+    card = ImageClip(np.asarray(render_scene_card("", width, height, motif_title=title)), transparent=True)
     card = card.with_duration(overlay_duration)
     target_y = int(height * 0.075)
     start_y = -int(height * 0.16)
@@ -191,7 +191,7 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
         if start >= overlay_duration:
             break
         stage_end = min(overlay_duration, start + stage_step if stage_index < len(title_stages)-1 else overlay_duration)
-        stage_image = ImageClip(np.asarray(render_scene_card(phrase, width, height)), transparent=True)
+        stage_image = ImageClip(np.asarray(render_scene_card(phrase, width, height, motif_title=title)), transparent=True)
         stage_image = stage_image.with_start(start).with_duration(max(0.01, stage_end-start))
         stage_image = stage_image.with_position((int(width*0.055), target_y))
         title_layers.append(stage_image)
