@@ -289,7 +289,7 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
     def position(t):
         progress = max(0.0, min(1.0, t / 0.35))
         eased = 1.0 - (1.0 - progress) ** 3
-        return (int(width * 0.055), int(start_y + (target_y - start_y) * eased))
+        return (0, int(start_y * (1.0 - eased)))
     card = card.with_position(position)
     title_stages = _title_reveal_stages(title)
     stage_start = min(0.34, max(0.04, overlay_duration * 0.2))
@@ -303,7 +303,7 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
         stage_progress = (stage_index + 1) / len(title_stages)
         stage_image = ImageClip(np.asarray(render_scene_card(phrase, width, height, motif_title=title, motif_progress=stage_progress)), transparent=True)
         stage_image = stage_image.with_start(start).with_duration(max(0.01, stage_end-start))
-        stage_image = stage_image.with_position((int(width*0.055), target_y))
+        stage_image = stage_image.with_position((0, 0))
         title_layers.append(stage_image)
 
     # A small gradient accent sweeps across the card edge after the entrance.
