@@ -3006,6 +3006,8 @@ class TestRetryWarningBoundary(unittest.TestCase):
         self.assertIn("Never request unrelated nature", captured["prompt"])
         self.assertIn("cartoons, anime", captured["prompt"])
         self.assertIn("do not invent scenes", captured["prompt"])
+        self.assertIn("3-6 specific words", captured["prompt"])
+        self.assertIn("one specific object, person, action", captured["prompt"])
 
 
 if __name__ == "__main__":
