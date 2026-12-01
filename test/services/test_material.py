@@ -2914,5 +2914,25 @@ class TestWaveSpeedProvider(unittest.TestCase):
         self.assertEqual(result, ["/tmp/wavespeed-2.mp4"])
 
 
+    def test_search_pixabay_requests_film_results_not_animation(self):
+        config.app["pixabay_api_keys"] = ["pixabay-key"]
+        fake_response = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "application/json"},
+            text="",
+            json=lambda: {"hits": []},
+        )
+
+        with patch(
+            "app.services.material.requests.get", return_value=fake_response
+        ) as get:
+            material.search_videos_pixabay("AI coding assistant", minimum_duration=1)
+
+        from urllib.parse import parse_qs, urlparse
+
+        query = parse_qs(urlparse(get.call_args.args[0]).query)
+        self.assertEqual(query["video_type"], ["film"])
+
+
 if __name__ == "__main__":
     unittest.main()
