@@ -2978,5 +2978,35 @@ class TestRetryWarningBoundary(unittest.TestCase):
         )
 
 
+    def test_generate_terms_requires_concrete_narration_matched_visuals(self):
+        captured = {}
+
+        def fake_generate_response(prompt):
+            captured["prompt"] = prompt
+            return '["AI coding assistant software developer", "AI medical image analysis"]'
+
+        with patch.object(
+            llm, "_generate_response", side_effect=fake_generate_response
+        ):
+            result = llm.generate_terms(
+                video_subject="How AI is changing the world",
+                video_script=(
+                    "Developers use AI coding assistants. "
+                    "Hospitals use AI to analyze medical images."
+                ),
+                amount=2,
+                match_script_order=True,
+            )
+
+        self.assertEqual(
+            result,
+            ["AI coding assistant software developer", "AI medical image analysis"],
+        )
+        self.assertIn("actual narrated scene", captured["prompt"])
+        self.assertIn("Never request unrelated nature", captured["prompt"])
+        self.assertIn("cartoons, anime", captured["prompt"])
+        self.assertIn("do not invent scenes", captured["prompt"])
+
+
 if __name__ == "__main__":
     unittest.main()
