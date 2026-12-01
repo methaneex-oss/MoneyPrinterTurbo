@@ -42,6 +42,7 @@ from app.models.schema import (
     VideoTransitionMode,
 )
 from app.services import bgm as bgm_service
+from app.services import motion_graphics
 from app.services.utils import subtitle_shaping, video_effects
 from app.utils import file_security, logging_utils, utils
 from app.utils.subtitle_reader import moviepy_subtitles
@@ -1142,6 +1143,19 @@ def combine_videos(
                     target_height=video_height,
                     fit_mode=fit_mode,
                 )
+
+            # Presenter-free motion design: a compact, animated chapter card
+            # identifies each scene without obscuring the footage for its full duration.
+            try:
+                clip = motion_graphics.add_scene_motion_graphics(
+                    clip, subclipped_item.source_file_path
+                )
+                clip = motion_graphics.add_infographic_scene(
+                    clip, subclipped_item.source_file_path
+                )
+                clip = motion_graphics.add_motion_wipe(clip)
+            except Exception as graphics_error:
+                logger.warning(f"scene motion graphics skipped: {graphics_error}")
 
             shuffle_side = random.choice(["left", "right", "top", "bottom"])
             # Short footage and faster playback can leave less than one second.
