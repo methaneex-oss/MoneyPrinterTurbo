@@ -1150,6 +1150,10 @@ def combine_videos(
                 clip = motion_graphics.add_scene_motion_graphics(
                     clip, subclipped_item.source_file_path
                 )
+                clip = motion_graphics.add_infographic_scene(
+                    clip, subclipped_item.source_file_path
+                )
+                clip = motion_graphics.add_motion_wipe(clip)
             except Exception as graphics_error:
                 logger.warning(f"scene motion graphics skipped: {graphics_error}")
 
