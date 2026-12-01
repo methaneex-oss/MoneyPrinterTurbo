@@ -201,7 +201,8 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
         if start >= overlay_duration:
             break
         stage_end = min(overlay_duration, start + stage_step if stage_index < len(title_stages)-1 else overlay_duration)
-        stage_progress = (stage_index + 1) / len(title_stages)\n        stage_image = ImageClip(np.asarray(render_scene_card(phrase, width, height, motif_title=title, motif_progress=stage_progress)), transparent=True)
+        stage_progress = (stage_index + 1) / len(title_stages)
+        stage_image = ImageClip(np.asarray(render_scene_card(phrase, width, height, motif_title=title, motif_progress=stage_progress)), transparent=True)
         stage_image = stage_image.with_start(start).with_duration(max(0.01, stage_end-start))
         stage_image = stage_image.with_position((int(width*0.055), target_y))
         title_layers.append(stage_image)
