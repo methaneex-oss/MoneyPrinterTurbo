@@ -108,6 +108,14 @@ def _draw_scene_motif(draw, motif: str, box, scale: float):
             draw.ellipse((xx-r,yy-r,xx+r,yy+r),fill=_CORAL if i==3 else _CYAN)
 
 
+def _title_reveal_stages(title: str, max_words: int = 4) -> list[str]:
+    words = title.split()
+    if not words:
+        return ["VISUAL STORY"]
+    words = words[:max_words]
+    return [" ".join(words[:index]) for index in range(1, len(words) + 1)]
+
+
 def render_scene_card(title: str, width: int, height: int) -> Image.Image:
     """Render a transparent, mobile-safe chapter card scaled to the output."""
     scale = max(0.65, min(width / 1080.0, 1.35))
@@ -163,7 +171,9 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
     scale = max(0.65, min(width / 1080.0, 1.35))
     title = clean_scene_title(source_path)
     overlay_duration = min(float(display_seconds), float(clip.duration))
-    card = ImageClip(np.asarray(render_scene_card(title, width, height)), transparent=True)
+    # Reveal the heading word-by-word. The blank card provides the moving base;
+    # each title stage is a short, fixed-position replacement after the entrance.
+    card = ImageClip(np.asarray(render_scene_card("", width, height)), transparent=True)
     card = card.with_duration(overlay_duration)
     target_y = int(height * 0.075)
     start_y = -int(height * 0.16)
@@ -172,6 +182,19 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
         eased = 1.0 - (1.0 - progress) ** 3
         return (int(width * 0.055), int(start_y + (target_y - start_y) * eased))
     card = card.with_position(position)
+    title_stages = _title_reveal_stages(title)
+    stage_start = 0.34
+    stage_step = min(0.16, max(0.07, (overlay_duration - stage_start) / max(1, len(title_stages))))
+    title_layers = []
+    for stage_index, phrase in enumerate(title_stages):
+        start = stage_start + stage_index * stage_step
+        if start >= overlay_duration:
+            break
+        stage_end = min(overlay_duration, start + stage_step if stage_index < len(title_stages)-1 else overlay_duration)
+        stage_image = ImageClip(np.asarray(render_scene_card(phrase, width, height)), transparent=True)
+        stage_image = stage_image.with_start(start).with_duration(max(0.01, stage_end-start))
+        stage_image = stage_image.with_position((int(width*0.055), target_y))
+        title_layers.append(stage_image)
 
     # A small gradient accent sweeps across the card edge after the entrance.
     stroke_width = max(48, int(width * 0.16))
@@ -198,4 +221,4 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
         x = int(x_start + (x_end - x_start) * eased)
         return (x, accent_y)
     accent = accent.with_position(accent_position)
-    return CompositeVideoClip([clip, card, accent], size=clip.size).with_duration(clip.duration)
+    return CompositeVideoClip([clip, card, *title_layers, accent], size=clip.size).with_duration(clip.duration)
