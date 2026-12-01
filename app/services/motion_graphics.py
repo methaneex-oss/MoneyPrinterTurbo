@@ -42,7 +42,7 @@ def clean_scene_title(source_path: str) -> str:
     name = re.sub(r"\b\d{2,}\b", "", name)
     name = re.sub(r"[_\-]+", " ", name)
     name = re.sub(r"\s+", " ", name).strip()
-    if not name or name.lower() in {"video", "clip", "temp"}:
+    if not name or re.fullmatch(r"(?:video|clip|temp|tmp|material|download)(?:\s+\d+)?", name.lower()):
         return "VISUAL STORY"
     return name[:52].upper()
 
