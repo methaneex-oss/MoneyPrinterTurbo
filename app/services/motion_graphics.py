@@ -73,11 +73,14 @@ def render_scene_card(title: str, width: int, height: int) -> Image.Image:
     title_font = _font(title_size)
     draw.text((x + int(28 * scale), y + int(15 * scale)), "SOLO STACK  /  SCENE", font=label_font, fill=_CYAN)
     display_title = title[:32]
-    available_width = card_w - int(52 * scale)
+    motif = _scene_motif(title)
+    motif_box = (x + card_w - int(108 * scale), y + int(25 * scale), x + card_w - int(18 * scale), y + card_h - int(22 * scale))
+    available_width = card_w - int(160 * scale)
     while title_size > 16 and draw.textbbox((0, 0), display_title, font=title_font)[2] > available_width:
         title_size -= 1
         title_font = _font(title_size)
     draw.text((x + int(28 * scale), y + int(47 * scale)), display_title, font=title_font, fill=_WHITE)
+    _draw_scene_motif(draw, motif, motif_box, scale)
     # A short cyan line motif gives the card a designed, rather than template,
     # finish while remaining unobtrusive over footage.
     line_y = y + card_h - int(14 * scale)
