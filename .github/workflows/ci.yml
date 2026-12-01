@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feat/solo-stack-scene-relevance
 
 jobs:
   tests:
@@ -58,13 +59,10 @@ jobs:
         run: uv run --no-sync ruff check app cli.py main.py webui test docs/skill
 
       - name: Run unit tests with coverage
-        # pytest 兼容现有 unittest.TestCase，同时会收集仓库中的 pytest 风格
-        # 测试，避免测试文件已存在但 CI 没有真正执行。
+        # pytest collects both unittest.TestCase and pytest-style tests.
         run: uv run --no-sync python -X utf8 -m coverage run -m pytest -q test
 
-      # Keep the legacy suite's portable media backend selection unchanged.
-      # Native project rendering is a separate mandatory pass after installing
-      # system tools; append its coverage before enforcing the shared threshold.
+      # Native rendering tests require FFmpeg and append to the same coverage data.
       - name: Install FFmpeg for native revision-rendering tests
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
