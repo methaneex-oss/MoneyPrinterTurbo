@@ -7,7 +7,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from moviepy import ImageClip
 import numpy as np
 
-from app.services import motion_graphics\nfrom app.services.motion_graphics import (
+from app.services import motion_graphics
+from app.services.motion_graphics import (
     add_scene_motion_graphics, clean_scene_title, render_scene_card, _scene_motif, _title_reveal_stages
 )
 
