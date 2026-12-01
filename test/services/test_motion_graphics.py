@@ -105,7 +105,7 @@ class TestPresenterFreeMotionGraphics(unittest.TestCase):
         self.addCleanup(result.close)
         self.assertEqual(result.size, base.size)
         self.assertEqual(result.duration, base.duration)
-        self.assertEqual(result.get_frame(0.4).shape, (120, 80, 3)
+        self.assertEqual(result.get_frame(0.4).shape, (120, 80, 3))
 
 
 
