@@ -94,6 +94,7 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
     if clip is None or not getattr(clip, "duration", 0):
         return clip
     width, height = clip.size
+    scale = max(0.65, min(width / 1080.0, 1.35))
     title = clean_scene_title(source_path)
     overlay_duration = min(float(display_seconds), float(clip.duration))
     card = ImageClip(render_scene_card(title, width, height), transparent=True)
@@ -126,7 +127,9 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
     def accent_position(t):
         progress = max(0.0, min(1.0, (t - 0.35) / 0.65))
         eased = progress * progress * (3 - 2 * progress)
-        x = int(width * 0.055 - stroke_width + (width * 0.055 + int(width * 0.45)) * eased)
+        x_start = int(width * 0.055) - stroke_width
+        x_end = int(width * 0.055) + int(width * 0.78)
+        x = int(x_start + (x_end - x_start) * eased)
         return (x, accent_y)
     accent = accent.with_position(accent_position)
     return CompositeVideoClip([clip, card, accent], size=clip.size).with_duration(clip.duration)
