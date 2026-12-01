@@ -1121,7 +1121,7 @@ def generate_terms(
     video_script = utils.remove_pause_tags(video_script or "").strip()
     if match_script_order:
         goal = (
-            f"Generate {amount} chronological, scene-specific stock-video search terms that follow "
+            f"Generate {amount} chronological stock-video search terms, scene-specific and following "
             "the visible subjects and actions in the video script."
         )
         ordering_rule = (
