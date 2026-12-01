@@ -38,8 +38,8 @@ def _font(size: int, bold: bool = True):
 def clean_scene_title(source_path: str) -> str:
     """Turn a source filename/query into a compact, readable scene heading."""
     name = os.path.splitext(os.path.basename(source_path or ""))[0]
-    name = re.sub(r"(?<!\d)\d{2,}(?!\d)", "", name)
     name = re.sub(r"[_\-]+", " ", name)
+    name = re.sub(r"\b\d+\b", "", name)
     name = re.sub(r"\s+", " ", name).strip()
     generic_names = r"(?:video|clip|temp|tmp|material|download|pexels|pixabay|commons|stock)(?:\s+\d+)?"
     if (
