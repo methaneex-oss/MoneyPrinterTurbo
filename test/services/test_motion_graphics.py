@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from moviepy import ImageClip
+from PIL import Image
 import numpy as np
 
 from app.services import motion_graphics
@@ -49,7 +50,13 @@ class TestPresenterFreeMotionGraphics(unittest.TestCase):
         self.assertEqual(result.duration, base.duration)
         frame = result.get_frame(0.4)
         self.assertEqual(frame.shape, (96, 64, 3))
-        self.assertGreater(np.abs(frame.astype(int) - base.get_frame(0.4).astype(int)).max(), 0)
+        base_frame = base.get_frame(0.4)
+        changed = np.any(frame != base_frame, axis=2)
+        changed_y, _ = np.where(changed)
+        self.assertGreater(changed_y.size, 0)
+        # The card is drawn at 7.5% of the frame; a second full-canvas
+        # offset would incorrectly push its top edge below this threshold.
+        self.assertLess(int(changed_y.min()), int(base.size[1] * 0.12))
 
     def test_scene_motif_selection_uses_title_keywords(self):
         cases = {
