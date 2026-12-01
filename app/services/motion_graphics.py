@@ -105,4 +105,28 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
         eased = 1.0 - (1.0 - progress) ** 3
         return (int(width * 0.055), int(start_y + (target_y - start_y) * eased))
     card = card.with_position(position)
-    return CompositeVideoClip([clip, card], size=clip.size).with_duration(clip.duration)
+
+    # A small gradient accent sweeps across the card edge after the entrance.
+    stroke_width = max(48, int(width * 0.16))
+    stroke_height = max(3, int(4 * scale))
+    stroke_image = Image.new("RGBA", (stroke_width, stroke_height), (0, 0, 0, 0))
+    stroke_pixels = stroke_image.load()
+    for px in range(stroke_width):
+        ratio = px / max(1, stroke_width - 1)
+        stroke_pixels[px, 0] = (
+            int(_CORAL[0] * (1 - ratio) + _CYAN[0] * ratio),
+            int(_CORAL[1] * (1 - ratio) + _CYAN[1] * ratio),
+            int(_CORAL[2] * (1 - ratio) + _CYAN[2] * ratio),
+            255,
+        )
+        for py in range(1, stroke_height):
+            stroke_pixels[px, py] = stroke_pixels[px, 0]
+    accent = ImageClip(stroke_image, transparent=True).with_duration(min(1.15, overlay_duration))
+    accent_y = target_y + int(116 * scale) - int(14 * scale)
+    def accent_position(t):
+        progress = max(0.0, min(1.0, (t - 0.35) / 0.65))
+        eased = progress * progress * (3 - 2 * progress)
+        x = int(width * 0.055 - stroke_width + (width * 0.055 + int(width * 0.45)) * eased)
+        return (x, accent_y)
+    accent = accent.with_position(accent_position)
+    return CompositeVideoClip([clip, card, accent], size=clip.size).with_duration(clip.duration)
