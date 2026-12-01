@@ -45,7 +45,7 @@ def clean_scene_title(source_path: str) -> str:
     if (
         not name
         or re.fullmatch(generic_names, name.lower())
-        or re.fullmatch(r"[a-f0-9]{16,}", name.lower())
+        or re.fullmatch(r"[a-f0-9]{12,}", name.lower())
         or len(name) < 3
     ):
         return "VISUAL STORY"
