@@ -17,7 +17,6 @@ _NAVY = (10, 19, 39, 232)
 _CYAN = (30, 220, 230, 255)
 _CORAL = (255, 116, 100, 255)
 _WHITE = (245, 248, 255, 255)
-_MUTED = (165, 182, 207, 255)
 
 
 @lru_cache(maxsize=8)
@@ -42,7 +41,13 @@ def clean_scene_title(source_path: str) -> str:
     name = re.sub(r"\b\d{2,}\b", "", name)
     name = re.sub(r"[_\-]+", " ", name)
     name = re.sub(r"\s+", " ", name).strip()
-    if not name or re.fullmatch(r"(?:video|clip|temp|tmp|material|download)(?:\s+\d+)?", name.lower()):
+    generic_names = r"(?:video|clip|temp|tmp|material|download|pexels|pixabay|commons|stock)(?:\s+\d+)?"
+    if (
+        not name
+        or re.fullmatch(generic_names, name.lower())
+        or re.fullmatch(r"[a-f0-9]{16,}", name.lower())
+        or len(name) < 3
+    ):
         return "VISUAL STORY"
     return name[:52].upper()
 
