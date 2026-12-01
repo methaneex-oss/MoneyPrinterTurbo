@@ -183,8 +183,8 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
         return (int(width * 0.055), int(start_y + (target_y - start_y) * eased))
     card = card.with_position(position)
     title_stages = _title_reveal_stages(title)
-    stage_start = 0.34
-    stage_step = min(0.16, max(0.07, (overlay_duration - stage_start) / max(1, len(title_stages))))
+    stage_start = min(0.34, max(0.04, overlay_duration * 0.2))
+    stage_step = min(0.16, max(0.04, (overlay_duration - stage_start) / max(1, len(title_stages))))
     title_layers = []
     for stage_index, phrase in enumerate(title_stages):
         start = stage_start + stage_index * stage_step
