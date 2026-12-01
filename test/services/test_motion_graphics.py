@@ -109,6 +109,15 @@ class TestPresenterFreeMotionGraphics(unittest.TestCase):
         self.assertEqual(result.get_frame(0.4).shape, (120, 80, 3))
 
 
+    def test_canvas_audit_passes_for_scene_and_infographic(self):
+        scene = render_scene_card("WORKFLOW", 720, 1280)
+        panel = motion_graphics.render_infographic_panel("workflow", 720, 1280)
+        self.assertTrue(motion_graphics.audit_overlay_canvas(scene)["ok"])
+        self.assertTrue(motion_graphics.audit_overlay_canvas(panel)["ok"])
+        empty = np.zeros((64,64,4), dtype=np.uint8)
+        self.assertFalse(motion_graphics.audit_overlay_canvas(Image.fromarray(empty))["ok"])
+
+
 
 if __name__ == "__main__":
     unittest.main()
