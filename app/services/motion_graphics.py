@@ -22,7 +22,7 @@ _MUTED = (165, 182, 207, 255)
 @lru_cache(maxsize=8)
 def _font(size: int, bold: bool = True):
     candidates = (
-        os.path.join(os.path.dirname(__file__), "..", "..", "assets", "fonts", "Montserrat-Bold.ttf"),
+        os.path.join(os.path.dirname(__file__), "..", "..", "resource", "fonts", "BeVietnamPro-Bold.ttf"),
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     )
