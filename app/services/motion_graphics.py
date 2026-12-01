@@ -9,6 +9,7 @@ import os
 import re
 from functools import lru_cache
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from moviepy import ImageClip, CompositeVideoClip
 
@@ -97,7 +98,7 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
     scale = max(0.65, min(width / 1080.0, 1.35))
     title = clean_scene_title(source_path)
     overlay_duration = min(float(display_seconds), float(clip.duration))
-    card = ImageClip(render_scene_card(title, width, height), transparent=True)
+    card = ImageClip(np.asarray(render_scene_card(title, width, height)), transparent=True)
     card = card.with_duration(overlay_duration)
     target_y = int(height * 0.075)
     start_y = -int(height * 0.16)
@@ -122,7 +123,7 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
         )
         for py in range(1, stroke_height):
             stroke_pixels[px, py] = stroke_pixels[px, 0]
-    accent = ImageClip(stroke_image, transparent=True).with_duration(min(1.15, overlay_duration))
+    accent = ImageClip(np.asarray(stroke_image), transparent=True).with_duration(min(1.15, overlay_duration))
     accent_y = target_y + int(116 * scale) - int(14 * scale)
     def accent_position(t):
         progress = max(0.0, min(1.0, (t - 0.35) / 0.65))
