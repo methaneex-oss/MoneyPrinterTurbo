@@ -62,7 +62,8 @@ def _scene_motif(title: str) -> str:
     return "spark"
 
 
-def _draw_scene_motif(draw, motif: str, box, scale: float):
+def _draw_scene_motif(draw, motif: str, box, scale: float, progress: float = 1.0):
+    progress = max(0.0, min(1.0, float(progress)))
     left, top, right, bottom = box
     stroke = max(2, int(3 * scale))
     if motif == "process":
@@ -71,40 +72,48 @@ def _draw_scene_motif(draw, motif: str, box, scale: float):
         for a, b in zip(centers, centers[1:]):
             draw.line((a, cy, b, cy), fill=(100, 165, 195, 220), width=stroke)
         for i, cx in enumerate(centers):
-            radius = max(5, int(9*scale))
-            draw.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), fill=_CYAN if i != 1 else _CORAL)
+            if progress >= (i + 1) / len(centers):
+                radius = max(5, int(9*scale))
+                draw.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), fill=_CYAN if i != 1 else _CORAL)
     elif motif == "compare":
         mid = (left + right) // 2
         draw.rounded_rectangle((left, top+int(10*scale), mid-int(4*scale), bottom-int(10*scale)), radius=5, outline=_CYAN, width=stroke)
         draw.rounded_rectangle((mid+int(4*scale), top+int(10*scale), right, bottom-int(10*scale)), radius=5, outline=_CORAL, width=stroke)
         draw.line((mid, top+int(8*scale), mid, bottom-int(8*scale)), fill=(150,170,195,170), width=1)
+        sweep_x = left + int((right-left) * progress)
+        draw.line((left, bottom-int(10*scale), sweep_x, bottom-int(10*scale)), fill=_WHITE, width=stroke)
     elif motif == "timeline":
         cy = (top+bottom)//2
         draw.line((left+int(8*scale),cy,right-int(8*scale),cy),fill=_CYAN,width=stroke)
         for i, fraction in enumerate((0.15,0.5,0.85)):
-            cx=left+int((right-left)*fraction); r=max(5,int(8*scale))
-            draw.ellipse((cx-r,cy-r,cx+r,cy+r),fill=_CORAL if i==1 else _CYAN)
+            if progress >= (i + 1) / 3:
+                cx=left+int((right-left)*fraction); r=max(5,int(8*scale))
+                draw.ellipse((cx-r,cy-r,cx+r,cy+r),fill=_CORAL if i==1 else _CYAN)
     elif motif == "checklist":
         for i in range(3):
             yy=top+int((bottom-top)*(0.22+i*0.28))
             xx=left+int(12*scale)
             draw.ellipse((xx,yy,xx+int(12*scale),yy+int(12*scale)),outline=_CYAN,width=stroke)
-            draw.line((xx+int(3*scale),yy+int(6*scale),xx+int(5*scale),yy+int(9*scale),xx+int(10*scale),yy+int(3*scale)),fill=_WHITE,width=stroke)
+            if progress >= (i + 1) / 3:
+                draw.line((xx+int(3*scale),yy+int(6*scale),xx+int(5*scale),yy+int(9*scale),xx+int(10*scale),yy+int(3*scale)),fill=_WHITE,width=stroke)
             draw.line((xx+int(24*scale),yy+int(6*scale),right-int(8*scale),yy+int(6*scale)),fill=(130,160,195,210),width=stroke)
     elif motif == "bars":
         base=bottom-int(8*scale); bar_w=max(5,int(10*scale)); gap=max(3,int(6*scale))
         heights=[int((bottom-top)*0.25),int((bottom-top)*0.48),int((bottom-top)*0.72),int((bottom-top)*0.4)]
         total=4*bar_w+3*gap; start=left+(right-left-total)//2
         for i,h in enumerate(heights):
-            draw.rounded_rectangle((start+i*(bar_w+gap),base-h,start+i*(bar_w+gap)+bar_w,base),radius=2,fill=_CORAL if i==2 else _CYAN)
+            h = int(h * progress)
+            if h > 0:
+                draw.rounded_rectangle((start+i*(bar_w+gap),base-h,start+i*(bar_w+gap)+bar_w,base),radius=2,fill=_CORAL if i==2 else _CYAN)
     else:
         points=[]
         for i,fraction in enumerate((0.08,0.3,0.48,0.67,0.9)):
             xx=left+int((right-left)*fraction)
             yy=bottom-int((bottom-top)*(0.18+0.58*((i*3)%5)/4))
             points.append((xx,yy))
-        draw.line(points,fill=_CYAN,width=stroke)
-        for i,(xx,yy) in enumerate(points):
+        visible = max(2, min(len(points), int(round(1 + progress * (len(points)-1)))))
+        draw.line(points[:visible],fill=_CYAN,width=stroke)
+        for i,(xx,yy) in enumerate(points[:visible]):
             r=max(3,int(4*scale))
             draw.ellipse((xx-r,yy-r,xx+r,yy+r),fill=_CORAL if i==3 else _CYAN)
 
@@ -117,7 +126,7 @@ def _title_reveal_stages(title: str, max_words: int = 4) -> list[str]:
     return [" ".join(words[:index]) for index in range(1, len(words) + 1)]
 
 
-def render_scene_card(title: str, width: int, height: int, motif_title: str | None = None) -> Image.Image:
+def render_scene_card(title: str, width: int, height: int, motif_title: str | None = None, motif_progress: float = 1.0) -> Image.Image:
     """Render a transparent, mobile-safe chapter card scaled to the output."""
     scale = max(0.65, min(width / 1080.0, 1.35))
     card_w = int(width * 0.78)
@@ -151,7 +160,7 @@ def render_scene_card(title: str, width: int, height: int, motif_title: str | No
         title_size -= 1
         title_font = _font(title_size)
     draw.text((x + int(28 * scale), y + int(47 * scale)), display_title, font=title_font, fill=_WHITE)
-    _draw_scene_motif(draw, motif, motif_box, scale)
+    _draw_scene_motif(draw, motif, motif_box, scale, motif_progress)
     # A short cyan line motif gives the card a designed, rather than template,
     # finish while remaining unobtrusive over footage.
     line_y = y + card_h - int(14 * scale)
@@ -174,7 +183,7 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
     overlay_duration = min(float(display_seconds), float(clip.duration))
     # Reveal the heading word-by-word. The blank card provides the moving base;
     # each title stage is a short, fixed-position replacement after the entrance.
-    card = ImageClip(np.asarray(render_scene_card("", width, height, motif_title=title)), transparent=True)
+    card = ImageClip(np.asarray(render_scene_card("", width, height, motif_title=title, motif_progress=0.0)), transparent=True)
     card = card.with_duration(overlay_duration)
     target_y = int(height * 0.075)
     start_y = -int(height * 0.16)
@@ -192,7 +201,7 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
         if start >= overlay_duration:
             break
         stage_end = min(overlay_duration, start + stage_step if stage_index < len(title_stages)-1 else overlay_duration)
-        stage_image = ImageClip(np.asarray(render_scene_card(phrase, width, height, motif_title=title)), transparent=True)
+        stage_progress = (stage_index + 1) / len(title_stages)\n        stage_image = ImageClip(np.asarray(render_scene_card(phrase, width, height, motif_title=title, motif_progress=stage_progress)), transparent=True)
         stage_image = stage_image.with_start(start).with_duration(max(0.01, stage_end-start))
         stage_image = stage_image.with_position((int(width*0.055), target_y))
         title_layers.append(stage_image)
