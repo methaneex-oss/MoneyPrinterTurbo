@@ -276,6 +276,9 @@ def add_scene_motion_graphics(clip, source_path: str, display_seconds: float = 2
     width, height = clip.size
     scale = max(0.65, min(width / 1080.0, 1.35))
     title = clean_scene_title(source_path)
+    # Avoid repeating a meaningless "VISUAL STORY" card on opaque stock filenames.
+    if title == "VISUAL STORY":
+        return clip
     overlay_duration = min(float(display_seconds), float(clip.duration))
     # Reveal the heading word-by-word. The blank card provides the moving base;
     # each title stage is a short, fixed-position replacement after the entrance.
