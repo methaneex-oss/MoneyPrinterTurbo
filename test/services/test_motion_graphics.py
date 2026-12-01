@@ -66,6 +66,13 @@ class TestPresenterFreeMotionGraphics(unittest.TestCase):
         )
         self.assertEqual(_title_reveal_stages(""), ["VISUAL STORY"])
 
+    def test_overlay_disappears_after_display_window(self):
+        base = ImageClip(np.full((120, 80, 3), 42, dtype=np.uint8)).with_duration(3.0)
+        self.addCleanup(base.close)
+        result = add_scene_motion_graphics(base, "review_checklist.mp4", display_seconds=0.6)
+        self.addCleanup(result.close)
+        np.testing.assert_array_equal(result.get_frame(1.0), base.get_frame(1.0))
+
 
 if __name__ == "__main__":
     unittest.main()
