@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from moviepy import ImageClip
+from PIL import Image
 import numpy as np
 
 from app.services import motion_graphics
