@@ -1461,6 +1461,24 @@ class TestTaskService(unittest.TestCase):
                 self.assertEqual(result, expected)
                 generate_final.assert_not_called()
 
+    def test_start_rejects_narration_longer_than_short_video_limit(self):
+        params = VideoParams(video_subject="Solo Stack")
+        with (
+            patch.object(tm, "generate_script", return_value="A long supplied script."),
+            patch.object(tm, "generate_terms", return_value=["software workflow"]),
+            patch.object(tm, "save_script_data"),
+            patch.object(
+                tm, "generate_audio", return_value=("audio.mp3", 95.17, object())
+            ),
+            patch.object(tm, "get_video_materials") as get_materials,
+            patch.object(tm.sm.state, "update_task"),
+        ):
+            result = tm.start("overlong-short-video", params)
+
+        self.assertEqual(result.get("failed_stage"), "audio")
+        self.assertIn("50.0s", result.get("error", ""))
+        get_materials.assert_not_called()
+
     def test_start_stops_before_materials_when_requested_subtitles_are_missing(self):
         """A requested caption track must exist before any video render begins."""
         params = VideoParams(
