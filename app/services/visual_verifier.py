@@ -201,7 +201,7 @@ def _request_scene_verdict(
         "authenticity_hint (real_footage|screen_recording|generated_or_illustrative|unknown). "
         "Authenticity is only a visual hint, never proof of provenance. Reject generic "
         "decorative imagery when narration asks for a specific subject, process, interface, "
-        "action, or concept. A relevant explanatory illustration is acceptable.\\n"
+        "action, or concept. A relevant explanatory illustration is acceptable.\n"
         f"REQUESTED SCENE: {scene_description[:1200]}"
     )
     content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
