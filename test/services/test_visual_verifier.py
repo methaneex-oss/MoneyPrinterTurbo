@@ -46,6 +46,11 @@ class TestVisualVerifier(unittest.TestCase):
         self.assertFalse(result.accepted)
         self.assertEqual(result.score, 0.0)
 
+    def test_json_array_is_rejected_as_invalid_verdict_shape(self):
+        result = visual_verifier._parse_verdict("[1, 2, 3]", "local-vision", 0.65)
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.score, 0.0)
+
     def test_untrusted_authenticity_claim_becomes_unknown(self):
         result = visual_verifier._parse_verdict(json.dumps({
             "matches_scene": True, "match_score": 0.9,
