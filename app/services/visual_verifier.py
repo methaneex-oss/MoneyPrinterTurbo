@@ -85,16 +85,14 @@ def _parse_verdict(content: str, model: str, min_score: float) -> VisualMatch:
     if (
         isinstance(score_value, bool)
         or not isinstance(score_value, (int, float))
-        or not math.isfinite(float(score_value))
-        or not 0.0 <= float(score_value) <= 1.0
+        or not 0.0 <= score_value <= 1.0
     ):
         return VisualMatch(False, 0.0, "Vision model returned an invalid confidence score.", verifier=model)
     score = float(score_value)
     if (
         isinstance(min_score, bool)
         or not isinstance(min_score, (int, float))
-        or not math.isfinite(float(min_score))
-        or not 0.0 <= float(min_score) <= 1.0
+        or not 0.0 <= min_score <= 1.0
     ):
         return VisualMatch(False, 0.0, "Visual verification threshold is invalid.", verifier=model)
     matched = payload.get("matches_scene") is True
