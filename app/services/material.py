@@ -176,6 +176,32 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
     if creator:
         record["creator"] = creator
 
+    verification = source.get("visual_verification")
+    if isinstance(verification, dict):
+        # Persist only bounded, typed verifier output. Never copy arbitrary model
+        # text or provider payloads into the task artifact.
+        accepted = verification.get("accepted")
+        score = verification.get("score")
+        verifier = verification.get("verifier")
+        authenticity_hint = verification.get("authenticity_hint")
+        if isinstance(accepted, bool):
+            record["visual_verification"] = {"accepted": accepted}
+            if isinstance(score, (int, float)) and not isinstance(score, bool) and math.isfinite(score):
+                record["visual_verification"]["score"] = max(0.0, min(1.0, float(score)))
+            if isinstance(verifier, str) and verifier.strip():
+                record["visual_verification"]["verifier"] = verifier.strip()[:80]
+            if authenticity_hint in {"real_footage", "screen_recording", "generated_or_illustrative", "unknown"}:
+                record["visual_verification"]["authenticity_hint"] = authenticity_hint
+            subjects = verification.get("observed_subjects")
+            if isinstance(subjects, list):
+                safe_subjects = [
+                    subject.strip()[:120]
+                    for subject in subjects
+                    if isinstance(subject, str) and subject.strip()
+                ][:8]
+                if safe_subjects:
+                    record["visual_verification"]["observed_subjects"] = safe_subjects
+
     raw_rendition = source.get("rendition")
     if isinstance(raw_rendition, dict):
         rendition = {}
