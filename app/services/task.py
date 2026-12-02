@@ -1895,6 +1895,16 @@ def _run_pipeline(
         task_id, params, video_script, sub_maker, audio_file
     )
 
+    # A requested subtitle track is a production requirement, not an optional
+    # enhancement. Never render and mark a captionless video as successful.
+    if params.subtitle_enabled and not subtitle_path:
+        return _mark_task_failed(
+            task_id,
+            "subtitle",
+            "subtitles are enabled but no valid subtitle file was generated; "
+            "check the subtitle provider and narration timeline",
+        )
+
     if stop_at == "subtitle":
         if not subtitle_path:
             return _mark_task_failed(
