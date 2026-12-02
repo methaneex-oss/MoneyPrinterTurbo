@@ -196,7 +196,7 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
             if authenticity_hint in {"real_footage", "screen_recording", "generated_or_illustrative", "unknown"}:
                 record["visual_verification"]["authenticity_hint"] = authenticity_hint
             subjects = verification.get("observed_subjects")
-            if isinstance(subjects, list):
+            if isinstance(subjects, (list, tuple)):
                 safe_subjects = [
                     subject.strip()[:120]
                     for subject in subjects
