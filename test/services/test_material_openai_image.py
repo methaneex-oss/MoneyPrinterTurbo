@@ -955,5 +955,94 @@ class TestOpenAIImageProvider(unittest.TestCase):
         self.assertEqual(result, [])
 
 
+    def test_download_videos_openai_image_verifies_exact_scene_before_render(self):
+        """The verifier receives the saved local image and its exact script scene."""
+        generated = self._generated_item("robotic surgery", "/tmp/robotic-surgery.png")
+        accepted = material.visual_verifier.VisualMatch(
+            True, 0.92, "Shows a surgical robot.", verifier="local-vision"
+        )
+        with (
+            patch("app.services.material.generate_images_openai", return_value=[generated]),
+            patch("app.services.material.visual_verifier.verifier_configured", return_value=True),
+            patch("app.services.material.visual_verifier.verify_image_scene", return_value=accepted) as verify,
+            patch("app.services.material._render_openai_image_video", return_value="/tmp/robotic-surgery.mp4") as render,
+            patch("app.services.material._persist_material_sources"),
+        ):
+            result = material.download_videos(
+                task_id="test-image-scene-verification",
+                search_terms=["robotic surgery"],
+                source="openai_image",
+                audio_duration=5,
+                max_clip_duration=5,
+            )
+        verify.assert_called_once_with("/tmp/robotic-surgery.png", "robotic surgery")
+        render.assert_called_once()
+        self.assertEqual(result, ["/tmp/robotic-surgery.mp4"])
+        self.assertEqual(generated.source_info["visual_verification"]["score"], 0.92)
+
+    def test_download_videos_openai_image_stops_after_visual_mismatch_without_buying_next_image(self):
+        """A rejected paid image stops the loop before another scene is generated."""
+        first = self._generated_item("robotic surgery", "/tmp/incorrect.png")
+        with (
+            patch(
+                "app.services.material.generate_images_openai",
+                return_value=[first],
+            ) as generate,
+            patch("app.services.material.visual_verifier.verifier_configured", return_value=True),
+            patch("app.services.material.visual_verifier.verify_image_scene", return_value=material.visual_verifier.VisualMatch(
+                False, 0.12, "Shows generic office footage.", verifier="local-vision"
+            )),
+            patch("app.services.material._render_openai_image_video") as render,
+            patch("app.services.material._persist_material_sources") as persist,
+        ):
+            result = material.download_videos(
+                task_id="test-image-scene-mismatch",
+                search_terms=["robotic surgery", "next scene"],
+                source="openai_image",
+                audio_duration=10,
+                max_clip_duration=5,
+            )
+        self.assertEqual(generate.call_count, 1)
+        render.assert_not_called()
+        persist.assert_called_once()
+        self.assertEqual(result, [])
+
+    def test_download_videos_openai_image_persists_prior_clips_when_verifier_errors(self):
+        """Verifier outages fail closed without losing source records for prior clips."""
+        first = self._generated_item("first scene", "/tmp/first.png")
+        second = self._generated_item("second scene", "/tmp/second.png")
+        generated = {"first scene": [first], "second scene": [second]}
+
+        def fake_generate(search_term, **kwargs):
+            return generated[search_term]
+
+        with (
+            patch("app.services.material.generate_images_openai", side_effect=fake_generate),
+            patch("app.services.material.visual_verifier.verifier_configured", return_value=True),
+            patch(
+                "app.services.material.visual_verifier.verify_image_scene",
+                side_effect=[
+                    material.visual_verifier.VisualMatch(True, 0.9, "match", verifier="local"),
+                    RuntimeError("vision endpoint unavailable"),
+                ],
+            ),
+            patch("app.services.material._render_openai_image_video", return_value="/tmp/first.mp4"),
+            patch("app.services.material._persist_material_sources") as persist,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "vision endpoint unavailable"):
+                material.download_videos(
+                    task_id="test-image-verifier-error",
+                    search_terms=["first scene", "second scene"],
+                    source="openai_image",
+                    audio_duration=10,
+                    max_clip_duration=5,
+                )
+
+        persist.assert_called_once()
+        saved_sources = persist.call_args.args[1]
+        self.assertEqual(len(saved_sources), 1)
+        self.assertEqual(saved_sources[0]["search_term"], "first scene")
+
+
 if __name__ == "__main__":
     unittest.main()
