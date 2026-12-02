@@ -1858,6 +1858,17 @@ def _run_pipeline(
             "failed to prepare narration audio",
         )
 
+    # Solo Stack's short-form production contract is a hard 50-second ceiling.
+    # Reject an overlong narration before subtitles, material downloads or render;
+    # never silently cut spoken words to fit a target duration.
+    if stop_at != "audio" and float(audio_duration) > 50.0:
+        return _mark_task_failed(
+            task_id,
+            "audio",
+            f"narration is {float(audio_duration):.1f}s; "
+            "the short-video limit is 50.0s. Shorten the supplied script and retry.",
+        )
+
     sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=30)
 
     if stop_at == "audio":
