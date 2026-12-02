@@ -2106,6 +2106,19 @@ def _download_videos_openai_image_on_demand(
             _persist_material_sources(task_id, material_sources)
             raise
         for item in items:
+            # Optional local vision check evaluates the returned image only; it
+            # never retries or triggers another image-generation request.
+            if visual_verifier.verifier_configured():
+                verdict = visual_verifier.verify_image_scene(item.url, search_term)
+                if not verdict.accepted:
+                    logger.warning(
+                        "rejecting visually mismatched generated image for "
+                        f"{search_term!r}: score={verdict.score:.2f}, "
+                        f"reason={verdict.rationale}"
+                    )
+                    continue
+                if isinstance(item.source_info, dict):
+                    item.source_info["visual_verification"] = verdict.to_dict()
             video_file = _render_openai_image_video(
                 item.url, max_clip_duration, image_motion=image_motion
             )
