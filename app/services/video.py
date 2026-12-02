@@ -1150,12 +1150,15 @@ def combine_videos(
                 # Downloaded filenames are often opaque cache hashes. Prefer
                 # the original narration-derived search term recorded in the
                 # task manifest so the overlay describes the actual scene.
+                # Never turn an opaque download/cache filename into editorial text.
+                # A scene card is allowed only when the material manifest supplies
+                # an actual narration-derived search description for this source.
                 scene_label = (source_groups or {}).get(
-                    subclipped_item.source_file_path,
-                    subclipped_item.source_file_path,
+                    subclipped_item.source_file_path, ""
                 )
-                clip = motion_graphics.add_scene_motion_graphics(clip, scene_label)
-                clip = motion_graphics.add_infographic_scene(clip, scene_label)
+                if scene_label:
+                    clip = motion_graphics.add_scene_motion_graphics(clip, scene_label)
+                    clip = motion_graphics.add_infographic_scene(clip, scene_label)
                 clip = motion_graphics.add_motion_wipe(clip)
             except Exception as graphics_error:
                 logger.warning(f"scene motion graphics skipped: {graphics_error}")
