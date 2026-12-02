@@ -70,7 +70,7 @@ def _sample_video_frames(path: str, sample_count: int = DEFAULT_SAMPLE_COUNT) ->
 def _parse_verdict(content: str, model: str, min_score: float) -> VisualMatch:
     """Parse strict JSON while safely rejecting malformed or uncertain responses."""
     raw = content.strip()
-    raw = re.sub(r"^\`\`\`(?:json)?\s*|\s*\`\`\`$", "", raw, flags=re.I)
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.I)
     try:
         payload = json.loads(raw)
     except (TypeError, ValueError):
