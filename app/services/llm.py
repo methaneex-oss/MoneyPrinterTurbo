@@ -1121,8 +1121,8 @@ def generate_terms(
     video_script = utils.remove_pause_tags(video_script or "").strip()
     if match_script_order:
         goal = (
-            f"Generate {amount} chronological stock-video search terms that follow "
-            "the order of topics in the video script."
+            f"Generate {amount} chronological stock-video search terms, scene-specific and following "
+            "the visible subjects and actions in the video script."
         )
         ordering_rule = (
             "6. keep the terms in the same order as the script narration; "
@@ -1138,8 +1138,8 @@ def generate_terms(
         output_example = json.dumps(example_terms[:amount], ensure_ascii=False)
     else:
         goal = (
-            f"Generate {amount} search terms for stock videos, depending on the "
-            "subject of a video."
+            f"Generate {amount} distinct, concrete visual search terms from the "
+            "specific subjects and actions narrated in the video script."
         )
         ordering_rule = ""
         output_example = (
@@ -1148,8 +1148,19 @@ def generate_terms(
         )
 
     term_rule = (
-        "each search term should consist of 1-3 words, "
-        "always add the main subject of the video."
+        "each search term must be a concrete, searchable visual description of "
+        "one specific object, person, action, interface, or real-world use case "
+        "explicitly supported by the corresponding narration. Use 3-6 specific "
+        "words; do not append the broad video subject to every term. Prefer "
+        "terms such as 'software developer AI coding assistant', 'AI medical "
+        "image analysis', or 'small business workflow automation'. Never use "
+        "vague concepts such as 'future technology', 'digital world', "
+        "'innovation', 'artificial intelligence background', or generic "
+        "'technology'. Never request unrelated nature, landscape, ocean, forest, "
+        "bedroom, office room, cartoon, anime, mascot, or animated-character "
+        "footage unless the script explicitly describes that exact subject. "
+        "Each term must depict the narration at that point, not merely share "
+        "a broad topic."
     )
     language_rule = "reply with english search terms only."
     language_reminder = (
@@ -1188,8 +1199,12 @@ def generate_terms(
 1. the search terms are to be returned as a json-array of strings.
 2. {term_rule}
 3. you must only return the json-array of strings. you must not return anything else. you must not return the script.
-4. the search terms must be related to the subject of the video.
-5. {language_rule}
+4. the search terms must be related to the actual narrated scene, not merely the broad subject.
+5. each term must describe visible evidence for the narration: a named tool or interface, a person performing a relevant action, a device, a process, or a specific application.
+6. do not invent scenes, products, logos, UI screens, statistics, or people that the script does not mention.
+7. do not return generic stock-footage concepts, decorative backgrounds, nature footage, empty rooms, cartoons, anime, or animated characters as substitutes for technology visuals.
+8. if the narration is abstract, choose a precise, honest visual metaphor using original diagrams or interface-style graphics; do not search for unrelated stock footage.
+9. {language_rule}
 {ordering_rule}
 
 ## Output Example:

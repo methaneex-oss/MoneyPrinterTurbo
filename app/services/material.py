@@ -7,6 +7,7 @@ import math
 import operator
 import os
 import random
+import re
 import tempfile
 import threading
 import time
@@ -541,7 +542,7 @@ def search_videos_pixabay(
     # Build URL
     params = {
         "q": search_term,
-        "video_type": "all",  # Accepted values: "all", "film", "animation"
+        "video_type": "film",  # Solo Stack technology footage must exclude animated/cartoon stock clips.
         "per_page": 50,
         "key": api_key,
     }
@@ -650,6 +651,9 @@ def search_videos_pixabay(
                             str(v.get("id")) if v.get("id") is not None else None
                         ),
                         "source_page": _safe_public_url(v.get("pageURL")),
+                        # Pixabay exposes descriptive tags; retain them so the
+                        # script-order selector can reject zero-relevance results.
+                        "tags": str(v.get("tags") or ""),
                         "creator": _creator_info(
                             {
                                 "id": v.get("user_id"),
@@ -3577,6 +3581,30 @@ def _download_videos_metaso_minimax_on_demand(
     return video_paths
 
 
+def _material_tag_relevance(search_term: str, item: MaterialInfo) -> float | None:
+    """Return lexical scene/tag coverage, or None when a provider has no tags."""
+    source_info = item.source_info if isinstance(item.source_info, dict) else {}
+    raw_tags = source_info.get("tags")
+    if not isinstance(raw_tags, str) or not raw_tags.strip():
+        return None
+
+    stop_words = {
+        "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
+        "in", "into", "is", "it", "of", "on", "or", "the", "to", "with",
+    }
+    query_terms = {
+        token for token in re.findall(r"[a-z0-9]+", str(search_term).casefold())
+        if len(token) > 1 and token not in stop_words
+    }
+    tag_terms = {
+        token for token in re.findall(r"[a-z0-9]+", raw_tags.casefold())
+        if len(token) > 1 and token not in stop_words
+    }
+    if not query_terms or not tag_terms:
+        return None
+    return len(query_terms & tag_terms) / len(query_terms)
+
+
 def _download_videos_by_script_order(
     task_id: str,
     search_terms: List[str],
@@ -3609,6 +3637,29 @@ def _download_videos_by_script_order(
         minimum_duration=max_clip_duration,
         video_aspect=video_aspect,
     ):
+        # When a provider exposes descriptive tags (Pixabay), reject candidates
+        # with zero lexical evidence for this scene. Do not silently substitute
+        # unrelated footage merely to fill the timeline. Untagged providers retain
+        # their native search order because no local evidence is available.
+        scored_items = [
+            (_material_tag_relevance(search_term, item), item)
+            for item in video_items
+        ]
+        if any(score is not None for score, _item in scored_items):
+            relevant_items = [
+                (score, item) for score, item in scored_items
+                if score is not None and score > 0
+            ]
+            if not relevant_items:
+                logger.warning(
+                    "discarding stock results with no tag overlap for script scene: "
+                    f"{search_term!r}"
+                )
+                video_items = []
+            else:
+                relevant_items.sort(key=lambda pair: pair[0], reverse=True)
+                video_items = [item for _score, item in relevant_items]
+
         # A topic the script returns to gets the same search results again. Dedupe
         # only within one term, so the repeated term keeps its slot on the timeline;
         # candidates another term already took are skipped when a round is built.

@@ -35,6 +35,11 @@ class TestTaskService(unittest.TestCase):
         with tm._cross_post_registry_lock:
             tm._cross_post_futures.clear()
 
+    def test_script_matching_and_english_narration_are_default_for_solo_stack(self):
+        params = VideoParams(video_subject="Solo Stack")
+        self.assertTrue(params.match_materials_to_script)
+        self.assertEqual(params.voice_name, "en-US-AriaNeural-Female")
+
     def test_is_task_busy_covers_generation_and_cross_posting(self):
         """删除入口必须同时识别视频生成和跨平台发布的活跃状态。"""
         busy_tasks = (
@@ -117,6 +122,41 @@ class TestTaskService(unittest.TestCase):
         self.assertEqual(
             combine_videos.call_args.kwargs["video_fit_mode"],
             params.video_fit_mode,
+        )
+
+    def test_single_video_render_receives_narration_scene_labels(self):
+        """Single-video renders must pass manifest keywords to motion graphics."""
+        params = VideoParams(
+            video_subject="test",
+            video_count=1,
+            match_materials_to_script=True,
+            video_source="pexels",
+        )
+
+        with (
+            patch.object(
+                tm, "_get_material_source_groups",
+                return_value={"material-hash.mp4": "AI coding assistant"},
+            ) as get_groups,
+            patch.object(tm.video, "combine_videos") as combine_videos,
+            patch.object(tm.video, "generate_video"),
+            patch.object(tm.sm.state, "update_task"),
+        ):
+            tm.generate_final_videos(
+                task_id="single-scene-label",
+                params=params,
+                downloaded_videos=["/tmp/material-hash.mp4"],
+                audio_file="audio.mp3",
+                subtitle_path="",
+                audio_duration=5,
+            )
+
+        get_groups.assert_called_once_with(
+            "single-scene-label", ["/tmp/material-hash.mp4"]
+        )
+        self.assertEqual(
+            combine_videos.call_args.kwargs["source_groups"],
+            {"material-hash.mp4": "AI coding assistant"},
         )
 
     def test_stage_progress_reporter_maps_fraction_into_stage_range(self):
@@ -1421,6 +1461,47 @@ class TestTaskService(unittest.TestCase):
 
                 self.assertEqual(result, expected)
                 generate_final.assert_not_called()
+
+    def test_start_rejects_narration_longer_than_short_video_limit(self):
+        params = VideoParams(video_subject="Solo Stack")
+        with (
+            patch.object(tm, "generate_script", return_value="A long supplied script."),
+            patch.object(tm, "generate_terms", return_value=["software workflow"]),
+            patch.object(tm, "save_script_data"),
+            patch.object(
+                tm, "generate_audio", return_value=("audio.mp3", 95.17, object())
+            ),
+            patch.object(tm, "get_video_materials") as get_materials,
+            patch.object(tm.sm.state, "update_task"),
+        ):
+            result = tm.start("overlong-short-video", params)
+
+        self.assertEqual(result.get("failed_stage"), "audio")
+        self.assertIn("50.0s", result.get("error", ""))
+        get_materials.assert_not_called()
+
+    def test_start_stops_before_materials_when_requested_subtitles_are_missing(self):
+        """A requested caption track must exist before any video render begins."""
+        params = VideoParams(
+            video_subject="Coffee",
+            subtitle_enabled=True,
+        )
+        with (
+            patch.object(tm, "generate_script", return_value="A supplied script."),
+            patch.object(tm, "generate_terms", return_value=["coffee preparation"]),
+            patch.object(tm, "save_script_data"),
+            patch.object(
+                tm, "generate_audio", return_value=("audio.mp3", 5, object())
+            ),
+            patch.object(tm, "generate_subtitle", return_value=""),
+            patch.object(tm, "get_video_materials") as get_materials,
+            patch.object(tm.sm.state, "update_task"),
+        ):
+            result = tm.start("missing-requested-subtitles", params)
+
+        self.assertEqual(result.get("failed_stage"), "subtitle")
+        self.assertIn("no valid subtitle file", result.get("error", ""))
+        get_materials.assert_not_called()
 
     def test_start_forwards_trusted_server_file_flag_to_audio_stage(self):
         params = VideoParams(video_subject="CLI custom audio")

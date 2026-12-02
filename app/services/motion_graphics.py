@@ -39,11 +39,17 @@ def clean_scene_title(source_path: str) -> str:
     """Turn a source filename/query into a compact, readable scene heading."""
     name = os.path.splitext(os.path.basename(source_path or ""))[0]
     name = re.sub(r"[_\-]+", " ", name)
-    name = re.sub(r"\b\d{2,}\b", "", name)
+    name = re.sub(r"\b\d+\b", "", name)
     name = re.sub(r"\s+", " ", name).strip()
     generic_names = r"(?:video|clip|temp|tmp|material|download|pexels|pixabay|commons|stock)(?:\s+\d+)?"
+    opaque_provider_id = re.fullmatch(
+        r"(?:vid|video|img|image|asset|material|clip)\s+[a-z0-9_-]{12,}",
+        name,
+        flags=re.IGNORECASE,
+    )
     if (
         not name
+        or opaque_provider_id
         or re.fullmatch(generic_names, name.lower())
         or re.fullmatch(r"[a-f0-9]{12,}", name.lower())
         or len(name) < 3

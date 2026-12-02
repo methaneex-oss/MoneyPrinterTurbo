@@ -125,7 +125,7 @@ class VideoParams(BaseModel):
     video_transition_mode: Optional[VideoTransitionMode] = None
     video_clip_duration: int = Field(default=5, ge=1)
     video_clip_speed: Optional[float] = 1.0
-    match_materials_to_script: bool = False
+    match_materials_to_script: bool = True
     video_count: int = Field(default=1, ge=1)
 
     video_source: Optional[str] = "pexels"
@@ -176,11 +176,10 @@ class VideoParams(BaseModel):
     custom_system_prompt: str = Field(default="", max_length=8000)
 
 
-# The voice of /videos, /audio and /subtitle requests that leave voice_name out
-# or send it as null. Optional[str] accepts null, and a null voice_name failed
-# the task with "'NoneType' object has no attribute 'strip'" when it reached
-# TTS, for /videos after the script and terms LLM calls.
-DEFAULT_REQUEST_VOICE_NAME = "zh-CN-XiaoxiaoNeural-Female"
+# Solo Stack publishes English-language short-form explainers. Use a native
+# English Edge voice when the caller does not select a voice explicitly; users
+# can still choose any supported voice in the request or WebUI.
+DEFAULT_REQUEST_VOICE_NAME = "en-US-AriaNeural-Female"
 
 
 def _default_null_request_voice(value: Any) -> Any:
@@ -268,7 +267,7 @@ class VideoTermsParams:
       "video_subject": "",
       "video_script": "",
       "amount": 5,
-      "match_materials_to_script": false
+      "match_materials_to_script": true
     }
     """
 
@@ -277,7 +276,7 @@ class VideoTermsParams:
         "春天的花海，如诗如画般展现在眼前。万物复苏的季节里，大地披上了一袭绚丽多彩的盛装。金黄的迎春、粉嫩的樱花、洁白的梨花、艳丽的郁金香……"
     )
     amount: Optional[int] = 5
-    match_materials_to_script: bool = False
+    match_materials_to_script: bool = True
 
 
 class VideoSocialMetadataParams:

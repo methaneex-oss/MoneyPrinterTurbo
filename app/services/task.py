@@ -1053,10 +1053,13 @@ def generate_final_videos(
     }
     source_usage = {}
     material_selections = []
+    # Scene labels are needed for every script-matched render, including the
+    # common single-video case. The previous batch-only lookup left hashed
+    # download filenames as the only available labels, so motion graphics
+    # silently skipped meaningful scene headings.
     source_groups = (
         _get_material_source_groups(task_id, downloaded_videos)
-        if (allocate_batch_materials and params.match_materials_to_script
-            and params.video_source != "local")
+        if (params.match_materials_to_script and params.video_source != "local")
         else {}
     )
     video_music_provider = _VIDEO_MUSIC_PROVIDERS.get(params.bgm_type)
@@ -1083,14 +1086,13 @@ def generate_final_videos(
         )
         logger.info(f"\n\n## combining video: {index} => {combined_video_path}")
         used_video_paths = []
-        batch_options = (
-            {
-                "source_usage": source_usage,
-                "source_groups": source_groups,
-                "used_video_paths": used_video_paths,
-            }
-            if allocate_batch_materials else {}
-        )
+        batch_options = {"source_groups": source_groups} if source_groups else {}
+        if allocate_batch_materials:
+            batch_options.update(
+                source_usage=source_usage,
+                source_groups=source_groups,
+                used_video_paths=used_video_paths,
+            )
         # 每条视频占 50% 进度中的一份，合成与最终编码各占一半。片段处理是
         # 合成里最耗时的部分，逐段推进这一半的进度。
         combine_share = 50 / params.video_count / 2
@@ -1856,6 +1858,17 @@ def _run_pipeline(
             "failed to prepare narration audio",
         )
 
+    # Solo Stack's short-form production contract is a hard 50-second ceiling.
+    # Reject an overlong narration before subtitles, material downloads or render;
+    # never silently cut spoken words to fit a target duration.
+    if stop_at != "audio" and float(audio_duration) > 50.0:
+        return _mark_task_failed(
+            task_id,
+            "audio",
+            f"narration is {float(audio_duration):.1f}s; "
+            "the short-video limit is 50.0s. Shorten the supplied script and retry.",
+        )
+
     sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=30)
 
     if stop_at == "audio":
@@ -1892,6 +1905,16 @@ def _run_pipeline(
     subtitle_path = generate_subtitle(
         task_id, params, video_script, sub_maker, audio_file
     )
+
+    # A requested subtitle track is a production requirement, not an optional
+    # enhancement. Never render and mark a captionless video as successful.
+    if params.subtitle_enabled and not subtitle_path:
+        return _mark_task_failed(
+            task_id,
+            "subtitle",
+            "subtitles are enabled but no valid subtitle file was generated; "
+            "check the subtitle provider and narration timeline",
+        )
 
     if stop_at == "subtitle":
         if not subtitle_path:

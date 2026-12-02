@@ -64,6 +64,33 @@ class TestMaterialTlsVerification(unittest.TestCase):
         config.proxy.clear()
         config.proxy.update(self.original_proxy_config)
 
+    def test_material_tag_relevance_scores_and_rejects_unrelated_stock(self):
+        relevant = SimpleNamespace(
+            source_info={"tags": "software developer coding laptop"}
+        )
+        unrelated = SimpleNamespace(
+            source_info={"tags": "water dam river landscape"}
+        )
+        untagged = SimpleNamespace(source_info={})
+
+        self.assertGreater(
+            material._material_tag_relevance(
+                "software developer coding assistant", relevant
+            ),
+            0,
+        )
+        self.assertEqual(
+            material._material_tag_relevance(
+                "software developer coding assistant", unrelated
+            ),
+            0,
+        )
+        self.assertIsNone(
+            material._material_tag_relevance(
+                "software developer coding assistant", untagged
+            )
+        )
+
     def test_search_pexels_uses_tls_verification_by_default(self):
         """
         默认路径必须开启 TLS 校验，避免素材 API key 和返回的素材 URL
@@ -2912,6 +2939,26 @@ class TestWaveSpeedProvider(unittest.TestCase):
 
         self.assertEqual(generate.call_count, 2)
         self.assertEqual(result, ["/tmp/wavespeed-2.mp4"])
+
+
+    def test_search_pixabay_requests_film_results_not_animation(self):
+        config.app["pixabay_api_keys"] = ["pixabay-key"]
+        fake_response = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "application/json"},
+            text="",
+            json=lambda: {"hits": []},
+        )
+
+        with patch(
+            "app.services.material.requests.get", return_value=fake_response
+        ) as get:
+            material.search_videos_pixabay("AI coding assistant", minimum_duration=1)
+
+        from urllib.parse import parse_qs, urlparse
+
+        query = parse_qs(urlparse(get.call_args.args[0]).query)
+        self.assertEqual(query["video_type"], ["film"])
 
 
 if __name__ == "__main__":
