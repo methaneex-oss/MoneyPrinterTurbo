@@ -1457,6 +1457,29 @@ class TestTaskService(unittest.TestCase):
                 self.assertEqual(result, expected)
                 generate_final.assert_not_called()
 
+    def test_start_stops_before_materials_when_requested_subtitles_are_missing(self):
+        """A requested caption track must exist before any video render begins."""
+        params = VideoParams(
+            video_subject="Coffee",
+            subtitle_enabled=True,
+        )
+        with (
+            patch.object(tm, "generate_script", return_value="A supplied script."),
+            patch.object(tm, "generate_terms", return_value=["coffee preparation"]),
+            patch.object(tm, "save_script_data"),
+            patch.object(
+                tm, "generate_audio", return_value=("audio.mp3", 5, object())
+            ),
+            patch.object(tm, "generate_subtitle", return_value=""),
+            patch.object(tm, "get_video_materials") as get_materials,
+            patch.object(tm.sm.state, "update_task"),
+        ):
+            result = tm.start("missing-requested-subtitles", params)
+
+        self.assertEqual(result.get("failed_stage"), "subtitle")
+        self.assertIn("no valid subtitle file", result.get("error", ""))
+        get_materials.assert_not_called()
+
     def test_start_forwards_trusted_server_file_flag_to_audio_stage(self):
         params = VideoParams(video_subject="CLI custom audio")
 
