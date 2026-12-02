@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import os
 import re
 from dataclasses import asdict, dataclass
@@ -79,8 +80,13 @@ def _parse_verdict(content: str, model: str, min_score: float) -> VisualMatch:
         return VisualMatch(False, 0.0, "Vision model response must be a JSON object.", verifier=model)
     score_value = payload.get("match_score", 0)
     try:
-        score = max(0.0, min(1.0, float(score_value)))
-    except (TypeError, ValueError):
+        # JSON booleans are Python integers; reject them rather than treating
+        # true as a perfect confidence score. Non-finite values are invalid too.
+        if isinstance(score_value, bool):
+            raise ValueError("boolean confidence is invalid")
+        parsed_score = float(score_value)
+        score = max(0.0, min(1.0, parsed_score)) if math.isfinite(parsed_score) else 0.0
+    except (TypeError, ValueError, OverflowError):
         score = 0.0
     matched = payload.get("matches_scene") is True
     rationale = str(payload.get("rationale", ""))[:500]
