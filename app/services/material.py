@@ -190,6 +190,9 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
                 record["visual_verification"]["score"] = max(0.0, min(1.0, float(score)))
             if isinstance(verifier, str) and verifier.strip():
                 record["visual_verification"]["verifier"] = verifier.strip()[:80]
+            rationale = verification.get("rationale")
+            if isinstance(rationale, str) and rationale.strip():
+                record["visual_verification"]["rationale"] = rationale.strip()[:300]
             if authenticity_hint in {"real_footage", "screen_recording", "generated_or_illustrative", "unknown"}:
                 record["visual_verification"]["authenticity_hint"] = authenticity_hint
             subjects = verification.get("observed_subjects")
