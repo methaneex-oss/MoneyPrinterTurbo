@@ -7,6 +7,7 @@ import math
 import operator
 import os
 import random
+import re
 import tempfile
 import threading
 import time
