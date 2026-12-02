@@ -176,11 +176,10 @@ class VideoParams(BaseModel):
     custom_system_prompt: str = Field(default="", max_length=8000)
 
 
-# The voice of /videos, /audio and /subtitle requests that leave voice_name out
-# or send it as null. Optional[str] accepts null, and a null voice_name failed
-# the task with "'NoneType' object has no attribute 'strip'" when it reached
-# TTS, for /videos after the script and terms LLM calls.
-DEFAULT_REQUEST_VOICE_NAME = "zh-CN-XiaoxiaoNeural-Female"
+# Solo Stack publishes English-language short-form explainers. Use a native
+# English Edge voice when the caller does not select a voice explicitly; users
+# can still choose any supported voice in the request or WebUI.
+DEFAULT_REQUEST_VOICE_NAME = "en-US-AriaNeural-Female"
 
 
 def _default_null_request_voice(value: Any) -> Any:
