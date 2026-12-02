@@ -1,0 +1,160 @@
+"""Scene-level visual verification using an OpenAI-compatible local vision endpoint.
+
+No model is downloaded and no paid API is called by this module. Configure a local
+OpenAI-compatible vision server (for example Ollama) explicitly before enabling it.
+When enabled, verifier failures reject candidates rather than silently accepting them.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import re
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from loguru import logger
+from moviepy.video.io.VideoFileClip import VideoFileClip
+from openai import OpenAI
+from PIL import Image
+
+DEFAULT_SAMPLE_COUNT = 3
+DEFAULT_MIN_MATCH_SCORE = 0.65
+MAX_FRAME_EDGE = 768
+
+
+@dataclass(frozen=True)
+class VisualMatch:
+    accepted: bool
+    score: float
+    rationale: str
+    observed_subjects: tuple[str, ...] = ()
+    authenticity_hint: str = "unknown"
+    verifier: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def verifier_configured() -> bool:
+    """True only when explicitly enabled and a model endpoint is configured."""
+    return (
+        os.getenv("SOLO_STACK_VISION_VERIFY", "").strip().lower() in {"1", "true", "yes"}
+        and bool(os.getenv("SOLO_STACK_VISION_MODEL", "").strip())
+    )
+
+
+def _sample_video_frames(path: str, sample_count: int = DEFAULT_SAMPLE_COUNT) -> list[str]:
+    """Return a few temporally distributed JPEG frames as base64 strings."""
+    frames: list[str] = []
+    clip = VideoFileClip(path)
+    try:
+        duration = max(0.0, float(clip.duration or 0.0))
+        if duration <= 0:
+            return []
+        # Avoid transition-only endpoints and sample across the usable clip.
+        positions = [duration * fraction for fraction in (0.18, 0.5, 0.82)]
+        for position in positions[:max(1, sample_count)]:
+            frame = clip.get_frame(min(max(0.0, position), max(0.0, duration - 0.04)))
+            image = Image.fromarray(frame).convert("RGB")
+            image.thumbnail((MAX_FRAME_EDGE, MAX_FRAME_EDGE))
+            buffer = io.BytesIO()
+            image.save(buffer, format="JPEG", quality=78, optimize=True)
+            frames.append(base64.b64encode(buffer.getvalue()).decode("ascii"))
+    finally:
+        clip.close()
+    return frames
+
+
+def _parse_verdict(content: str, model: str, min_score: float) -> VisualMatch:
+    """Parse strict JSON while safely rejecting malformed or uncertain responses."""
+    raw = content.strip()
+    raw = re.sub(r"^\`\`\`(?:json)?\s*|\s*\`\`\`$", "", raw, flags=re.I)
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return VisualMatch(False, 0.0, "Vision model returned invalid JSON.", verifier=model)
+    score_value = payload.get("match_score", 0)
+    try:
+        score = max(0.0, min(1.0, float(score_value)))
+    except (TypeError, ValueError):
+        score = 0.0
+    matched = payload.get("matches_scene") is True
+    rationale = str(payload.get("rationale", ""))[:500]
+    subjects = payload.get("observed_subjects", [])
+    if not isinstance(subjects, list):
+        subjects = []
+    subjects = tuple(str(item)[:100] for item in subjects[:8])
+    authenticity = str(payload.get("authenticity_hint", "unknown")).lower()
+    if authenticity not in {"real_footage", "screen_recording", "generated_or_illustrative", "unknown"}:
+        authenticity = "unknown"
+    return VisualMatch(
+        accepted=matched and score >= min_score,
+        score=score,
+        rationale=rationale or "No rationale supplied.",
+        observed_subjects=subjects,
+        authenticity_hint=authenticity,
+        verifier=model,
+    )
+
+
+def verify_video_scene(
+    video_path: str,
+    scene_description: str,
+    *,
+    min_score: float = DEFAULT_MIN_MATCH_SCORE,
+) -> VisualMatch:
+    """Verify that sampled frames depict the requested scene using a local endpoint.
+
+    Environment:
+      SOLO_STACK_VISION_VERIFY=1
+      SOLO_STACK_VISION_BASE_URL=http://localhost:11434/v1
+      SOLO_STACK_VISION_API_KEY=ollama
+      SOLO_STACK_VISION_MODEL=llava
+    """
+    if not verifier_configured():
+        raise RuntimeError("Visual verifier is not configured; set SOLO_STACK_VISION_VERIFY=1 and SOLO_STACK_VISION_MODEL.")
+    base_url = os.getenv("SOLO_STACK_VISION_BASE_URL", "http://localhost:11434/v1").strip()
+    api_key = os.getenv("SOLO_STACK_VISION_API_KEY", "ollama").strip() or "ollama"
+    model = os.environ["SOLO_STACK_VISION_MODEL"].strip()
+    frames = _sample_video_frames(video_path)
+    if not frames:
+        return VisualMatch(False, 0.0, "No readable video frames were available.", verifier=model)
+
+    prompt = (
+        "You are a strict video-scene relevance reviewer. Compare the supplied frames "
+        "with the requested scene. Do not infer a subject merely from text overlays. "
+        "Return ONLY JSON with keys: matches_scene (boolean), match_score (0..1), "
+        "rationale (short string), observed_subjects (array of strings), "
+        "authenticity_hint (real_footage|screen_recording|generated_or_illustrative|unknown). "
+        "Authenticity is only a visual hint, never proof of provenance. Reject generic "
+        "computer/office footage when a specific AI application or technology is requested.\n"
+        f"REQUESTED SCENE: {scene_description[:1200]}"
+    )
+    content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+    content.extend(
+        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{frame}", "detail": "low"}}
+        for frame in frames
+    )
+    client = OpenAI(
+        base_url=base_url,
+        api_key=api_key,
+        timeout=45.0,
+        max_retries=0,
+    )
+    try:
+        response = client.chat.completions.create(
+            model=model,
+            temperature=0,
+            messages=[{"role": "user", "content": content}],
+        )
+        answer = response.choices[0].message.content or ""
+        if isinstance(answer, list):
+            answer = " ".join(
+                str(part.get("text", "")) for part in answer if isinstance(part, dict)
+            )
+        return _parse_verdict(str(answer), model, min_score)
+    except Exception as exc:
+        logger.warning("local visual verification failed: {}: {}", type(exc).__name__, exc)
+        raise RuntimeError(f"Local visual verification failed ({type(exc).__name__}).") from exc
