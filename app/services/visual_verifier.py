@@ -75,6 +75,8 @@ def _parse_verdict(content: str, model: str, min_score: float) -> VisualMatch:
         payload = json.loads(raw)
     except (TypeError, ValueError):
         return VisualMatch(False, 0.0, "Vision model returned invalid JSON.", verifier=model)
+    if not isinstance(payload, dict):
+        return VisualMatch(False, 0.0, "Vision model response must be a JSON object.", verifier=model)
     score_value = payload.get("match_score", 0)
     try:
         score = max(0.0, min(1.0, float(score_value)))
@@ -123,13 +125,19 @@ def verify_video_scene(
         return VisualMatch(False, 0.0, "No readable video frames were available.", verifier=model)
 
     prompt = (
-        "You are a strict video-scene relevance reviewer. Compare the supplied frames "
-        "with the requested scene. Do not infer a subject merely from text overlays. "
+        "You are a topic-agnostic visual relevance reviewer for an educational and "
+        "practical short-form channel covering technology, software, freelancing, "
+        "business, finance education, careers, productivity, marketing, design, "
+        "science, lifestyle, and other subjects. Compare the supplied frames with "
+        "the exact requested scene. Do not infer a subject merely from text overlays. "
         "Return ONLY JSON with keys: matches_scene (boolean), match_score (0..1), "
         "rationale (short string), observed_subjects (array of strings), "
         "authenticity_hint (real_footage|screen_recording|generated_or_illustrative|unknown). "
         "Authenticity is only a visual hint, never proof of provenance. Reject generic "
-        "computer/office footage when a specific AI application or technology is requested.\n"
+        "decorative footage when the narration asks for a specific person, object, "
+        "place, process, interface, action, or concept. A visual may be literal or "
+        "a clearly relevant explanatory illustration; do not require every topic "
+        "to be about AI or technology.\n"
         f"REQUESTED SCENE: {scene_description[:1200]}"
     )
     content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
