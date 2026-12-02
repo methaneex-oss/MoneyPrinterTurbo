@@ -57,6 +57,34 @@ class TestVisualVerifier(unittest.TestCase):
                 self.assertFalse(result.accepted)
                 self.assertEqual(result.score, 0.0)
 
+    def test_numeric_string_confidence_is_rejected(self):
+        result = visual_verifier._parse_verdict(json.dumps({
+            "matches_scene": True, "match_score": "0.99",
+        }), "local-vision", 0.65)
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.score, 0.0)
+
+    def test_out_of_range_confidence_is_rejected_not_clamped(self):
+        for value in (-0.01, 1.01):
+            with self.subTest(value=value):
+                result = visual_verifier._parse_verdict(json.dumps({
+                    "matches_scene": True, "match_score": value,
+                }), "local-vision", 0.65)
+                self.assertFalse(result.accepted)
+                self.assertEqual(result.score, 0.0)
+
+    def test_invalid_threshold_and_empty_scene_are_rejected_before_endpoint_call(self):
+        with patch.dict("os.environ", {
+            "SOLO_STACK_VISION_VERIFY": "1",
+            "SOLO_STACK_VISION_MODEL": "llava",
+        }):
+            with self.assertRaisesRegex(ValueError, "non-empty scene"):
+                visual_verifier.verify_image_scene("/does/not/matter.png", "  ")
+            with self.assertRaisesRegex(ValueError, "between 0 and 1"):
+                visual_verifier.verify_image_scene(
+                    "/does/not/matter.png", "robotic surgery", min_score=float("nan")
+                )
+
     def test_invalid_json_fails_closed(self):
         result = visual_verifier._parse_verdict("not json", "local-vision", 0.65)
         self.assertFalse(result.accepted)
