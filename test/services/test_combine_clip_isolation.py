@@ -26,6 +26,11 @@ def test_concurrent_combinations_own_intermediate_clips(tmp_path, monkeypatch):
     monkeypatch.setattr(VideoAspect, "to_resolution", lambda self: (64, 64))
     monkeypatch.setattr(video, "_get_configured_video_codec", lambda: "libx264")
     monkeypatch.setattr(video, "_get_effective_video_codec", lambda *args: "libx264")
+    # This test verifies intermediate-file isolation, not motion-graphics rendering.
+    # Keep the tiny colour fixtures unmodified so their pixel identity remains measurable.
+    monkeypatch.setattr(video.motion_graphics, "add_scene_motion_graphics", lambda clip, *args, **kwargs: clip)
+    monkeypatch.setattr(video.motion_graphics, "add_infographic_scene", lambda clip, *args, **kwargs: clip)
+    monkeypatch.setattr(video.motion_graphics, "add_motion_wipe", lambda clip, *args, **kwargs: clip)
     # Serialize the two real encodes, then hold both until they have completed.
     # This deterministically exposes a shared filename before either concat.
     encode_lock = threading.Lock()
