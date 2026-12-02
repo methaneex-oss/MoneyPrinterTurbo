@@ -2776,6 +2776,10 @@ def download_videos(
 
     valid_video_items = []
     valid_video_urls = []
+    # Keep the originating scene attached to each candidate. Without this map,
+    # the later batch verifier could accidentally compare every candidate with
+    # the final search term yielded by the search loop.
+    scene_by_video_url = {}
     found_duration = 0.0
     for search_term, video_items in _search_terms_in_parallel(
         search_terms=search_terms,
@@ -2787,6 +2791,7 @@ def download_videos(
             if item.url not in valid_video_urls:
                 valid_video_items.append(item)
                 valid_video_urls.append(item.url)
+                scene_by_video_url[item.url] = search_term
                 found_duration += item.duration
 
     logger.info(
@@ -2840,13 +2845,20 @@ def download_videos(
                     # sampled frames against this exact script scene before accepting
                     # the candidate. A verifier error is caught below and rejects it.
                     if visual_verifier.verifier_configured():
+                        candidate_scene = scene_by_video_url.get(item.url, "")
+                        if not candidate_scene:
+                            logger.warning(
+                                "rejecting candidate without an originating scene: "
+                                f"provider={item.provider}"
+                            )
+                            continue
                         verdict = visual_verifier.verify_video_scene(
-                            saved_video_path, search_term
+                            saved_video_path, candidate_scene
                         )
                         if not verdict.accepted:
                             logger.warning(
                                 "rejecting visually mismatched stock candidate for "
-                                f"{search_term!r}: score={verdict.score:.2f}, "
+                                f"{candidate_scene!r}: score={verdict.score:.2f}, "
                                 f"reason={verdict.rationale}"
                             )
                             continue
