@@ -59,5 +59,53 @@ class TestVisualVerifier(unittest.TestCase):
         self.assertEqual(result.authenticity_hint, "unknown")
 
 
+    def test_image_encoder_bounds_and_encodes_local_image(self):
+        from PIL import Image
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "scene.png"
+            Image.new("RGB", (1600, 900), (20, 40, 60)).save(path)
+            encoded = visual_verifier._encode_image_file(str(path))
+        self.assertTrue(encoded)
+        self.assertLess(len(encoded), 20000)
+
+    def test_image_scene_uses_configured_local_verifier(self):
+        from PIL import Image
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "scene.png"
+            Image.new("RGB", (320, 180), (20, 40, 60)).save(path)
+            expected = visual_verifier.VisualMatch(
+                True, 0.9, "Image depicts the requested scene.", verifier="local-vision"
+            )
+            with patch.dict("os.environ", {
+                "SOLO_STACK_VISION_VERIFY": "1",
+                "SOLO_STACK_VISION_MODEL": "local-vision",
+            }, clear=True), patch.object(
+                visual_verifier, "_request_scene_verdict", return_value=expected
+            ) as request:
+                result = visual_verifier.verify_image_scene(str(path), "robotic arm assembly")
+        self.assertTrue(result.accepted)
+        request.assert_called_once()
+        self.assertEqual(request.call_args.args[1], "robotic arm assembly")
+
+    def test_image_scene_rejects_unreadable_image(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "broken.png"
+            path.write_bytes(b"not an image")
+            with patch.dict("os.environ", {
+                "SOLO_STACK_VISION_VERIFY": "1",
+                "SOLO_STACK_VISION_MODEL": "local-vision",
+            }, clear=True):
+                result = visual_verifier.verify_image_scene(str(path), "specific scene")
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.score, 0.0)
+
+
+
 if __name__ == "__main__":
     unittest.main()
