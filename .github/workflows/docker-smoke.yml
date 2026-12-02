@@ -7,6 +7,7 @@ on:
       - ".dockerignore"
       - ".github/workflows/docker-smoke.yml"
       - "app/**"
+      - "test/**"
       - "webui/**"
       - "config.example.toml"
       - "requirements.txt"
@@ -41,7 +42,11 @@ jobs:
             --tag solo-stack-smoke:${{ github.sha }} \
             .
 
-      - name: Verify application imports inside the image
+      - name: Compile application sources inside the image
+        run: |
+          docker run --rm --entrypoint python solo-stack-smoke:${{ github.sha }} -m compileall -q app cli.py main.py webui
+
+      - name: Verify critical application imports inside the image
         run: |
           docker run --rm --entrypoint python solo-stack-smoke:${{ github.sha }} -c \
             "import app.services.material; import app.services.visual_verifier; print('application imports: OK')"
