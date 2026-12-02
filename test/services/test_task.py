@@ -35,9 +35,10 @@ class TestTaskService(unittest.TestCase):
         with tm._cross_post_registry_lock:
             tm._cross_post_futures.clear()
 
-    def test_script_matching_is_enabled_by_default_for_new_video_jobs(self):
+    def test_script_matching_and_english_narration_are_default_for_solo_stack(self):
         params = VideoParams(video_subject="Solo Stack")
         self.assertTrue(params.match_materials_to_script)
+        self.assertEqual(params.voice_name, "en-US-AriaNeural-Female")
 
     def test_is_task_busy_covers_generation_and_cross_posting(self):
         """删除入口必须同时识别视频生成和跨平台发布的活跃状态。"""
