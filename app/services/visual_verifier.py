@@ -78,16 +78,25 @@ def _parse_verdict(content: str, model: str, min_score: float) -> VisualMatch:
         return VisualMatch(False, 0.0, "Vision model returned invalid JSON.", verifier=model)
     if not isinstance(payload, dict):
         return VisualMatch(False, 0.0, "Vision model response must be a JSON object.", verifier=model)
-    score_value = payload.get("match_score", 0)
-    try:
-        # JSON booleans are Python integers; reject them rather than treating
-        # true as a perfect confidence score. Non-finite values are invalid too.
-        if isinstance(score_value, bool):
-            raise ValueError("boolean confidence is invalid")
-        parsed_score = float(score_value)
-        score = max(0.0, min(1.0, parsed_score)) if math.isfinite(parsed_score) else 0.0
-    except (TypeError, ValueError, OverflowError):
-        score = 0.0
+    score_value = payload.get("match_score")
+    # Confidence is a protocol field, not free-form text. Reject booleans,
+    # strings, non-finite values, and out-of-range scores rather than coercing
+    # or clamping malformed model output into an apparently valid verdict.
+    if (
+        isinstance(score_value, bool)
+        or not isinstance(score_value, (int, float))
+        or not math.isfinite(float(score_value))
+        or not 0.0 <= float(score_value) <= 1.0
+    ):
+        return VisualMatch(False, 0.0, "Vision model returned an invalid confidence score.", verifier=model)
+    score = float(score_value)
+    if (
+        isinstance(min_score, bool)
+        or not isinstance(min_score, (int, float))
+        or not math.isfinite(float(min_score))
+        or not 0.0 <= float(min_score) <= 1.0
+    ):
+        return VisualMatch(False, 0.0, "Visual verification threshold is invalid.", verifier=model)
     matched = payload.get("matches_scene") is True
     rationale = str(payload.get("rationale", ""))[:500]
     subjects = payload.get("observed_subjects", [])
@@ -107,6 +116,19 @@ def _parse_verdict(content: str, model: str, min_score: float) -> VisualMatch:
     )
 
 
+def _validate_scene_request(scene_description: str, min_score: float) -> None:
+    """Reject empty scene requests and invalid confidence thresholds."""
+    if not isinstance(scene_description, str) or not scene_description.strip():
+        raise ValueError("A non-empty scene description is required for visual verification.")
+    if (
+        isinstance(min_score, bool)
+        or not isinstance(min_score, (int, float))
+        or not math.isfinite(float(min_score))
+        or not 0.0 <= float(min_score) <= 1.0
+    ):
+        raise ValueError("Visual verification min_score must be a finite number between 0 and 1.")
+
+
 def verify_video_scene(
     video_path: str,
     scene_description: str,
@@ -121,6 +143,7 @@ def verify_video_scene(
       SOLO_STACK_VISION_API_KEY=ollama
       SOLO_STACK_VISION_MODEL=llava
     """
+    _validate_scene_request(scene_description, min_score)
     if not verifier_configured():
         raise RuntimeError("Visual verifier is not configured; set SOLO_STACK_VISION_VERIFY=1 and SOLO_STACK_VISION_MODEL.")
     base_url = os.getenv("SOLO_STACK_VISION_BASE_URL", "http://localhost:11434/v1").strip()
@@ -236,6 +259,7 @@ def verify_image_scene(
     min_score: float = DEFAULT_MIN_MATCH_SCORE,
 ) -> VisualMatch:
     """Verify a generated or downloaded still image against its exact narration scene."""
+    _validate_scene_request(scene_description, min_score)
     if not verifier_configured():
         raise RuntimeError("Visual verifier is not configured; set SOLO_STACK_VISION_VERIFY=1 and SOLO_STACK_VISION_MODEL.")
     try:
