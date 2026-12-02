@@ -51,6 +51,10 @@ jobs:
           docker run --rm --entrypoint python solo-stack-smoke:${{ github.sha }} -c \
             "import app.services.material; import app.services.visual_verifier; print('application imports: OK')"
 
+      - name: Run visual verifier unit tests inside the image
+        run: |
+          docker run --rm --entrypoint python solo-stack-smoke:${{ github.sha }} -m unittest discover -s test/services -p 'test_visual_verifier.py' -v
+
       - name: Start container
         run: |
           docker run --detach \
