@@ -72,8 +72,12 @@ def test_concurrent_combinations_own_intermediate_clips(tmp_path, monkeypatch):
         with video.VideoFileClip(str(output), audio=False) as clip:
             pixel = np.mean(clip.get_frame(0), axis=(0, 1))
             channel = 0 if index == 0 else 2
-            assert pixel[channel] > 200
-            assert pixel[2 if index == 0 else 0] < 30
+            other_channel = 2 if index == 0 else 0
+            # The concat pipeline converts to limited-range BT.709, so an
+            # absolute >200 threshold is not portable across FFmpeg builds.
+            # Verify source identity by requiring the expected colour channel
+            # to remain clearly dominant over both competing channels.
+            assert pixel[channel] > max(pixel[other_channel], pixel[1]) + 50
     assert len(set(paths)) == 2
     assert foreign.read_bytes() == sentinel
     assert sorted(p.name for p in tmp_path.iterdir()) == ["audio.wav", "blue.mp4", "output-0.mp4", "output-1.mp4", "red.mp4", "temp-clip-1.mp4"]
