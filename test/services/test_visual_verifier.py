@@ -73,6 +73,24 @@ class TestVisualVerifier(unittest.TestCase):
                 self.assertFalse(result.accepted)
                 self.assertEqual(result.score, 0.0)
 
+    def test_extremely_large_integer_confidence_is_rejected_without_overflow(self):
+        result = visual_verifier._parse_verdict(
+            json.dumps({"matches_scene": True, "match_score": 10 ** 400}),
+            "local-vision",
+            0.65,
+        )
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.score, 0.0)
+
+    def test_extremely_large_threshold_is_rejected_without_overflow(self):
+        result = visual_verifier._parse_verdict(
+            json.dumps({"matches_scene": True, "match_score": 0.99}),
+            "local-vision",
+            10 ** 400,
+        )
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.score, 0.0)
+
     def test_invalid_threshold_and_empty_scene_are_rejected_before_endpoint_call(self):
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "1",
