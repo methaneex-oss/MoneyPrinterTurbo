@@ -980,6 +980,17 @@ class TestOpenAIImageProvider(unittest.TestCase):
         )
         self.assertNotIn("untrusted_extra", record["visual_verification"])
 
+    def test_material_source_record_ignores_unhashable_authenticity_hint(self):
+        item = self._generated_item("robotic surgery", "/tmp/robotic-surgery.png")
+        item.source_info["visual_verification"] = {
+            "accepted": True,
+            "score": 0.9,
+            "authenticity_hint": {"claim": "untrusted"},
+        }
+        record = material._material_source_record(item, "/tmp/robotic-surgery.mp4")
+        self.assertEqual(record["visual_verification"]["accepted"], True)
+        self.assertNotIn("authenticity_hint", record["visual_verification"])
+
     def test_download_videos_openai_image_verifies_exact_scene_before_render(self):
         """The verifier receives the saved local image and its exact script scene."""
         generated = self._generated_item("robotic surgery", "/tmp/robotic-surgery.png")
