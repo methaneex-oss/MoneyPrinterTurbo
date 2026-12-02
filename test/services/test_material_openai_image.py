@@ -955,6 +955,31 @@ class TestOpenAIImageProvider(unittest.TestCase):
         self.assertEqual(result, [])
 
 
+    def test_material_source_record_preserves_bounded_visual_verification(self):
+        item = self._generated_item("robotic surgery", "/tmp/robotic-surgery.png")
+        item.source_info["visual_verification"] = {
+            "accepted": True,
+            "score": 0.92,
+            "rationale": "Shows a surgical robot.",
+            "observed_subjects": ("surgical robot", "operating room"),
+            "authenticity_hint": "real_footage",
+            "verifier": "local-vision",
+            "untrusted_extra": "must not be copied",
+        }
+        record = material._material_source_record(item, "/tmp/robotic-surgery.mp4")
+        self.assertEqual(
+            record["visual_verification"],
+            {
+                "accepted": True,
+                "score": 0.92,
+                "verifier": "local-vision",
+                "rationale": "Shows a surgical robot.",
+                "authenticity_hint": "real_footage",
+                "observed_subjects": ["surgical robot", "operating room"],
+            },
+        )
+        self.assertNotIn("untrusted_extra", record["visual_verification"])
+
     def test_download_videos_openai_image_verifies_exact_scene_before_render(self):
         """The verifier receives the saved local image and its exact script scene."""
         generated = self._generated_item("robotic surgery", "/tmp/robotic-surgery.png")
