@@ -1,0 +1,82 @@
+name: Docker build and runtime smoke
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/docker-smoke.yml"
+      - "app/**"
+      - "webui/**"
+      - "config.example.toml"
+      - "requirements.txt"
+      - "requirements-security.txt"
+      - "pyproject.toml"
+      - "uv.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-build-and-run:
+    name: Build image and verify Streamlit runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out exact PR commit
+        uses: actions/checkout@v4
+
+      - name: Build production Dockerfile (no registry push)
+        run: |
+          docker build \
+            --pull \
+            --build-arg DOCKER_BUILD_MIRROR=default \
+            --build-arg PIP_USE_OFFICIAL=1 \
+            --tag solo-stack-smoke:${{ github.sha }} \
+            .
+
+      - name: Verify application imports inside the image
+        run: |
+          docker run --rm --entrypoint python solo-stack-smoke:${{ github.sha }} -c \
+            "import app.services.material; import app.services.visual_verifier; print('application imports: OK')"
+
+      - name: Start container
+        run: |
+          docker run --detach \
+            --name solo-stack-smoke \
+            --publish 127.0.0.1:8501:8501 \
+            solo-stack-smoke:${{ github.sha }}
+
+      - name: Wait for Streamlit health endpoint
+        run: |
+          set -eu
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8501/_stcore/health; then
+              echo
+              echo "Streamlit health endpoint: OK"
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' solo-stack-smoke 2>/dev/null || true)" != "true" ]; then
+              echo "Container exited before becoming healthy" >&2
+              docker logs solo-stack-smoke || true
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "Streamlit did not become healthy within 5 minutes" >&2
+          docker logs solo-stack-smoke || true
+          exit 1
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker logs solo-stack-smoke || true
+
+      - name: Stop and remove container
+        if: always()
+        run: docker rm --force solo-stack-smoke || true
