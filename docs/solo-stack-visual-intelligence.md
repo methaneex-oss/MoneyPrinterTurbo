@@ -1,6 +1,6 @@
 # Solo Stack visual intelligence (local vision verification)
 
-The scene-order stock pipeline can optionally inspect actual video frames rather than trusting search tags alone.
+The material pipeline can optionally inspect actual video frames rather than trusting search tags alone. The capability is topic-agnostic: it evaluates the requested scene, not whether the subject is AI. It is intended for Solo Stack's broad practical-education coverage, including software and apps, freelancing, business operations, finance education, careers, productivity, marketing, design, science, lifestyle, and other subjects.
 
 ## Configure a local vision model
 
@@ -23,5 +23,5 @@ When not configured, existing retrieval behaviour is preserved. This is intentio
 
 - A vision model can assess visible scene relevance; it cannot prove copyright status, creator identity, date, or that a purported product demonstration is genuine.
 - `authenticity_hint` is a visual appearance label only. Provenance must come from source metadata and independent source-page checks.
-- The verifier currently covers downloaded video candidates in script-ordered stock selection. Image discovery, broad web retrieval, image candidate review, and render-level QA remain subsequent implementation milestones.
+- The verifier currently covers downloaded stock-video candidates in both script-ordered and standard stock-selection paths. Image discovery, broader web retrieval, image candidate review, and render-level QA remain subsequent implementation milestones.
 - Sampling three frames can miss brief actions or misleading edits. Review the final rendered video before publication.
