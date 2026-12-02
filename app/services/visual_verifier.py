@@ -9,7 +9,6 @@ from __future__ import annotations
 import base64
 import io
 import json
-import math
 import os
 import re
 from dataclasses import asdict, dataclass
@@ -121,8 +120,7 @@ def _validate_scene_request(scene_description: str, min_score: float) -> None:
     if (
         isinstance(min_score, bool)
         or not isinstance(min_score, (int, float))
-        or not math.isfinite(float(min_score))
-        or not 0.0 <= float(min_score) <= 1.0
+        or not 0.0 <= min_score <= 1.0
     ):
         raise ValueError("Visual verification min_score must be a finite number between 0 and 1.")
 
