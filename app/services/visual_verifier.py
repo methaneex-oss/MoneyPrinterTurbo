@@ -166,3 +166,75 @@ def verify_video_scene(
     except Exception as exc:
         logger.warning("local visual verification failed: {}: {}", type(exc).__name__, exc)
         raise RuntimeError(f"Local visual verification failed ({type(exc).__name__}).") from exc
+
+
+def _encode_image_file(path: str) -> str:
+    """Encode one local image as a bounded JPEG for the vision endpoint."""
+    with Image.open(path) as source:
+        image = source.convert("RGB")
+        image.thumbnail((MAX_FRAME_EDGE, MAX_FRAME_EDGE))
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG", quality=82, optimize=True)
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _request_scene_verdict(
+    image_payloads: list[str],
+    scene_description: str,
+    *,
+    min_score: float,
+) -> VisualMatch:
+    """Send image evidence to the explicitly configured OpenAI-compatible endpoint."""
+    if not verifier_configured():
+        raise RuntimeError("Visual verifier is not configured.")
+    base_url = os.getenv("SOLO_STACK_VISION_BASE_URL", "http://localhost:11434/v1").strip()
+    api_key = os.getenv("SOLO_STACK_VISION_API_KEY", "ollama").strip() or "ollama"
+    model = os.environ["SOLO_STACK_VISION_MODEL"].strip()
+    prompt = (
+        "You are a topic-agnostic visual relevance reviewer for an educational and "
+        "practical short-form channel covering technology, software, freelancing, "
+        "business, finance education, careers, productivity, marketing, design, "
+        "science, lifestyle, and other subjects. Compare the supplied image(s) with "
+        "the exact requested scene. Do not infer a subject merely from text overlays. "
+        "Return ONLY JSON with keys: matches_scene (boolean), match_score (0..1), "
+        "rationale (short string), observed_subjects (array of strings), "
+        "authenticity_hint (real_footage|screen_recording|generated_or_illustrative|unknown). "
+        "Authenticity is only a visual hint, never proof of provenance. Reject generic "
+        "decorative imagery when narration asks for a specific subject, process, interface, "
+        "action, or concept. A relevant explanatory illustration is acceptable.\\n"
+        f"REQUESTED SCENE: {scene_description[:1200]}"
+    )
+    content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+    content.extend(
+        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{payload}", "detail": "low"}}
+        for payload in image_payloads
+    )
+    client = OpenAI(base_url=base_url, api_key=api_key, timeout=45.0, max_retries=0)
+    try:
+        response = client.chat.completions.create(
+            model=model, temperature=0, messages=[{"role": "user", "content": content}]
+        )
+        answer = response.choices[0].message.content or ""
+        if isinstance(answer, list):
+            answer = " ".join(str(part.get("text", "")) for part in answer if isinstance(part, dict))
+        return _parse_verdict(str(answer), model, min_score)
+    except Exception as exc:
+        logger.warning("local visual verification failed: {}: {}", type(exc).__name__, exc)
+        raise RuntimeError(f"Local visual verification failed ({type(exc).__name__}).") from exc
+
+
+def verify_image_scene(
+    image_path: str,
+    scene_description: str,
+    *,
+    min_score: float = DEFAULT_MIN_MATCH_SCORE,
+) -> VisualMatch:
+    """Verify a generated or downloaded still image against its exact narration scene."""
+    if not verifier_configured():
+        raise RuntimeError("Visual verifier is not configured; set SOLO_STACK_VISION_VERIFY=1 and SOLO_STACK_VISION_MODEL.")
+    try:
+        payload = _encode_image_file(image_path)
+    except Exception as exc:
+        logger.warning("could not read image for visual verification: {}: {}", type(exc).__name__, exc)
+        return VisualMatch(False, 0.0, "Image could not be decoded for visual verification.", verifier=os.environ["SOLO_STACK_VISION_MODEL"].strip())
+    return _request_scene_verdict([payload], scene_description, min_score=min_score)
