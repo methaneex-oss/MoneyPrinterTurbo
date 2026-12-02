@@ -41,6 +41,22 @@ class TestVisualVerifier(unittest.TestCase):
         self.assertEqual(result.authenticity_hint, "real_footage")
         self.assertEqual(result.observed_subjects[0], "industrial robot")
 
+    def test_boolean_confidence_is_rejected(self):
+        result = visual_verifier._parse_verdict(json.dumps({
+            "matches_scene": True, "match_score": True,
+        }), "local-vision", 0.65)
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.score, 0.0)
+
+    def test_non_finite_confidence_is_rejected(self):
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                result = visual_verifier._parse_verdict(json.dumps({
+                    "matches_scene": True, "match_score": value,
+                }), "local-vision", 0.65)
+                self.assertFalse(result.accepted)
+                self.assertEqual(result.score, 0.0)
+
     def test_invalid_json_fails_closed(self):
         result = visual_verifier._parse_verdict("not json", "local-vision", 0.65)
         self.assertFalse(result.accepted)
