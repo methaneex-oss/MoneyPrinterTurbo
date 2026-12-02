@@ -23,5 +23,5 @@ When not configured, existing retrieval behaviour is preserved. This is intentio
 
 - A vision model can assess visible scene relevance; it cannot prove copyright status, creator identity, date, or that a purported product demonstration is genuine.
 - `authenticity_hint` is a visual appearance label only. Provenance must come from source metadata and independent source-page checks.
-- The verifier currently covers downloaded stock-video candidates in both script-ordered and standard stock-selection paths. Image discovery, broader web retrieval, image candidate review, and render-level QA remain subsequent implementation milestones.
+- The verifier currently covers downloaded stock-video candidates in both script-ordered and standard stock-selection paths, plus generated still images from the OpenAI-compatible image source before those images are rendered into clips. Image discovery, broader web retrieval, official product/demo capture, and render-level QA remain subsequent implementation milestones.
 - Sampling three frames can miss brief actions or misleading edits. Review the final rendered video before publication.
