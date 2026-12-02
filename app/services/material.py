@@ -42,6 +42,7 @@ from app.services import (
     video,
     video_orientation,
     volcengine_seedance,
+    visual_verifier,
 )
 from app.utils import logging_utils, utils
 
@@ -2835,6 +2836,22 @@ def download_videos(
             try:
                 if saved_video_path:
                     logger.info(f"video saved: {saved_video_path}")
+                    # When a local vision endpoint is explicitly configured, inspect
+                    # sampled frames against this exact script scene before accepting
+                    # the candidate. A verifier error is caught below and rejects it.
+                    if visual_verifier.verifier_configured():
+                        verdict = visual_verifier.verify_video_scene(
+                            saved_video_path, search_term
+                        )
+                        if not verdict.accepted:
+                            logger.warning(
+                                "rejecting visually mismatched stock candidate for "
+                                f"{search_term!r}: score={verdict.score:.2f}, "
+                                f"reason={verdict.rationale}"
+                            )
+                            continue
+                        if isinstance(item.source_info, dict):
+                            item.source_info["visual_verification"] = verdict.to_dict()
                     video_paths.append(saved_video_path)
                     try:
                         material_sources.append(
