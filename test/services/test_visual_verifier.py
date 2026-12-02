@@ -85,6 +85,14 @@ class TestVisualVerifier(unittest.TestCase):
                     "/does/not/matter.png", "robotic surgery", min_score=float("nan")
                 )
 
+    def test_scene_match_flag_must_be_boolean_true(self):
+        for value in ("true", 1, {"yes": True}, None):
+            with self.subTest(value=value):
+                result = visual_verifier._parse_verdict(json.dumps({
+                    "matches_scene": value, "match_score": 0.99,
+                }), "local-vision", 0.65)
+                self.assertFalse(result.accepted)
+
     def test_invalid_json_fails_closed(self):
         result = visual_verifier._parse_verdict("not json", "local-vision", 0.65)
         self.assertFalse(result.accepted)
