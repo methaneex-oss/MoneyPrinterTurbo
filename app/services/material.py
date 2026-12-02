@@ -3713,6 +3713,23 @@ def _download_videos_by_script_order(
                 )
                 if saved_video_path:
                     logger.info(f"video saved: {saved_video_path}")
+                    # Apply the same opt-in visual check to script-ordered retrieval.
+                    # The search term belongs to this candidate, so verification is
+                    # grounded in the correct narration segment rather than a later term.
+                    if visual_verifier.verifier_configured():
+                        verdict = visual_verifier.verify_video_scene(
+                            saved_video_path, search_term
+                        )
+                        if not verdict.accepted:
+                            logger.warning(
+                                "rejecting visually mismatched ordered candidate for "
+                                f"{search_term!r}: score={verdict.score:.2f}, "
+                                f"reason={verdict.rationale}"
+                            )
+                            continue
+                        if not isinstance(item.source_info, dict):
+                            item.source_info = {}
+                        item.source_info["visual_verification"] = verdict.to_dict()
                     video_paths.append(saved_video_path)
                     try:
                         material_sources.append(
