@@ -2109,6 +2109,16 @@ def _download_videos_openai_image_on_demand(
         _persist_material_sources(task_id, material_sources)
         return video_paths
 
+    # Image-generation providers may incur a charge per request. Never spend
+    # credits on an image that this pipeline cannot inspect against its exact
+    # narration scene. This guard runs before the first provider call.
+    if not visual_verifier.verifier_configured():
+        raise RuntimeError(
+            "Generated-image material requires scene verification. Configure "
+            "SOLO_STACK_VISION_VERIFY=1 and SOLO_STACK_VISION_MODEL with an "
+            "OpenAI-compatible vision endpoint, or select a stock-video source."
+        )
+
     if image_generator is None:
         image_generator = generate_images_openai
     generation_options = {}
