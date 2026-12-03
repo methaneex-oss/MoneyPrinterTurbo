@@ -7,7 +7,6 @@ relevance; those require scene-level vision verification and human review.
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 from dataclasses import asdict, dataclass
@@ -72,7 +71,7 @@ def _probe(path: str, ffprobe: str = "ffprobe") -> dict[str, Any]:
     result = subprocess.run(
         [
             ffprobe, "-v", "error", "-show_entries",
-            "format=duration,format_name:stream=codec_type,width,height,codec_name,duration",
+            "format=duration,format_name:stream=codec_type,width,height,codec_name,duration,bit_rate",
             "-of", "json", path,
         ],
         check=True, capture_output=True, text=True, timeout=45,
@@ -81,6 +80,15 @@ def _probe(path: str, ffprobe: str = "ffprobe") -> dict[str, Any]:
     if not isinstance(payload, dict) or not isinstance(payload.get("streams"), list):
         raise ValueError("ffprobe returned an invalid stream description")
     return payload
+
+
+def _decode_video(path: str, ffmpeg: str = "ffmpeg") -> bool:
+    """Decode all streams to a null sink to catch truncated/corrupt output."""
+    subprocess.run(
+        [ffmpeg, "-v", "error", "-i", path, "-f", "null", "-"],
+        check=True, capture_output=True, text=True, timeout=180,
+    )
+    return True
 
 
 def inspect_rendered_video(
@@ -106,6 +114,12 @@ def inspect_rendered_video(
     except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError) as exc:
         return VideoQAReport(False, checks, (f"ffprobe failed: {type(exc).__name__}: {exc}",))
 
+    try:
+        checks["full_decode"] = _decode_video(str(path))
+    except (OSError, subprocess.SubprocessError) as exc:
+        checks["full_decode"] = False
+        errors.append(f"full media decode failed: {type(exc).__name__}: {exc}")
+
     streams = metadata["streams"]
     video_streams = [stream for stream in streams if stream.get("codec_type") == "video"]
     audio_streams = [stream for stream in streams if stream.get("codec_type") == "audio"]
@@ -121,6 +135,19 @@ def inspect_rendered_video(
     checks["resolution"] = [width, height]
     checks["video_codec"] = video.get("codec_name")
     checks["audio_codec"] = audio_streams[0].get("codec_name") if audio_streams else None
+    if audio_streams and video_streams:
+        try:
+            audio_stream_duration = float(audio_streams[0].get("duration"))
+            video_stream_duration = float(video.get("duration"))
+        except (TypeError, ValueError):
+            audio_stream_duration = video_stream_duration = 0.0
+        if audio_stream_duration > 0 and video_stream_duration > 0:
+            delta = abs(audio_stream_duration - video_stream_duration)
+            checks["audio_video_duration_delta"] = delta
+            if delta > duration_tolerance:
+                errors.append(
+                    f"audio/video stream duration mismatch: {delta:.2f}s"
+                )
     if expected_resolution and (width, height) != tuple(expected_resolution):
         errors.append(
             f"resolution mismatch: expected {tuple(expected_resolution)}, got {(width, height)}"
