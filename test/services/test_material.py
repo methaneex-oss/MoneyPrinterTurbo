@@ -2934,10 +2934,6 @@ class TestWaveSpeedProvider(unittest.TestCase):
         self.assertEqual(query["video_type"], ["film"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestFreeMultiStockProvider(unittest.TestCase):
     """The free_multi source combines configured stock providers per scene."""
 
@@ -3017,3 +3013,7 @@ class TestFreeMultiStockProvider(unittest.TestCase):
                 audio_duration=5,
                 max_clip_duration=5,
             )
+
+
+if __name__ == "__main__":
+    unittest.main()
