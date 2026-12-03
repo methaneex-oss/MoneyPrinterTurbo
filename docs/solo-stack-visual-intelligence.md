@@ -25,3 +25,48 @@ Generated-image providers are different: because each request may consume credit
 - `authenticity_hint` is a visual appearance label only. Provenance must come from source metadata and independent source-page checks.
 - The verifier currently covers downloaded stock-video candidates in both script-ordered and standard stock-selection paths, plus generated still images from the OpenAI-compatible image source before those images are rendered into clips. Image discovery, broader web retrieval, official product/demo capture, and render-level QA remain subsequent implementation milestones.
 - Sampling three frames can miss brief actions or misleading edits. Review the final rendered video before publication.
+
+
+## Local SDXL fallback for missing stock scenes
+
+The `free_multi` source can optionally generate a still image locally when stock
+search produces no accepted candidate for a narration scene. This is not a paid
+API fallback. It is restricted to a loopback OpenAI-compatible image endpoint,
+such as the repository's optional SDXL server on Colab.
+
+Configure the existing image endpoint settings in `config.toml`:
+
+```toml
+[app]
+openai_image_base_url = "http://127.0.0.1:7861/v1"
+openai_image_model = "SG161222/RealVisXL_V5.0_Lightning"
+```
+
+Set `SOLO_STACK_LOCAL_IMAGE_FALLBACK=1` in the runtime. The image fallback refuses
+non-loopback endpoints. It also requires the scene verifier to be configured and
+will verify each generated image against its exact missing narration scene before
+rendering it as a clip. A mismatch or verifier outage stops fallback generation.
+The stock path remains available when this option is disabled.
+
+## Final MP4 technical QA
+
+Every rendered output is now probed before it is marked complete. The QA report
+records the MP4 container, video/audio streams and codecs, duration, resolution,
+and subtitle cue count/timeline bounds. Missing audio/video, incorrect dimensions,
+duration outside tolerance, malformed subtitle timing, or subtitle cues extending
+past the video fail the render task. Reports are persisted in `script.json` as
+`final_video_qa`.
+
+These checks are deterministic technical checks, not a substitute for listening
+to the narration, reviewing every transition, confirming exact subtitle-to-speech
+alignment, or watching the video for editorial relevance. Scene-level visual
+verification remains the mechanism for checking each acquired candidate against
+its source narration scene when the vision verifier is configured.
+
+## Scope still requiring implementation
+
+Broad web-wide discovery, including search-engine discovery and retrieval from
+additional authorized media APIs, official product-page extraction, and official
+demonstration-video ingestion, is not implemented by this change yet. The local
+SDXL fallback and final MP4 technical QA are implemented separately from that
+work. No licence or attribution validation is added in this scope.
