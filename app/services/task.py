@@ -14,7 +14,7 @@ from loguru import logger
 
 from app.config import config
 from app.models import const
-from app.models.schema import VideoConcatMode, VideoParams
+from app.models.schema import VideoAspect, VideoConcatMode, VideoParams
 from app.services import bgm as bgm_service
 from app.services import (
     aigei,
@@ -1177,6 +1177,31 @@ def generate_final_videos(
             params=params,
             bgm_file_override=bgm_file_override,
         )
+        # A render is not accepted merely because MoviePy returned successfully.
+        # Probe the exact MP4 and verify its streams, dimensions, duration, and SRT
+        # timeline before exposing it as a completed output.
+        qa_report = video_qa.inspect_rendered_video(
+            final_video_path,
+            expected_duration=audio_duration,
+            expected_resolution=VideoAspect(params.video_aspect).to_resolution(),
+            subtitle_path=(
+                subtitle_path
+                if params.subtitle_enabled and subtitle_path and os.path.isfile(subtitle_path)
+                else None
+            ),
+        )
+        task_artifacts.patch_script_data(
+            task_id,
+            final_video_qa={
+                **qa_report.to_dict(),
+                "video_index": index,
+                "file": path.basename(final_video_path),
+            },
+        )
+        if not qa_report.passed:
+            raise RuntimeError(
+                "Final MP4 quality checks failed: " + "; ".join(qa_report.errors)
+            )
         if (
             video_music_provider is not None
             and bgm_file_override
