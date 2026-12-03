@@ -45,3 +45,4 @@ jobs:
           test/services/test_local_image_policy.py
           test/services/test_local_image_server.py
           test/services/test_video_qa.py
+          test/services/test_web_media_discovery.py
