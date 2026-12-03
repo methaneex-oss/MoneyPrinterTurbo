@@ -1538,20 +1538,24 @@ def is_openai_image_enabled(app_config: dict | None = None) -> bool:
     )
 
 
+def _validate_local_image_fallback_endpoint() -> None:
+    """Require a loopback-only image endpoint before invoking the no-cost fallback."""
+    base_url = str(config.app.get("openai_image_base_url", "") or "").strip().rstrip("/")
+    parsed = urlsplit(base_url)
+    if parsed.scheme not in {"http", "https"} or parsed.hostname not in {
+        "localhost", "127.0.0.1", "::1"
+    }:
+        raise ValueError(
+            "Local image fallback requires openai_image_base_url to be a loopback "
+            "endpoint such as http://127.0.0.1:7861/v1."
+        )
+    _openai_image_endpoint()
+
+
 def _openai_image_endpoint() -> tuple[str, str]:
     """
     读取文生图端点与模型名，缺失时抛出带配置指引的错误。
     """
-    if os.getenv("SOLO_STACK_LOCAL_IMAGE_FALLBACK", "").strip().lower() in {"1", "true", "yes"}:
-        base_url = str(config.app.get("openai_image_base_url", "") or "").strip().rstrip("/")
-        parsed = urlsplit(base_url)
-        if parsed.scheme not in {"http", "https"} or parsed.hostname not in {
-            "localhost", "127.0.0.1", "::1"
-        }:
-            raise ValueError(
-                "Local image fallback is enabled, but openai_image_base_url is not "
-                "a loopback endpoint. Configure the local SDXL server at localhost."
-            )
     base_url = (
         str(config.app.get("openai_image_base_url", "") or "").strip().rstrip("/")
     )
@@ -3040,7 +3044,7 @@ def download_videos(
             # The image helper enforces a configured scene verifier before making
             # any generation request, verifies each generated image against its
             # exact narration scene, and stops on a mismatch or verifier outage.
-            _openai_image_endpoint()  # validates local-only endpoint and model config
+            _validate_local_image_fallback_endpoint()
             def generate_local_sdxl(**kwargs):
                 generated = generate_images_openai(**kwargs)
                 for generated_item in generated:
