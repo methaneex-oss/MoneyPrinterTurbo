@@ -3064,5 +3064,31 @@ class TestFreeMultiStockProvider(unittest.TestCase):
         coverr.assert_called_once()
 
 
+    def test_free_multi_uses_local_sdxl_for_missing_scene_when_explicitly_enabled(self):
+        config.app["pixabay_api_keys"] = ["pixabay-key"]
+        with (
+            patch.dict("os.environ", {"SOLO_STACK_LOCAL_IMAGE_FALLBACK": "1"}),
+            patch("app.services.material._search_terms_in_parallel", return_value=[]),
+            patch("app.services.material._openai_image_endpoint") as endpoint,
+            patch(
+                "app.services.material._download_videos_openai_image_on_demand",
+                return_value=["/tmp/local-fallback.mp4"],
+            ) as fallback,
+            patch("app.services.material._persist_material_sources"),
+        ):
+            result = material.download_videos(
+                task_id="free-multi-local-fallback",
+                search_terms=["robotic surgery"],
+                source="free_multi",
+                audio_duration=5,
+                max_clip_duration=5,
+            )
+        self.assertEqual(result, ["/tmp/local-fallback.mp4"])
+        endpoint.assert_called_once()
+        self.assertEqual(fallback.call_args.kwargs["provider"], "local_sdxl")
+        self.assertEqual(fallback.call_args.kwargs["search_terms"], ["robotic surgery"])
+        self.assertEqual(fallback.call_args.kwargs["audio_duration"], 5)
+
+
 if __name__ == "__main__":
     unittest.main()
