@@ -1,0 +1,115 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from app.config import config
+from app.models.schema import VideoAspect
+from app.services import web_media_discovery as discovery
+
+
+class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
+    def test_duration_parser(self):
+        self.assertEqual(discovery._duration_seconds("0:00:12.500"), 12.5)
+        self.assertEqual(discovery._duration_seconds("1:02:03"), 3723)
+        self.assertIsNone(discovery._duration_seconds("unknown"))
+
+    def test_commons_api_returns_matching_portrait_video(self):
+        payload = {
+            "query": {
+                "pages": {
+                    "42": {
+                        "title": "File:Factory automation.mp4",
+                        "imageinfo": [{
+                            "mime": "video/mp4",
+                            "url": "https://upload.wikimedia.org/example.mp4",
+                            "width": 720,
+                            "height": 1280,
+                            "extmetadata": {"Duration": {"value": "0:00:12.000"}},
+                        }],
+                    }
+                }
+            }
+        }
+        response = SimpleNamespace(
+            status_code=200,
+            json=lambda: payload,
+            raise_for_status=lambda: None,
+        )
+        with patch.object(discovery.requests, "get", return_value=response):
+            results = discovery.search_videos_wikimedia_commons(
+                "factory automation", 5, VideoAspect.portrait
+            )
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].provider, "wikimedia_commons")
+        self.assertEqual(results[0].duration, 12.0)
+        self.assertIn("commons.wikimedia.org/wiki/File:", results[0].source_info["source_page"])
+
+    def test_commons_api_rejects_nonvideo_and_wrong_aspect(self):
+        payload = {
+            "query": {
+                "pages": {
+                    "1": {"title": "File:image.jpg", "imageinfo": [{
+                        "mime": "image/jpeg", "url": "https://upload.wikimedia.org/a.jpg",
+                        "width": 720, "height": 1280,
+                    }]},
+                    "2": {"title": "File:landscape.mp4", "imageinfo": [{
+                        "mime": "video/mp4", "url": "https://upload.wikimedia.org/b.mp4",
+                        "width": 1280, "height": 720,
+                        "extmetadata": {"Duration": {"value": "0:00:12"}},
+                    }]},
+                }
+            }
+        }
+        response = SimpleNamespace(
+            status_code=200,
+            json=lambda: payload,
+            raise_for_status=lambda: None,
+        )
+        with patch.object(discovery.requests, "get", return_value=response):
+            results = discovery.search_videos_wikimedia_commons(
+                "demo", 5, VideoAspect.portrait
+            )
+        self.assertEqual(results, [])
+
+    def test_official_page_extracts_only_allowlisted_direct_mp4(self):
+        config.app["official_media_pages"] = ["https://product.example/demo"]
+        config.app["official_media_domains"] = ["product.example"]
+        html = """
+        <html><head><title>Official App Demo</title></head>
+        <body><video width="720" height="1280">
+          <source src="/assets/demo.mp4" type="video/mp4">
+          <source src="https://evil.example/steal.mp4" type="video/mp4">
+        </video></body></html>
+        """
+        response = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "text/html; charset=utf-8"},
+            text=html,
+        )
+        try:
+            with patch.object(discovery.requests, "get", return_value=response):
+                results = discovery.search_videos_official_pages(
+                    "official app demo", 5, VideoAspect.portrait
+                )
+        finally:
+            config.app.pop("official_media_pages", None)
+            config.app.pop("official_media_domains", None)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].url, "https://product.example/assets/demo.mp4")
+        self.assertEqual(results[0].provider, "official_product_page")
+
+    def test_official_page_skips_non_allowlisted_page_host(self):
+        config.app["official_media_pages"] = ["https://untrusted.example/demo"]
+        config.app["official_media_domains"] = ["product.example"]
+        try:
+            with patch.object(discovery.requests, "get") as get:
+                results = discovery.search_videos_official_pages("demo", 5)
+        finally:
+            config.app.pop("official_media_pages", None)
+            config.app.pop("official_media_domains", None)
+        get.assert_not_called()
+        self.assertEqual(results, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
