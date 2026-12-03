@@ -3015,5 +3015,54 @@ class TestFreeMultiStockProvider(unittest.TestCase):
             )
 
 
+    def test_free_multi_continues_when_one_provider_fails(self):
+        pixabay_item = material.MaterialInfo(
+            provider="pixabay", url="https://stock.example/pixabay.mp4", duration=8
+        )
+        coverr_item = material.MaterialInfo(
+            provider="coverr", url="https://stock.example/coverr.mp4", duration=8
+        )
+
+        def inspect_search(**kwargs):
+            return kwargs["search_videos"](
+                "technology office", 5, material.VideoAspect.portrait
+            )
+
+        with (
+            patch(
+                "app.services.material.search_videos_pexels",
+                side_effect=RuntimeError("simulated Pexels outage"),
+            ),
+            patch(
+                "app.services.material.search_videos_pixabay",
+                return_value=[pixabay_item],
+            ) as pixabay,
+            patch(
+                "app.services.material.search_videos_coverr",
+                return_value=[coverr_item],
+            ) as coverr,
+            patch(
+                "app.services.material._search_videos_with_cache",
+                side_effect=lambda provider, search_videos, **kwargs: search_videos(**kwargs),
+            ),
+            patch(
+                "app.services.material._download_videos_by_script_order",
+                side_effect=inspect_search,
+            ),
+        ):
+            result = material.download_videos(
+                task_id="free-multi-provider-failure",
+                search_terms=["technology office"],
+                source="free_multi",
+                audio_duration=5,
+                max_clip_duration=5,
+                match_script_order=True,
+            )
+
+        self.assertEqual([item.provider for item in result], ["pixabay", "coverr"])
+        pixabay.assert_called_once()
+        coverr.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
