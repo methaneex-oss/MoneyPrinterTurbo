@@ -1,0 +1,235 @@
+"""Authorized web-media discovery through public media APIs and curated official pages.
+
+This module deliberately avoids arbitrary search-result scraping. It queries the
+Wikimedia Commons API and only inspects official pages explicitly configured by
+the operator, extracting direct MP4 sources hosted on allowlisted domains.
+"""
+from __future__ import annotations
+
+import re
+from html.parser import HTMLParser
+from typing import Any
+from urllib.parse import quote, urljoin, urlsplit
+
+import requests
+from loguru import logger
+
+from app.config import config
+from app.models.schema import MaterialInfo, VideoAspect
+from app.services.material import _get_tls_verify, _matches_video_aspect
+
+_COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+_DURATION = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d+))?")
+
+
+def _duration_seconds(value: str) -> float | None:
+    match = _DURATION.fullmatch(str(value or "").strip())
+    if not match:
+        return None
+    hours = int(match.group(1) or 0)
+    minutes = int(match.group(2) or 0)
+    seconds = int(match.group(3) or 0)
+    fraction = float("0." + (match.group(4) or "0"))
+    return hours * 3600 + minutes * 60 + seconds + fraction
+
+
+def search_videos_wikimedia_commons(
+    search_term: str,
+    minimum_duration: int,
+    video_aspect: VideoAspect = VideoAspect.portrait,
+) -> list[MaterialInfo]:
+    """Search the Commons API for direct video files with usable metadata."""
+    response = requests.get(
+        _COMMONS_API,
+        params={
+            "action": "query",
+            "format": "json",
+            "generator": "search",
+            "gsrsearch": search_term,
+            "gsrnamespace": 6,
+            "gsrlimit": 30,
+            "prop": "imageinfo",
+            "iiprop": "url|size|mime|extmetadata",
+        },
+        headers={"User-Agent": "SoloStackMediaDiscovery/1.0 (authorized API client)"},
+        timeout=(10, 30),
+        verify=_get_tls_verify(),
+    )
+    response.raise_for_status()
+    payload = response.json()
+    pages = payload.get("query", {}).get("pages", {})
+    if not isinstance(pages, dict):
+        return []
+    aspect = VideoAspect(video_aspect)
+    results = []
+    for page in pages.values():
+        if not isinstance(page, dict):
+            continue
+        infos = page.get("imageinfo")
+        if not isinstance(infos, list) or not infos or not isinstance(infos[0], dict):
+            continue
+        info = infos[0]
+        mime = str(info.get("mime", "")).lower()
+        direct_url = info.get("url")
+        width, height = info.get("width"), info.get("height")
+        metadata = info.get("extmetadata") or {}
+        duration_field = metadata.get("Duration", {}) if isinstance(metadata, dict) else {}
+        duration = _duration_seconds(duration_field.get("value", "") if isinstance(duration_field, dict) else "")
+        if (
+            not mime.startswith("video/")
+            or not isinstance(direct_url, str)
+            or not direct_url.startswith("https://")
+            or duration is None
+            or duration < minimum_duration
+            or not _matches_video_aspect(width, height, aspect)
+        ):
+            continue
+        title = str(page.get("title", ""))
+        results.append(MaterialInfo(
+            provider="wikimedia_commons",
+            url=direct_url,
+            duration=duration,
+            source_info={
+                "provider": "wikimedia_commons",
+                "search_term": search_term,
+                "asset_id": title,
+                "source_page": "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_"), safe=":/"),
+                "rendition": {"width": width, "height": height},
+            },
+        ))
+    return results
+
+
+class _OfficialPageParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.title_parts: list[str] = []
+        self.in_title = False
+        self.media: list[tuple[str, int | None, int | None]] = []
+        self.video_size: tuple[int | None, int | None] = (None, None)
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "title":
+            self.in_title = True
+        if tag == "video":
+            self.video_size = (
+                _positive_int(values.get("width")),
+                _positive_int(values.get("height")),
+            )
+            src = values.get("src")
+            if src:
+                self.media.append((src, *self.video_size))
+        elif tag == "source":
+            src = values.get("src")
+            mime = str(values.get("type", "")).lower()
+            if src and (not mime or mime in {"video/mp4", "video/quicktime"}):
+                self.media.append((src, *self.video_size))
+        elif tag == "meta" and values.get("property", "").lower() in {
+            "og:video", "og:video:url", "og:video:secure_url"
+        }:
+            src = values.get("content")
+            if src:
+                self.media.append((src, *self.video_size))
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self.in_title = False
+
+    def handle_data(self, data):
+        if self.in_title and data.strip():
+            self.title_parts.append(data.strip())
+
+
+def _positive_int(value: Any) -> int | None:
+    try:
+        result = int(value)
+        return result if result > 0 else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def search_videos_official_pages(
+    search_term: str,
+    minimum_duration: int,
+    video_aspect: VideoAspect = VideoAspect.portrait,
+) -> list[MaterialInfo]:
+    """Extract direct MP4 files from operator-curated official product/demo pages."""
+    pages = config.app.get("official_media_pages", []) or []
+    if isinstance(pages, str):
+        pages = [entry.strip() for entry in pages.splitlines() if entry.strip()]
+    allowed_hosts = config.app.get("official_media_domains", []) or []
+    if isinstance(allowed_hosts, str):
+        allowed_hosts = [entry.strip().lower() for entry in allowed_hosts.split(",") if entry.strip()]
+    allowed_hosts = {str(host).lower() for host in allowed_hosts if str(host).strip()}
+    aspect = VideoAspect(video_aspect)
+    results = []
+    terms = {token.lower() for token in re.findall(r"[a-z0-9]{3,}", search_term)}
+    for page_url in pages[:30]:
+        if not isinstance(page_url, str):
+            continue
+        parsed = urlsplit(page_url)
+        if parsed.scheme != "https" or not parsed.hostname:
+            continue
+        page_host = parsed.hostname.lower()
+        if allowed_hosts and page_host not in allowed_hosts:
+            continue
+        try:
+            response = requests.get(
+                page_url,
+                headers={"User-Agent": "SoloStackMediaDiscovery/1.0"},
+                timeout=(10, 25),
+                verify=_get_tls_verify(),
+                allow_redirects=False,
+            )
+            if response.status_code != 200 or "text/html" not in response.headers.get("content-type", "").lower():
+                continue
+            parser = _OfficialPageParser()
+            parser.feed(response.text[:2_000_000])
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning(f"official media page skipped: host={page_host}, error={type(exc).__name__}")
+            continue
+        searchable = " ".join([page_url, *parser.title_parts]).lower()
+        if terms and not any(term in searchable for term in terms):
+            continue
+        for source_url, width, height in parser.media:
+            media_url = urljoin(page_url, source_url)
+            media = urlsplit(media_url)
+            if (
+                media.scheme != "https"
+                or not media.hostname
+                or (media.hostname.lower() != page_host and media.hostname.lower() not in allowed_hosts)
+                or not media.path.lower().endswith(".mp4")
+                or not _matches_video_aspect(width, height, aspect)
+            ):
+                continue
+            results.append(MaterialInfo(
+                provider="official_product_page",
+                url=media_url,
+                duration=max(1, int(minimum_duration)),
+                source_info={
+                    "provider": "official_product_page",
+                    "search_term": search_term,
+                    "source_page": page_url,
+                    "rendition": {"width": width, "height": height},
+                },
+            ))
+    return results
+
+
+def search_authorized_web_videos(
+    search_term: str,
+    minimum_duration: int,
+    video_aspect: VideoAspect = VideoAspect.portrait,
+) -> list[MaterialInfo]:
+    """Combine API-discovered Commons videos and explicitly allowlisted official media."""
+    results = []
+    for provider in (search_videos_wikimedia_commons, search_videos_official_pages):
+        try:
+            results.extend(provider(search_term, minimum_duration, video_aspect))
+        except Exception as exc:
+            logger.warning(
+                "authorized web media source failed; continuing: "
+                f"provider={provider.__name__}, error={type(exc).__name__}, detail={exc}"
+            )
+    return results
