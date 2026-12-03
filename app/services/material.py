@@ -2896,6 +2896,7 @@ def download_videos(
             material_directory=material_directory,
             progress_callback=progress_callback,
             save_paid_material=save_paid_material,
+            allow_local_fallback=(source == "free_multi"),
         )
 
     valid_video_items = []
@@ -3786,6 +3787,7 @@ def _download_videos_by_script_order(
     progress_callback: Callable[[float], None] | None = None,
     clip_speed: float = 1.0,
     save_paid_material: Callable[[MaterialInfo, str], str] | None = None,
+    allow_local_fallback: bool = False,
 ) -> List[str]:
     """
     按脚本文案顺序下载素材。
@@ -3942,7 +3944,7 @@ def _download_videos_by_script_order(
     # only missing scenes (or enough additional scenes to cover a shortfall), then
     # restore narration order using the persisted scene-to-file source map.
     if (
-        search_videos.__name__ == "search_videos"
+        allow_local_fallback
         and os.getenv("SOLO_STACK_LOCAL_IMAGE_FALLBACK", "").strip().lower()
         in {"1", "true", "yes"}
     ):
