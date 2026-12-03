@@ -2958,29 +2958,35 @@ class TestFreeMultiStockProvider(unittest.TestCase):
         config.proxy.clear()
         config.proxy.update(self.original_proxy_config)
 
-    def test_free_multi_searches_all_configured_providers_and_combines_candidates(self):
-        pexels_item = material.MaterialInfo(
-            provider="pexels", url="https://stock.example/pexels.mp4", duration=8
-        )
-        pixabay_item = material.MaterialInfo(
-            provider="pixabay", url="https://stock.example/pixabay.mp4", duration=8
-        )
-        coverr_item = material.MaterialInfo(
-            provider="coverr", url="https://stock.example/coverr.mp4", duration=8
-        )
+    def test_free_multi_searches_all_configured_providers_for_each_scene(self):
+        items = {
+            "pexels": material.MaterialInfo(
+                provider="pexels", url="https://stock.example/pexels.mp4", duration=8
+            ),
+            "pixabay": material.MaterialInfo(
+                provider="pixabay", url="https://stock.example/pixabay.mp4", duration=8
+            ),
+            "coverr": material.MaterialInfo(
+                provider="coverr", url="https://stock.example/coverr.mp4", duration=8
+            ),
+        }
+        def inspect_search(**kwargs):
+            return kwargs["search_videos"](
+                "technology office", 5, material.VideoAspect.portrait
+            )
+
         with (
-            patch("app.services.material.search_videos_pexels", return_value=[pexels_item]) as pexels,
-            patch("app.services.material.search_videos_pixabay", return_value=[pixabay_item]) as pixabay,
-            patch("app.services.material.search_videos_coverr", return_value=[coverr_item]) as coverr,
-            patch("app.services.material._search_videos_with_cache", side_effect=lambda provider, search_videos, **kwargs: search_videos(**kwargs)),
-            patch("app.services.material._search_terms_in_parallel", side_effect=lambda search_terms, search_videos, minimum_duration, video_aspect: [(term, search_videos(term, minimum_duration, video_aspect)) for term in search_terms]),
-            patch("app.services.material._download_materials_in_parallel", return_value=[
-                ("scene", pexels_item, "/tmp/pexels.mp4"),
-                ("scene", pixabay_item, "/tmp/pixabay.mp4"),
-                ("scene", coverr_item, "/tmp/coverr.mp4"),
-            ]),
-            patch("app.services.material.save_video", side_effect=lambda url, material_directory: url),
-            patch("app.services.material._persist_material_sources"),
+            patch("app.services.material.search_videos_pexels", return_value=[items["pexels"]]) as pexels,
+            patch("app.services.material.search_videos_pixabay", return_value=[items["pixabay"]]) as pixabay,
+            patch("app.services.material.search_videos_coverr", return_value=[items["coverr"]]) as coverr,
+            patch(
+                "app.services.material._search_videos_with_cache",
+                side_effect=lambda provider, search_videos, **kwargs: search_videos(**kwargs),
+            ),
+            patch(
+                "app.services.material._download_videos_by_script_order",
+                side_effect=inspect_search,
+            ),
         ):
             result = material.download_videos(
                 task_id="free-multi-test",
@@ -2988,13 +2994,16 @@ class TestFreeMultiStockProvider(unittest.TestCase):
                 source="free_multi",
                 audio_duration=5,
                 max_clip_duration=5,
-                video_concat_mode="sequential",
+                match_script_order=True,
             )
 
+        self.assertEqual(
+            [item.provider for item in result],
+            ["pexels", "pixabay", "coverr"],
+        )
         pexels.assert_called_once()
         pixabay.assert_called_once()
         coverr.assert_called_once()
-        self.assertIsInstance(result, list)
 
     def test_free_multi_requires_at_least_one_configured_stock_key(self):
         config.app.pop("pexels_api_keys", None)
