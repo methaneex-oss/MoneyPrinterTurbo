@@ -2709,10 +2709,16 @@ def download_videos(
             )
             if has_key:
                 free_stock_providers.append((provider_name, search_fn))
+        if config.app.get("web_media_discovery_enabled", False):
+            # Public Commons API plus explicitly curated official product/demo pages.
+            # Import lazily to avoid a material <-> discovery module import cycle.
+            from app.services.web_media_discovery import search_authorized_web_videos
+
+            free_stock_providers.append(("authorized_web", search_authorized_web_videos))
         if not free_stock_providers:
             raise ValueError(
                 "free_multi requires at least one configured Pexels, Pixabay, "
-                "or Coverr API key."
+                "or Coverr API key, or web_media_discovery_enabled=true."
             )
     elif source == "pixabay":
         provider = "pixabay"
