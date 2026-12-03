@@ -44,3 +44,4 @@ jobs:
           test/services/test_visual_verifier.py
           test/services/test_local_image_policy.py
           test/services/test_local_image_server.py
+          test/services/test_video_qa.py
