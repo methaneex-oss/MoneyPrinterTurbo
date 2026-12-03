@@ -58,6 +58,14 @@ class TestOpenAIImageProvider(unittest.TestCase):
         config.app.pop("openai_image_size", None)
         config.app.pop("tls_verify", None)
         config.proxy.clear()
+        # Generated-image pipeline tests model an explicitly configured verifier;
+        # individual verification tests replace this with their own verdicts.
+        self._visual_verifier_patch = patch(
+            "app.services.material.visual_verifier.verifier_configured",
+            return_value=True,
+        )
+        self._visual_verifier_patch.start()
+        self.addCleanup(self._visual_verifier_patch.stop)
 
     def tearDown(self):
         config.app.clear()
@@ -990,6 +998,22 @@ class TestOpenAIImageProvider(unittest.TestCase):
         record = material._material_source_record(item, "/tmp/robotic-surgery.mp4")
         self.assertEqual(record["visual_verification"]["accepted"], True)
         self.assertNotIn("authenticity_hint", record["visual_verification"])
+
+    def test_generated_image_source_fails_before_provider_call_without_verifier(self):
+        """Do not spend image credits when scene verification is unavailable."""
+        with (
+            patch("app.services.material.visual_verifier.verifier_configured", return_value=False),
+            patch("app.services.material.generate_images_openai") as generate,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "requires scene verification"):
+                material.download_videos(
+                    task_id="test-image-verifier-required",
+                    search_terms=["robotic surgery"],
+                    source="openai_image",
+                    audio_duration=5,
+                    max_clip_duration=5,
+                )
+        generate.assert_not_called()
 
     def test_download_videos_openai_image_verifies_exact_scene_before_render(self):
         """The verifier receives the saved local image and its exact script scene."""
