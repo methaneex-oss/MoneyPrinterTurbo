@@ -3938,6 +3938,68 @@ def _download_videos_by_script_order(
                     f"detail={_redact_request_error(e, item.url)}"
                 )
 
+    # Keep local SDXL fallback inside the script-order path as well. Generate
+    # only missing scenes (or enough additional scenes to cover a shortfall), then
+    # restore narration order using the persisted scene-to-file source map.
+    if (
+        search_videos.__name__ == "search_videos"
+        and os.getenv("SOLO_STACK_LOCAL_IMAGE_FALLBACK", "").strip().lower()
+        in {"1", "true", "yes"}
+    ):
+        accepted_scenes = {
+            str(record.get("search_term", "")).strip()
+            for record in material_sources
+            if isinstance(record, dict) and record.get("search_term")
+        }
+        missing_scenes = [
+            term for term in search_terms
+            if isinstance(term, str) and term.strip() and term.strip() not in accepted_scenes
+        ]
+        remaining_duration = max(0.0, float(audio_duration) - total_duration)
+        fallback_terms = missing_scenes or (
+            list(search_terms) if remaining_duration > 0 else []
+        )
+        if fallback_terms:
+            _openai_image_endpoint()  # validates local-only endpoint and model config
+
+            def generate_local_sdxl(**kwargs):
+                generated = generate_images_openai(**kwargs)
+                for generated_item in generated:
+                    generated_item.provider = "local_sdxl"
+                    if isinstance(generated_item.source_info, dict):
+                        generated_item.source_info["provider"] = "local_sdxl"
+                return generated
+
+            fallback_required = max(
+                remaining_duration,
+                float(max_clip_duration) * len(missing_scenes),
+            )
+            fallback_paths = _download_videos_openai_image_on_demand(
+                task_id=task_id,
+                search_terms=fallback_terms,
+                video_aspect=video_aspect,
+                audio_duration=max(fallback_required, 0.1),
+                max_clip_duration=max_clip_duration,
+                material_directory=material_directory,
+                image_generator=generate_local_sdxl,
+                provider="local_sdxl",
+                previous_sources=material_sources,
+            )
+            video_paths.extend(fallback_paths)
+            # Sort by the originating narration term, not download completion order.
+            term_order = {term: index for index, term in enumerate(search_terms)}
+            source_term_by_file = {
+                record.get("local_file"): record.get("search_term")
+                for record in material_sources
+                if isinstance(record, dict)
+            }
+            video_paths.sort(
+                key=lambda video_path: term_order.get(
+                    source_term_by_file.get(os.path.basename(video_path)),
+                    len(term_order),
+                )
+            )
+
     logger.success(f"downloaded {len(video_paths)} ordered videos")
     _persist_material_sources(task_id, material_sources)
     if save_paid_material is not None and not video_paths:
