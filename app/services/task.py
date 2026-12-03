@@ -1041,6 +1041,7 @@ def generate_final_videos(
     final_video_paths = []
     combined_video_paths = []
     warnings = []
+    qa_reports = []
     if partial_results is not None:
         # The caller owns this snapshot so it can report completed files even
         # when the state backend fails during a progress/checkpoint write.
@@ -1190,14 +1191,12 @@ def generate_final_videos(
                 else None
             ),
         )
-        task_artifacts.patch_script_data(
-            task_id,
-            final_video_qa={
-                **qa_report.to_dict(),
-                "video_index": index,
-                "file": path.basename(final_video_path),
-            },
-        )
+        qa_reports.append({
+            **qa_report.to_dict(),
+            "video_index": index,
+            "file": path.basename(final_video_path),
+        })
+        task_artifacts.patch_script_data(task_id, final_video_qa=qa_reports)
         if not qa_report.passed:
             raise RuntimeError(
                 "Final MP4 quality checks failed: " + "; ".join(qa_report.errors)
