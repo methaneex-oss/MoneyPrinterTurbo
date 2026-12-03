@@ -1542,6 +1542,16 @@ def _openai_image_endpoint() -> tuple[str, str]:
     """
     读取文生图端点与模型名，缺失时抛出带配置指引的错误。
     """
+    if os.getenv("SOLO_STACK_LOCAL_IMAGE_FALLBACK", "").strip().lower() in {"1", "true", "yes"}:
+        base_url = str(config.app.get("openai_image_base_url", "") or "").strip().rstrip("/")
+        parsed = urlsplit(base_url)
+        if parsed.scheme not in {"http", "https"} or parsed.hostname not in {
+            "localhost", "127.0.0.1", "::1"
+        }:
+            raise ValueError(
+                "Local image fallback is enabled, but openai_image_base_url is not "
+                "a loopback endpoint. Configure the local SDXL server at localhost."
+            )
     base_url = (
         str(config.app.get("openai_image_base_url", "") or "").strip().rstrip("/")
     )
@@ -2995,6 +3005,42 @@ def download_videos(
                     f"provider={item.provider}, error={type(e).__name__}, "
                     f"detail={_redact_request_error(e, item.url)}"
                 )
+    # Optional no-cost fallback: fill only scenes for which free stock search
+    # produced no accepted asset. It is deliberately opt-in and restricted to a
+    # loopback OpenAI-compatible SDXL endpoint; no remote image API is called.
+    if (
+        source == "free_multi"
+        and os.getenv("SOLO_STACK_LOCAL_IMAGE_FALLBACK", "").strip().lower()
+        in {"1", "true", "yes"}
+    ):
+        accepted_scenes = {
+            str(record.get("search_term", "")).strip()
+            for record in material_sources
+            if isinstance(record, dict) and record.get("search_term")
+        }
+        missing_scenes = [
+            term for term in search_terms
+            if isinstance(term, str) and term.strip() and term.strip() not in accepted_scenes
+        ]
+        remaining_duration = max(0.0, float(audio_duration) - total_duration)
+        if missing_scenes and remaining_duration > 0:
+            # The image helper enforces a configured scene verifier before making
+            # any generation request, verifies each generated image against its
+            # exact narration scene, and stops on a mismatch or verifier outage.
+            _openai_image_endpoint()  # validates local-only endpoint and model config
+            fallback_paths = _download_videos_openai_image_on_demand(
+                task_id=task_id,
+                search_terms=missing_scenes,
+                video_aspect=video_aspect,
+                audio_duration=remaining_duration,
+                max_clip_duration=max_clip_duration,
+                material_directory=material_directory,
+                image_motion=image_motion,
+                image_generator=generate_images_openai,
+                provider="local_sdxl",
+            )
+            video_paths.extend(fallback_paths)
+
     logger.success(f"downloaded {len(video_paths)} videos")
     _persist_material_sources(task_id, material_sources)
     if save_paid_material is not None and not video_paths:
