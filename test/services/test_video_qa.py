@@ -77,7 +77,9 @@ class TestVideoQA(unittest.TestCase):
                     {"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080},
                 ],
             }
-            with patch.object(video_qa, "_probe", return_value=metadata):
+            with patch.object(video_qa, "_probe", return_value=metadata), patch.object(
+                video_qa, "_decode_video", return_value=True
+            ):
                 report = video_qa.inspect_rendered_video(
                     str(mp4),
                     expected_duration=5.0,
