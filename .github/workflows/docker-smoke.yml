@@ -1,6 +1,9 @@
 name: Docker build and runtime smoke
 
 on:
+  push:
+    branches:
+      - feat/solo-stack-visual-intelligence
   pull_request:
     paths:
       - "Dockerfile"
