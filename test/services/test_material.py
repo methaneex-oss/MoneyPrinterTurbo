@@ -3066,6 +3066,8 @@ class TestFreeMultiStockProvider(unittest.TestCase):
 
     def test_free_multi_uses_local_sdxl_for_missing_scene_when_explicitly_enabled(self):
         config.app["pixabay_api_keys"] = ["pixabay-key"]
+        config.app["openai_image_base_url"] = "http://127.0.0.1:7861/v1"
+        config.app["openai_image_model"] = "local-sdxl"
         with (
             patch.dict("os.environ", {"SOLO_STACK_LOCAL_IMAGE_FALLBACK": "1"}),
             patch("app.services.material._search_terms_in_parallel", return_value=[]),
