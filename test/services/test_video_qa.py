@@ -53,7 +53,9 @@ class TestVideoQA(unittest.TestCase):
                     {"codec_type": "audio", "codec_name": "aac"},
                 ],
             }
-            with patch.object(video_qa, "_probe", return_value=metadata):
+            with patch.object(video_qa, "_probe", return_value=metadata), patch.object(
+                video_qa, "_decode_video", return_value=True
+            ):
                 report = video_qa.inspect_rendered_video(
                     str(mp4),
                     expected_duration=5.0,
