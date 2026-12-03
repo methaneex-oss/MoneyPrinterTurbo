@@ -3033,7 +3033,10 @@ def download_videos(
             if isinstance(term, str) and term.strip() and term.strip() not in accepted_scenes
         ]
         remaining_duration = max(0.0, float(audio_duration) - total_duration)
-        if missing_scenes and remaining_duration > 0:
+        fallback_terms = missing_scenes or (
+            list(search_terms) if remaining_duration > 0 else []
+        )
+        if fallback_terms:
             # The image helper enforces a configured scene verifier before making
             # any generation request, verifies each generated image against its
             # exact narration scene, and stops on a mismatch or verifier outage.
@@ -3048,9 +3051,13 @@ def download_videos(
 
             fallback_paths = _download_videos_openai_image_on_demand(
                 task_id=task_id,
-                search_terms=missing_scenes,
+                search_terms=fallback_terms,
                 video_aspect=video_aspect,
-                audio_duration=remaining_duration,
+                audio_duration=max(
+                    remaining_duration,
+                    float(max_clip_duration) * len(missing_scenes),
+                    0.1,
+                ),
                 max_clip_duration=max_clip_duration,
                 material_directory=material_directory,
                 image_motion=image_motion,
