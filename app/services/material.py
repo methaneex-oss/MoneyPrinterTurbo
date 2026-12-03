@@ -2085,6 +2085,7 @@ def _download_videos_openai_image_on_demand(
     image_generator: Callable[..., List[MaterialInfo]] | None = None,
     provider: str = "openai_image",
     codex_image_context=None,
+    previous_sources: list[dict[str, Any]] | None = None,
 ) -> List[str]:
     """
     按脚本片段顺序逐张生成 OpenAI 兼容文生图素材，凑够所需总时长立即停止。
@@ -2102,7 +2103,9 @@ def _download_videos_openai_image_on_demand(
         material_directory = utils.task_dir(task_id)
 
     video_paths: List[str] = []
-    material_sources: list[dict[str, Any]] = []
+    material_sources: list[dict[str, Any]] = (
+        previous_sources if previous_sources is not None else []
+    )
     total_duration = 0.0
 
     # 非正数配音时长会让"累计达到所需时长"的判断失去意义，直接空手返回，
@@ -3028,6 +3031,14 @@ def download_videos(
             # any generation request, verifies each generated image against its
             # exact narration scene, and stops on a mismatch or verifier outage.
             _openai_image_endpoint()  # validates local-only endpoint and model config
+            def generate_local_sdxl(**kwargs):
+                generated = generate_images_openai(**kwargs)
+                for generated_item in generated:
+                    generated_item.provider = "local_sdxl"
+                    if isinstance(generated_item.source_info, dict):
+                        generated_item.source_info["provider"] = "local_sdxl"
+                return generated
+
             fallback_paths = _download_videos_openai_image_on_demand(
                 task_id=task_id,
                 search_terms=missing_scenes,
@@ -3036,8 +3047,9 @@ def download_videos(
                 max_clip_duration=max_clip_duration,
                 material_directory=material_directory,
                 image_motion=image_motion,
-                image_generator=generate_images_openai,
+                image_generator=generate_local_sdxl,
                 provider="local_sdxl",
+                previous_sources=material_sources,
             )
             video_paths.extend(fallback_paths)
 
