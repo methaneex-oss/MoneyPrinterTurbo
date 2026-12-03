@@ -3973,7 +3973,7 @@ def _download_videos_by_script_order(
             list(search_terms) if remaining_duration > 0 else []
         )
         if fallback_terms:
-            _openai_image_endpoint()  # validates local-only endpoint and model config
+            _validate_local_image_fallback_endpoint()
 
             def generate_local_sdxl(**kwargs):
                 generated = generate_images_openai(**kwargs)
