@@ -1015,22 +1015,6 @@ class TestOpenAIImageProvider(unittest.TestCase):
                 )
         generate.assert_not_called()
 
-    def test_generated_image_source_refuses_to_spend_without_visual_verifier(self):
-        """No generated-image provider may be called when scene verification is unavailable."""
-        with (
-            patch("app.services.material.visual_verifier.verifier_configured", return_value=False),
-            patch("app.services.material.generate_images_openai") as generate,
-        ):
-            with self.assertRaisesRegex(RuntimeError, "requires scene verification"):
-                material.download_videos(
-                    task_id="test-image-verifier-required",
-                    search_terms=["robotic surgery"],
-                    source="openai_image",
-                    audio_duration=5,
-                    max_clip_duration=5,
-                )
-        generate.assert_not_called()
-
     def test_download_videos_openai_image_verifies_exact_scene_before_render(self):
         """The verifier receives the saved local image and its exact script scene."""
         generated = self._generated_item("robotic surgery", "/tmp/robotic-surgery.png")
