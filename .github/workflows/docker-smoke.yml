@@ -17,6 +17,7 @@ on:
       - "requirements-security.txt"
       - "pyproject.toml"
       - "uv.lock"
+      - "docs/MoneyPrinterTurbo.ipynb"
   workflow_dispatch:
 
 permissions:
