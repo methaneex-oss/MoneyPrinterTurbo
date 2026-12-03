@@ -2936,3 +2936,75 @@ class TestWaveSpeedProvider(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFreeMultiStockProvider(unittest.TestCase):
+    """The free_multi source combines configured stock providers per scene."""
+
+    def setUp(self):
+        self.original_app_config = dict(config.app)
+        self.original_proxy_config = dict(config.proxy)
+        config.app.clear()
+        config.app.update({
+            "pexels_api_keys": ["pexels-key"],
+            "pixabay_api_keys": ["pixabay-key"],
+            "coverr_api_keys": ["coverr-key"],
+        })
+        config.proxy.clear()
+
+    def tearDown(self):
+        config.app.clear()
+        config.app.update(self.original_app_config)
+        config.proxy.clear()
+        config.proxy.update(self.original_proxy_config)
+
+    def test_free_multi_searches_all_configured_providers_and_combines_candidates(self):
+        pexels_item = material.MaterialInfo(
+            provider="pexels", url="https://stock.example/pexels.mp4", duration=8
+        )
+        pixabay_item = material.MaterialInfo(
+            provider="pixabay", url="https://stock.example/pixabay.mp4", duration=8
+        )
+        coverr_item = material.MaterialInfo(
+            provider="coverr", url="https://stock.example/coverr.mp4", duration=8
+        )
+        with (
+            patch("app.services.material.search_videos_pexels", return_value=[pexels_item]) as pexels,
+            patch("app.services.material.search_videos_pixabay", return_value=[pixabay_item]) as pixabay,
+            patch("app.services.material.search_videos_coverr", return_value=[coverr_item]) as coverr,
+            patch("app.services.material._search_videos_with_cache", side_effect=lambda provider, search_videos, **kwargs: search_videos(**kwargs)),
+            patch("app.services.material._search_terms_in_parallel", side_effect=lambda search_terms, search_videos, minimum_duration, video_aspect: [(term, search_videos(term, minimum_duration, video_aspect)) for term in search_terms]),
+            patch("app.services.material._download_materials_in_parallel", return_value=[
+                ("scene", pexels_item, "/tmp/pexels.mp4"),
+                ("scene", pixabay_item, "/tmp/pixabay.mp4"),
+                ("scene", coverr_item, "/tmp/coverr.mp4"),
+            ]),
+            patch("app.services.material.save_video", side_effect=lambda url, material_directory: url),
+            patch("app.services.material._persist_material_sources"),
+        ):
+            result = material.download_videos(
+                task_id="free-multi-test",
+                search_terms=["technology office"],
+                source="free_multi",
+                audio_duration=5,
+                max_clip_duration=5,
+                video_concat_mode="sequential",
+            )
+
+        pexels.assert_called_once()
+        pixabay.assert_called_once()
+        coverr.assert_called_once()
+        self.assertIsInstance(result, list)
+
+    def test_free_multi_requires_at_least_one_configured_stock_key(self):
+        config.app.pop("pexels_api_keys", None)
+        config.app.pop("pixabay_api_keys", None)
+        config.app.pop("coverr_api_keys", None)
+        with self.assertRaisesRegex(ValueError, "at least one configured"):
+            material.download_videos(
+                task_id="free-multi-no-keys",
+                search_terms=["technology office"],
+                source="free_multi",
+                audio_duration=5,
+                max_clip_duration=5,
+            )
