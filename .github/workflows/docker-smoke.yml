@@ -57,6 +57,7 @@ jobs:
 
       - name: Run visual verification and generated-image integration tests inside the image
         run: |
+          docker run --rm --entrypoint python solo-stack-smoke:${{ github.sha }} -m unittest discover -s test/services -p 'test_material.py' -v
           docker run --rm --entrypoint python solo-stack-smoke:${{ github.sha }} -m unittest discover -s test/services -p 'test_visual_verifier.py' -v
           docker run --rm --entrypoint python solo-stack-smoke:${{ github.sha }} -m unittest discover -s test/services -p 'test_material_openai_image.py' -v
 
