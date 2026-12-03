@@ -39,6 +39,7 @@ from app.services import (
     video,
     volcengine_seedance,
     voice,
+    video_qa,
 )
 from app.services import upload_post
 from app.services import state as sm
