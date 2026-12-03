@@ -17,7 +17,7 @@ Use a model that supports image inputs through the OpenAI-compatible chat-comple
 
 When enabled, three frames are sampled from each downloaded stock candidate. The model returns a scene-match score and a conservative visual-type hint. Candidates are rejected unless the model explicitly marks the scene as matching and reaches the configured confidence threshold (0.65). If the endpoint is unavailable or returns malformed output, verification fails closed: the candidate is not accepted. The task may consequently finish with insufficient footage; that is preferable to silently filling the timeline with unrelated visuals.
 
-When not configured, existing retrieval behaviour is preserved. This is intentional for backwards compatibility, not evidence that assets were vision-verified.
+Generated-image providers are different: because each request may consume credits, the pipeline now refuses to make the first generated-image request unless scene verification is configured. Select a stock-video source when no compatible vision endpoint is available. Stock retrieval retains its backwards-compatible opt-in verification behaviour; when it is not configured, stock assets are not vision-verified and must be reviewed before publication.
 
 ## Limits
 
