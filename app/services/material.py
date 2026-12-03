@@ -2676,7 +2676,32 @@ def download_videos(
     remote_search_videos = search_videos_pexels
     save_paid_material = None
     duration_reached = operator.gt
-    if source == "pixabay":
+    free_stock_providers = []
+    if source == "free_multi":
+        # Search all configured free stock providers for every script scene.
+        # Missing keys are skipped; a failing provider must not suppress results
+        # from the other providers. Generated/paid providers are never included.
+        provider_specs = (
+            ("pexels", "pexels_api_keys", search_videos_pexels),
+            ("pixabay", "pixabay_api_keys", search_videos_pixabay),
+            ("coverr", "coverr_api_keys", search_videos_coverr),
+        )
+        for provider_name, key_name, search_fn in provider_specs:
+            configured_keys = config.app.get(key_name)
+            has_key = (
+                isinstance(configured_keys, str) and bool(configured_keys.strip())
+            ) or (
+                isinstance(configured_keys, (list, tuple))
+                and any(isinstance(key, str) and key.strip() for key in configured_keys)
+            )
+            if has_key:
+                free_stock_providers.append((provider_name, search_fn))
+        if not free_stock_providers:
+            raise ValueError(
+                "free_multi requires at least one configured Pexels, Pixabay, "
+                "or Coverr API key."
+            )
+    elif source == "pixabay":
         provider = "pixabay"
         remote_search_videos = search_videos_pixabay
     elif source == "coverr":
@@ -2698,6 +2723,25 @@ def download_videos(
         minimum_duration: int,
         video_aspect: VideoAspect,
     ) -> List[MaterialInfo]:
+        if source == "free_multi":
+            combined_items: List[MaterialInfo] = []
+            for provider_name, search_fn in free_stock_providers:
+                try:
+                    items = _search_videos_with_cache(
+                        provider=provider_name,
+                        search_videos=search_fn,
+                        search_term=search_term,
+                        minimum_duration=minimum_duration,
+                        video_aspect=video_aspect,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "free stock provider failed; continuing with remaining providers: "
+                        f"provider={provider_name}, error={type(exc).__name__}, detail={exc}"
+                    )
+                    continue
+                combined_items.extend(items)
+            return combined_items
         if source == "aigei":
             # 文件 ID 和报价依赖当前账号，跳过以公开直链为键的库存搜索缓存。
             return remote_search_videos(search_term, minimum_duration, video_aspect)
