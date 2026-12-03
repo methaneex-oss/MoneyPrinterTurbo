@@ -27,6 +27,37 @@ Generated-image providers are different: because each request may consume credit
 - Sampling three frames can miss brief actions or misleading edits. Review the final rendered video before publication.
 
 
+## Authorized web media discovery
+
+Enable the additional public/curated discovery path in `config.toml`:
+
+```toml
+[app]
+web_media_discovery_enabled = true
+official_media_pages = [
+  "https://www.example-product.com/product/demo",
+]
+official_media_domains = [
+  "www.example-product.com",
+  "media.example-product.com",
+]
+```
+
+The Commons API search discovers public video files and uses the API-provided
+dimensions and duration to filter candidates. Official-page extraction is
+intentionally constrained: the operator supplies HTTPS product/demo page URLs,
+the page host must be allowlisted (or is treated as the only allowed host when
+the domain list is empty), and extracted MP4 media must be hosted on the page
+host or an explicitly allowlisted media host. It does not crawl arbitrary sites,
+bypass access controls, or download from arbitrary embedded platforms. Official
+demonstrations hosted only on YouTube/Vimeo embeds are not downloaded by this
+path.
+
+This is API-based discovery plus curated official-page extraction, not a general
+search-engine crawler. The user-requested licence/attribution validation is
+intentionally excluded from this change; therefore discovered assets must not
+be assumed cleared for reuse or publication.
+
 ## Local SDXL fallback for missing stock scenes
 
 The `free_multi` source can optionally generate a still image locally when stock
@@ -65,8 +96,10 @@ its source narration scene when the vision verifier is configured.
 
 ## Scope still requiring implementation
 
-Broad web-wide discovery, including search-engine discovery and retrieval from
-additional authorized media APIs, official product-page extraction, and official
-demonstration-video ingestion, is not implemented by this change yet. The local
+General search-engine crawling and automatic discovery of official pages are not
+implemented. The current implementation queries the Commons media API and
+extracts direct MP4 files only from operator-configured official product/demo
+pages. Official demonstrations available only as third-party embeds are not
+downloaded. The local
 SDXL fallback and final MP4 technical QA are implemented separately from that
 work. No licence or attribution validation is added in this scope.
