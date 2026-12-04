@@ -850,9 +850,21 @@ def _generate_response(
                 getattr(response, "output_text", None), llm_provider
             )
 
+        request_kwargs = {}
+        if llm_provider == "openrouter":
+            # :free model IDs plus a zero-price cap and disabled provider fallbacks
+            # prevent silent routing to paid endpoints if the free route is unavailable.
+            request_kwargs["extra_body"] = {
+                "provider": {
+                    "allow_fallbacks": False,
+                    "max_price": {"prompt": 0, "completion": 0},
+                }
+            }
         response = trace_sdk_call(
             llm_provider, base_url, client.chat.completions.create,
-            model=model_name, messages=[{"role": "user", "content": prompt}]
+            model=model_name,
+            messages=[{"role": "user", "content": prompt}],
+            **request_kwargs,
         )
         if response:
             if isinstance(response, ChatCompletion):
