@@ -1,3 +1,4 @@
+import socket
 import unittest
 from unittest.mock import Mock, patch
 
@@ -339,6 +340,9 @@ class TestSafeResearchUrls(unittest.TestCase):
             "http://192.168.1.10/",
             "http://169.254.169.254/latest/meta-data/",
             "http://localhost/",
+            "http://[::1]/",
+            "http://service.internal/",
+            "http://service.local/",
         ):
             with self.subTest(url=url):
                 self.assertFalse(_safe_public_url(url))
@@ -410,3 +414,24 @@ class TestProductResearchNetworkBoundary(unittest.TestCase):
         self.assertIsNone(page)
         self.assertIsNone(source)
         self.assertIn("size limit", warning)
+
+
+
+class TestPublicDnsResolution(unittest.TestCase):
+    def test_rejects_dns_results_containing_any_non_global_address(self):
+        records = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.4", 443)),
+        ]
+        with patch("app.services.product_research.socket.getaddrinfo", return_value=records):
+            from app.services.product_research import _resolve_public_host
+            self.assertFalse(_resolve_public_host("mixed.example", 443))
+
+    def test_accepts_dns_results_only_when_all_addresses_are_global(self):
+        records = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", 443)),
+        ]
+        with patch("app.services.product_research.socket.getaddrinfo", return_value=records):
+            from app.services.product_research import _resolve_public_host
+            self.assertTrue(_resolve_public_host("public.example", 443))
