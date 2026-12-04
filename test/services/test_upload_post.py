@@ -411,7 +411,7 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
 
     @patch("app.services.upload_post.config.app", {
         **_CONFIG_BASE,
-        "upload_post_platforms": ["youtube"],
+        "upload_post_platforms": ["tiktok"],
     })
     @patch("app.services.upload_post.os.path.exists", return_value=True)
     @patch("app.services.upload_post.requests.post")
