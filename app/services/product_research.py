@@ -199,6 +199,7 @@ class ProductResearchReport:
     feature_claims: list[EvidenceClaim] = field(default_factory=list)
     topic_sources: list[ResearchSource] = field(default_factory=list)
     topic_claims: list[EvidenceClaim] = field(default_factory=list)
+    official_visual_assets: list[dict[str, Any]] = field(default_factory=list)
     unverified_fields: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     checked_at: str = field(default_factory=_now)
@@ -313,6 +314,7 @@ class _PageParser(HTMLParser):
         self.list_items: list[str] = []
         self.text_parts: list[str] = []
         self.links: list[str] = []
+        self.images: list[dict[str, str]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
@@ -329,6 +331,35 @@ class _PageParser(HTMLParser):
         elif tag == "li":
             self.in_list_item = True
             self.list_parts = []
+        elif tag == "img":
+            raw_src = (
+                values.get("src")
+                or values.get("data-src")
+                or values.get("data-lazy-src")
+                or ""
+            ).strip()
+            if not raw_src and values.get("srcset"):
+                raw_src = values["srcset"].split(",", 1)[0].strip().split(" ", 1)[0]
+            image_url = _canonical_url(urljoin(self.base_url, raw_src)) if raw_src else ""
+            if image_url and _safe_public_url(image_url):
+                self.images.append({
+                    "url": image_url,
+                    "alt": _clean_text(values.get("alt") or ""),
+                    "title": _clean_text(values.get("title") or ""),
+                })
+        elif tag == "meta":
+            property_name = str(
+                values.get("property") or values.get("name") or ""
+            ).strip().lower()
+            if property_name in {"og:image", "og:image:secure_url", "twitter:image"}:
+                raw_src = str(values.get("content") or "").strip()
+                image_url = _canonical_url(urljoin(self.base_url, raw_src)) if raw_src else ""
+                if image_url and _safe_public_url(image_url):
+                    self.images.append({
+                        "url": image_url,
+                        "alt": "",
+                        "title": property_name,
+                    })
         elif tag == "a" and values.get("href"):
             link = _canonical_url(urljoin(self.base_url, values["href"]))
             if _safe_public_url(link):
@@ -374,6 +405,9 @@ class _PageParser(HTMLParser):
             "headings": list(dict.fromkeys(self.headings)),
             "list_items": list(dict.fromkeys(self.list_items)),
             "links": list(dict.fromkeys(self.links)),
+            "images": list(
+                {image["url"]: image for image in self.images}.values()
+            ),
         }
 
 
@@ -875,6 +909,46 @@ class ProductResearchService:
             if page is None or source is None:
                 continue
             report.official_sources.append(source)
+            for image in page.get("images", []):
+                if not isinstance(image, dict):
+                    continue
+                image_url = image.get("url", "")
+                if (
+                    not isinstance(image_url, str)
+                    or not _safe_public_url(image_url)
+                    or not _same_site(_host(image_url), identity.official_domain)
+                ):
+                    continue
+                if any(
+                    asset.get("url") == image_url
+                    for asset in report.official_visual_assets
+                ):
+                    continue
+                descriptive_text = " ".join(
+                    str(image.get(key, "")) for key in ("alt", "title")
+                ).lower()
+                page_context = f"{source.title} {source.url}".lower()
+                if "logo" in descriptive_text:
+                    asset_kind = "official_logo"
+                elif any(
+                    term in descriptive_text
+                    for term in ("screenshot", "dashboard", "interface", "screen", "app ui")
+                ):
+                    asset_kind = "official_product_screenshot"
+                elif any(term in page_context for term in ("pricing", "plans", "price")):
+                    asset_kind = "official_visual_on_pricing_page"
+                else:
+                    asset_kind = "official_product_visual"
+                report.official_visual_assets.append({
+                    "asset_type": asset_kind,
+                    "url": image_url,
+                    "alt": str(image.get("alt") or ""),
+                    "title": str(image.get("title") or ""),
+                    "source_page_url": source.url,
+                    "source_page_title": source.title,
+                    "checked_at": source.checked_at,
+                    "source_domain": source.domain,
+                })
             pricing, limits, features = self._extract_claims(page, source)
             report.pricing_claims.extend(pricing)
             report.plan_limit_claims.extend(limits)
