@@ -2195,6 +2195,36 @@ def _render_product_research_report(task_id):
                 if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
                     st.markdown(f"[Source]({source_url})")
 
+        topic_sources = report.get("topic_sources", [])
+        if isinstance(topic_sources, list) and topic_sources:
+            st.markdown("**Topic research sources**")
+            for source in topic_sources:
+                if not isinstance(source, Mapping):
+                    continue
+                title = html.escape(str(source.get("title") or "Public source"))
+                url = source.get("url")
+                checked = html.escape(str(source.get("checked_at") or "unknown"))
+                if isinstance(url, str) and url.startswith(("https://", "http://")):
+                    st.markdown(f"- [{title}]({url})")
+                else:
+                    st.markdown(f"- {title}")
+                st.caption(f"{source.get('source_type') or 'secondary_research'} · Checked {checked}")
+                excerpt = str(source.get("excerpt") or "").strip()
+                if excerpt:
+                    st.caption(html.escape(excerpt[:500]))
+
+        topic_claims = report.get("topic_claims", [])
+        if isinstance(topic_claims, list) and topic_claims:
+            st.markdown("**Topic context claims**")
+            for claim in topic_claims:
+                if not isinstance(claim, Mapping):
+                    continue
+                claim_text = html.escape(str(claim.get("claim_text") or ""))
+                source_url = claim.get("source_url")
+                st.markdown(f"- {claim_text}")
+                if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
+                    st.markdown(f"[Source]({source_url})")
+
         unverified = report.get("unverified_fields", [])
         if isinstance(unverified, list) and unverified:
             st.warning("Unverified fields: " + ", ".join(html.escape(str(item)) for item in unverified))
