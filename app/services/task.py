@@ -375,35 +375,43 @@ def _stage_progress_reporter(task_id: str, stage_start: float, stage_end: float)
 
 def generate_script(task_id, params):
     logger.info("\n\n## researching product and generating video script")
-    try:
-        research_report = product_research.ProductResearchService().research_product(
-            params.video_subject
-        )
-        task_directory = Path(utils.task_dir(task_id))
-        task_directory.mkdir(parents=True, exist_ok=True)
-        research_path = task_directory / "product_research.json"
-        research_path.write_text(
-            json.dumps(research_report.to_dict(), ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-    except Exception as exc:
-        logger.exception(f"product research failed before script generation: {exc}")
-        _mark_task_failed(
-            task_id,
-            "research",
-            f"Product research could not complete safely ({type(exc).__name__}).",
-        )
-        return None
+    research_report = None
+    research_enabled = os.getenv("SOLO_STACK_RESEARCH_ENABLED", "1").strip().lower()
+    if research_enabled not in {"0", "false", "no", "off"}:
+        try:
+            research_report = product_research.ProductResearchService().research_product(
+                params.video_subject
+            )
+            task_directory = Path(utils.task_dir(task_id))
+            task_directory.mkdir(parents=True, exist_ok=True)
+            research_path = task_directory / "product_research.json"
+            research_path.write_text(
+                json.dumps(research_report.to_dict(), ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        except Exception as exc:
+            logger.exception(f"product research failed before script generation: {exc}")
+            _mark_task_failed(
+                task_id,
+                "research",
+                f"Product research could not complete safely ({type(exc).__name__}).",
+            )
+            return None
 
-    if research_report.identity.status != "resolved":
-        _mark_task_failed(
-            task_id,
-            "research",
-            "Product identity is unresolved or ambiguous. Confirm the exact product "
-            "before generating a script; no pricing or feature claims were guessed.",
-            details={"research_report": "product_research.json"},
+        if research_report.identity.status != "resolved":
+            _mark_task_failed(
+                task_id,
+                "research",
+                "Product identity is unresolved or ambiguous. Confirm the exact product "
+                "before generating a script; no pricing or feature claims were guessed.",
+                details={"research_report": "product_research.json"},
+            )
+            return None
+    else:
+        logger.warning(
+            "product research is disabled for this explicitly isolated test run; "
+            "do not use this override for production content"
         )
-        return None
 
     video_script = params.video_script.strip()
     if not video_script:
