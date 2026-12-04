@@ -35,7 +35,7 @@ def _metadata_text(value: Any) -> str:
         value = value.get("value", "")
     text = unescape(str(value or ""))
     text = re.sub(r"<[^>]*>", " ", text)
-    return re.sub(r"\\s+", " ", text).strip()[:2000]
+    return re.sub(r"\s+", " ", text).strip()[:2000]
 
 
 def _safe_metadata_url(value: Any) -> str:
