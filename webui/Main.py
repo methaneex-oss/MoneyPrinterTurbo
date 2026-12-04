@@ -871,8 +871,64 @@ def _safe_task_source_url(value, *, https_only=False):
 
 
 def _render_task_source_provenance(task_path):
-    """Show source and rights metadata recorded for a completed task."""
+    """Show research sources, checked dates, and media rights metadata."""
     payload = _safe_load_task_script(task_path)
+    research = payload.get("solo_stack_research")
+    if isinstance(research, dict):
+        identity = research.get("identity", {})
+        with st.expander("Product research & evidence", expanded=False):
+            st.caption(f"Research checked: {research.get('generated_at', 'date unavailable')}")
+            if identity.get("status") == "resolved":
+                selected = identity.get("selected", {})
+                st.markdown(f"**Resolved product:** {selected.get('name', research.get('query', ''))}")
+                official_url = _safe_task_source_url(selected.get("official_url"), https_only=True)
+                if official_url:
+                    st.link_button("Open official website", official_url)
+            else:
+                st.warning(
+                    identity.get("warning")
+                    or "Product identity is not verified. Do not present candidates as confirmed products."
+                )
+                for candidate in identity.get("candidates", [])[:5]:
+                    if not isinstance(candidate, dict):
+                        continue
+                    candidate_name = str(candidate.get("name") or "Unverified candidate")[:160]
+                    candidate_url = _safe_task_source_url(candidate.get("official_url"), https_only=True)
+                    st.write(candidate_name)
+                    if candidate_url:
+                        st.link_button("Inspect candidate website", candidate_url)
+
+            for source in research.get("sources", [])[:8]:
+                if not isinstance(source, dict):
+                    continue
+                st.markdown(
+                    f"**{str(source.get('page_type') or 'official_page').replace('_', ' ').title()}: "
+                    f"{str(source.get('title') or source.get('label') or 'Source')[:160]}**"
+                )
+                source_url = _safe_task_source_url(source.get("url"), https_only=True)
+                if source_url:
+                    st.link_button("Open research source", source_url)
+                st.caption(f"Checked: {source.get('checked_at', 'date unavailable')}")
+                excerpt = str(source.get("text_excerpt") or "").strip()
+                if excerpt:
+                    st.text(excerpt[:700])
+
+            for evidence in research.get("pricing_evidence", [])[:12]:
+                if not isinstance(evidence, dict):
+                    continue
+                st.write(
+                    f"{evidence.get('kind', 'reference').title()}: "
+                    f"{evidence.get('matched_text', '')}"
+                )
+                st.caption(
+                    f"Checked: {evidence.get('checked_at', 'date unavailable')} · "
+                    f"Source: {evidence.get('source_url', '')}"
+                )
+                st.text(str(evidence.get("snippet") or "")[:360])
+
+            for warning in research.get("warnings", [])[:8]:
+                st.warning(str(warning)[:500])
+
     sources = payload.get("material_sources")
     if not isinstance(sources, list) or not sources:
         return
