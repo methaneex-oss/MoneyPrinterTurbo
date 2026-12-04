@@ -15,6 +15,8 @@ class TestVisualVerifier(unittest.TestCase):
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "true",
             "SOLO_STACK_VISION_MODEL": "llava",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
         }, clear=True):
             self.assertTrue(visual_verifier.verifier_configured())
 
@@ -96,6 +98,8 @@ class TestVisualVerifier(unittest.TestCase):
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "1",
             "SOLO_STACK_VISION_MODEL": "llava",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
         }):
             with self.assertRaisesRegex(ValueError, "non-empty scene"):
                 visual_verifier.verify_image_scene("/does/not/matter.png", "  ")
@@ -154,6 +158,8 @@ class TestVisualVerifier(unittest.TestCase):
             with patch.dict("os.environ", {
                 "SOLO_STACK_VISION_VERIFY": "1",
                 "SOLO_STACK_VISION_MODEL": "local-vision",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
             }, clear=True), patch.object(
                 visual_verifier, "_request_scene_verdict", return_value=expected
             ) as request:
@@ -172,6 +178,8 @@ class TestVisualVerifier(unittest.TestCase):
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "1",
             "SOLO_STACK_VISION_MODEL": "local-vision",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
         }, clear=True), patch.object(
             visual_verifier, "OpenAI", return_value=client
         ):
@@ -202,6 +210,8 @@ class TestVisualVerifier(unittest.TestCase):
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "1",
             "SOLO_STACK_VISION_MODEL": "local-vision",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
         }, clear=True), patch.object(
             visual_verifier, "VideoFileClip"
         ) as video_clip:
@@ -225,6 +235,8 @@ class TestVisualVerifier(unittest.TestCase):
             with patch.dict("os.environ", {
                 "SOLO_STACK_VISION_VERIFY": "1",
                 "SOLO_STACK_VISION_MODEL": "local-vision",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
             }, clear=True):
                 result = visual_verifier.verify_image_scene(str(path), "specific scene")
         self.assertFalse(result.accepted)
@@ -238,6 +250,8 @@ class TestVisualVerifier(unittest.TestCase):
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "1",
             "SOLO_STACK_VISION_MODEL": "local-vision",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
         }, clear=True), patch.object(
             visual_verifier, "_sample_video_frames", return_value=["encoded-frame"]
         ), patch.object(
