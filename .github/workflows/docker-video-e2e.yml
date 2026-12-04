@@ -103,6 +103,7 @@ jobs:
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_product_research.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_llm.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_task.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_solo_stack_presenter_integration.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_material.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_visual_verifier.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_video_qa.py' -v
