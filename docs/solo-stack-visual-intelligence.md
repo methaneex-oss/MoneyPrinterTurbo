@@ -68,7 +68,7 @@ Set `SOLO_STACK_LOCAL_IMAGE_FALLBACK=1` in the runtime. The fallback refuses non
 
 During video assembly, the renderer writes `combined-N.mp4.timeline.json`. It records the actual post-transition clip order, each clip's source file, narration scene label, and exact output start/end boundaries. The manifest is clipped to the visual timeline duration and is removed before a retry so stale metadata cannot certify a later render.
 
-When the local vision verifier is enabled and `match_materials_to_script` is on, final MP4 QA samples three frames from every labelled final-timeline segment and compares them with that segment's narration scene. A mismatch or verifier failure rejects the render. This check is in addition to checking downloaded candidates; it examines the edited output rather than assuming that the original source checks guarantee the final composition.
+When enabled, five frames are sampled from every labelled final-timeline segment and compared with that segment's narration scene. The expected narration-scene list is persisted at retrieval time and compared with the actual edited timeline; a missing scene, mismatch, or verifier failure rejects the render. This check is in addition to checking downloaded candidates; it examines the edited output rather than assuming that the original source checks guarantee the final composition.
 
 Set `SOLO_STACK_REQUIRE_FINAL_SCENE_QA=1` to make final scene verification mandatory. Without that flag, the QA report records whether final scene verification was checked, not configured, or unavailable.
 
