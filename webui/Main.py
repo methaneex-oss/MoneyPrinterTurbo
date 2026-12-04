@@ -2200,9 +2200,9 @@ def _render_product_research_report(task_id):
             st.warning("Unverified fields: " + ", ".join(html.escape(str(item)) for item in unverified))
         warnings = report.get("warnings", [])
         if isinstance(warnings, list) and warnings:
-            with st.expander("Research warnings", expanded=False):
-                for warning in warnings:
-                    st.warning(str(warning))
+            st.markdown("**Research warnings**")
+            for warning in warnings:
+                st.warning(str(warning))
 
 
 def _render_material_source_provenance(task_id):
