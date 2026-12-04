@@ -74,10 +74,6 @@ jobs:
         with:
           name: solo-stack-docker-video-e2e-${{ github.sha }}
           path: |
-            storage/tasks/**/final-1.mp4
-            storage/tasks/**/combined-1.mp4
-            storage/tasks/**/script.json
-            storage/tasks/**/ci-video-e2e-summary.json
-            storage/tasks/**/final-1.mp4.srt
+            storage/tasks/**
           if-no-files-found: warn
           retention-days: 14
