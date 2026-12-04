@@ -582,7 +582,12 @@ class ProductResearchService:
         self, url: str, *, official_domain: str | None = None
     ) -> tuple[Any | None, str | None, str | None]:
         """Fetch one public URL while validating every redirect before following it."""
-        current = _canonical_url(url)
+        if not _safe_public_url(url):
+            return None, None, "Rejected non-public or unsafe URL."
+        try:
+            current = _canonical_url(url)
+        except ValueError:
+            return None, None, "Rejected malformed URL."
         redirect_codes = {301, 302, 303, 307, 308}
         for _ in range(6):
             if not _safe_public_url(current):
@@ -614,7 +619,16 @@ class ProductResearchService:
             self._close_response(response)
             if not location:
                 return None, None, "Rejected redirect without a Location header."
-            next_url = _canonical_url(urljoin(current, location))
+            try:
+                next_url = urljoin(current, location)
+            except ValueError:
+                return None, None, "Rejected malformed redirect URL."
+            if not _safe_public_url(next_url):
+                return None, None, "Rejected redirect to a non-public or unsafe URL."
+            try:
+                next_url = _canonical_url(next_url)
+            except ValueError:
+                return None, None, "Rejected malformed redirect URL."
             if not _safe_public_url(next_url):
                 return None, None, "Rejected redirect to a non-public or unsafe URL."
             if official_domain and not _same_site(_host(next_url), official_domain):
