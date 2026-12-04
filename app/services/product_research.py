@@ -18,6 +18,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3 import HTTPConnectionPool, HTTPSConnectionPool
 
 
 SEARCH_URL = "https://html.duckduckgo.com/html/"
@@ -138,27 +140,35 @@ def _safe_public_url(url: str) -> bool:
     return address.is_global
 
 
-def _resolve_public_host(host: str, port: int) -> bool:
-    """Reject DNS names that resolve to any non-global address before connecting."""
+def _resolve_public_addresses(host: str, port: int) -> list[str]:
+    """Resolve once and return only a complete, exclusively globally-routable answer set."""
     host = str(host or "").strip().lower().rstrip(".")
     if not host:
-        return False
+        return []
     try:
         address = ipaddress.ip_address(host)
-        return address.is_global
+        return [str(address)] if address.is_global else []
     except ValueError:
         pass
     try:
         records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError:
-        return False
-    addresses = set()
+        return []
+    addresses: set[str] = set()
     for record in records:
         try:
-            addresses.add(ipaddress.ip_address(record[4][0]))
+            address = ipaddress.ip_address(record[4][0])
         except (ValueError, IndexError, TypeError):
-            return False
-    return bool(addresses) and all(address.is_global for address in addresses)
+            return []
+        if not address.is_global:
+            return []
+        addresses.add(str(address))
+    return sorted(addresses)
+
+
+def _resolve_public_host(host: str, port: int) -> bool:
+    """Compatibility predicate; production transport uses the returned addresses directly."""
+    return bool(_resolve_public_addresses(host, port))
 
 
 def _canonical_url(url: str) -> str:
@@ -456,6 +466,65 @@ class _PageParser(HTMLParser):
         }
 
 
+class _PinnedAddressAdapter(HTTPAdapter):
+    """Connect to a prevalidated IP while retaining the original HTTP/TLS hostname."""
+
+    def __init__(self, hostname: str, address: str, port: int, scheme: str) -> None:
+        super().__init__(max_retries=0, pool_connections=1, pool_maxsize=4)
+        self.hostname = hostname
+        self.address = address
+        self.port = port
+        self.scheme = scheme
+
+    def _pool_for(self, url: str, proxies: Any = None):
+        if proxies:
+            raise requests.exceptions.ProxyError(
+                "Proxies are disabled for pinned research requests."
+            )
+        parsed = urlsplit(url)
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        if (
+            parsed.scheme != self.scheme
+            or (parsed.hostname or "").lower().rstrip(".") != self.hostname
+            or port != self.port
+        ):
+            raise requests.exceptions.InvalidURL(
+                "Pinned transport cannot be reused for a different origin."
+            )
+        if self.scheme == "https":
+            return HTTPSConnectionPool(
+                host=self.address,
+                port=self.port,
+                maxsize=4,
+                block=True,
+                server_hostname=self.hostname,
+                assert_hostname=self.hostname,
+            )
+        return HTTPConnectionPool(
+            host=self.address,
+            port=self.port,
+            maxsize=4,
+            block=True,
+        )
+
+    def get_connection(self, url: str, proxies: Any = None):
+        return self._pool_for(url, proxies)
+
+    def get_connection_with_tls_context(
+        self, request: Any, verify: Any, proxies: Any = None, cert: Any = None
+    ):
+        return self._pool_for(request.url, proxies)
+
+    def send(self, request: Any, **kwargs: Any):
+        parsed = urlsplit(request.url)
+        default_port = 443 if parsed.scheme == "https" else 80
+        host_header = self.hostname
+        if self.port != default_port:
+            host_header = f"{host_header}:{self.port}"
+        request.headers["Host"] = host_header
+        return super().send(request, **kwargs)
+
+
 class ProductResearchService:
     def __init__(
         self,
@@ -467,6 +536,7 @@ class ProductResearchService:
         self.timeout = timeout
         self.max_pages = max(1, min(int(max_pages), MAX_OFFICIAL_PAGES))
         self.max_bytes = max_bytes
+        self._injected_session = session is not None
         self.session = session or requests.Session()
         self.session.headers.update(
             {
@@ -609,6 +679,33 @@ class ProductResearchService:
         close = getattr(response, "close", None)
         if callable(close):
             close()
+        request_session = getattr(response, "_solo_stack_pinned_session", None)
+        if request_session is not None:
+            request_session.close()
+
+    def _get_pinned_response(
+        self, url: str, hostname: str, address: str, port: int, scheme: str
+    ) -> Any:
+        """Use a fresh direct session whose socket pool is bound to the validated IP."""
+        parsed = urlsplit(url)
+        origin = f"{parsed.scheme}://{parsed.netloc}/"
+        session = requests.Session()
+        session.trust_env = False
+        session.headers.update(self.session.headers)
+        adapter = _PinnedAddressAdapter(hostname, address, port, scheme)
+        session.mount(origin, adapter)
+        try:
+            response = session.get(
+                url,
+                timeout=self.timeout,
+                allow_redirects=False,
+                stream=True,
+            )
+        except Exception:
+            session.close()
+            raise
+        response._solo_stack_pinned_session = session
+        return response
 
     def _get_safe_response(
         self, url: str, *, official_domain: str | None = None
@@ -632,18 +729,23 @@ class ProductResearchService:
                 port = parsed.port or (443 if parsed.scheme == "https" else 80)
             except ValueError:
                 return None, None, "Rejected URL with an invalid network port."
-            if not _resolve_public_host(host, port):
+            addresses = _resolve_public_addresses(host, port)
+            if not addresses:
                 return None, None, "Rejected hostname that does not resolve exclusively to public addresses."
-            # This is DNS preflight, not IP pinning: Requests may resolve the host
-            # again when opening the socket. Keep DNS-rebinding protection explicit
-            # as an outstanding transport-level requirement.
             try:
-                response = self.session.get(
-                    current,
-                    timeout=self.timeout,
-                    allow_redirects=False,
-                    stream=True,
-                )
+                if self._injected_session:
+                    # Explicitly injected sessions are a deterministic test seam.
+                    # Production sessions always use the IP-pinned adapter below.
+                    response = self.session.get(
+                        current,
+                        timeout=self.timeout,
+                        allow_redirects=False,
+                        stream=True,
+                    )
+                else:
+                    response = self._get_pinned_response(
+                        current, host, addresses[0], port, parsed.scheme
+                    )
             except requests.RequestException as exc:
                 return None, None, f"Page fetch failed ({type(exc).__name__})."
 
