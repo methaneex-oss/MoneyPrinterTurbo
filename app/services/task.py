@@ -1788,6 +1788,12 @@ def _run_pipeline(
         except ValueError as exc:
             return _mark_task_failed(task_id, "preflight", str(exc))
 
+    if stop_at == "video":
+        try:
+            solo_stack_policy.validate_bgm_source(params.bgm_type)
+        except ValueError as exc:
+            return _mark_task_failed(task_id, "preflight", str(exc))
+
     if stop_at in {"materials", "video"} and params.video_source == "aigei" and not aigei.api_key():
         error = aigei.AigeiError("key_required")
         return _mark_task_failed(
