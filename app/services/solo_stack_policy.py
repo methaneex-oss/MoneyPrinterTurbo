@@ -9,7 +9,6 @@ from app.services import voice
 
 
 _FREE_VIDEO_SOURCES = {"local", "pexels", "pixabay", "coverr", "free_multi"}
-_LOCAL_TTS_PROVIDERS = ("kokoro", "chatterbox", "voxcpm")
 
 
 def enabled(settings: dict | None = None) -> bool:
