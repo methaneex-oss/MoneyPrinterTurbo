@@ -34,6 +34,13 @@ def test_free_only_llm_blocks_paid_or_unknown_provider_models():
     }
     assert policy.llm_error(paid_settings)
 
+    custom_gateway = {
+        "llm_provider": "openrouter",
+        "openrouter_model_name": "nvidia/nemotron-3.5-super-vl:free",
+        "openrouter_base_url": "https://gateway.example/v1",
+    }
+    assert policy.llm_error(custom_gateway)
+
     remote_ollama = {
         "llm_provider": "ollama",
         "ollama_model_name": "qwen3:4b",
