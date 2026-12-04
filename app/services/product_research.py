@@ -38,8 +38,20 @@ _AGGREGATOR_HOSTS = {
     "www.wikipedia.org", "crunchbase.com", "www.crunchbase.com",
 }
 _PRICE_PATTERN = re.compile(
-    r"(?:US\$|USD\s*|[$€£¥])\s*\d[\d,]*(?:\.\d{1,2})?"
+    r"(?:US\$|CA\$|AU\$|NZ\$|SG\$|USD\s*|EUR\s*|GBP\s*|CAD\s*|AUD\s*|"
+    r"NZD\s*|SGD\s*|NGN\s*|INR\s*|JPY\s*|CNY\s*|RMB\s*|KRW\s*|CHF\s*|"
+    r"ZAR\s*|BRL\s*|MXN\s*|[$€£¥₹₦₩])\s*\d[\d,]*(?:\.\d{1,2})?"
     r"(?:\s*(?:/|per)\s*(?:month|mo|year|yr|user|seat))?",
+    re.IGNORECASE,
+)
+_CURRENCY_CODE_PATTERN = re.compile(
+    r"\b(USD|EUR|GBP|CAD|AUD|NZD|SGD|NGN|INR|JPY|CNY|RMB|KRW|CHF|ZAR|BRL|MXN)\b",
+    re.IGNORECASE,
+)
+_REGION_CONTEXT_PATTERN = re.compile(
+    r"\b(?:in|for|available in|region(?:ally)?[:=])\s+"
+    r"(United States|US|United Kingdom|UK|Nigeria|India|Canada|Australia|"
+    r"New Zealand|Singapore|South Africa|Brazil|Mexico|Japan|China)\b",
     re.IGNORECASE,
 )
 _LIMIT_PATTERN = re.compile(
@@ -205,6 +217,9 @@ class EvidenceClaim:
     source_type: str
     status: str = "official_vendor_claim"
     billing_cadence: str | None = None
+    currency_code: str | None = None
+    currency_status: str = "not_stated"
+    region_context: str | None = None
 
 
 @dataclass
@@ -243,6 +258,8 @@ class ProductResearchReport:
             for claim in claims[:max_claims]:
                 lines.append(
                     f"- [{claim.status}] {claim.claim_text} | "
+                    f"currency={claim.currency_code or claim.currency_status} | "
+                    f"region={claim.region_context or 'not stated'} | "
                     f"source={claim.source_url} | checked={claim.checked_at}"
                 )
         if self.topic_sources:
@@ -265,7 +282,9 @@ class ProductResearchReport:
             lines.append("RESEARCH WARNINGS: " + " | ".join(self.warnings))
         lines.append(
             "Do not add prices, limits, features or first-person testing claims that "
-            "are not supported by the evidence above."
+            "are not supported by the evidence above. Do not silently convert currencies "
+            "or interpret ambiguous symbols such as $ or ¥ as a specific currency. "
+            "If the currency or region is not explicit, state that it is unverified."
         )
         return "\n".join(lines)
 
@@ -789,6 +808,40 @@ class ProductResearchService:
         return found
 
     @staticmethod
+    def _currency_metadata(sentence: str) -> tuple[str | None, str, str | None]:
+        """Identify explicit currency/region only; never guess from a bare symbol."""
+        codes = list(dict.fromkeys(
+            match.upper() for match in _CURRENCY_CODE_PATTERN.findall(sentence)
+        ))
+        if len(codes) > 1:
+            return None, "multiple_currencies_in_claim", None
+        if codes:
+            currency = codes[0]
+            region_match = _REGION_CONTEXT_PATTERN.search(sentence)
+            return currency, "explicit_code", region_match.group(1) if region_match else None
+
+        prefix = re.search(r"\b(US|CA|AU|NZ|SG)\$", sentence, re.IGNORECASE)
+        if prefix:
+            currency = {
+                "US": "USD", "CA": "CAD", "AU": "AUD", "NZ": "NZD", "SG": "SGD"
+            }[prefix.group(1).upper()]
+            region_match = _REGION_CONTEXT_PATTERN.search(sentence)
+            return currency, "explicit_symbol_prefix", region_match.group(1) if region_match else None
+
+        symbols = {
+            "€": "EUR", "£": "GBP", "₦": "NGN", "₹": "INR", "₩": "KRW"
+        }
+        for symbol in symbols:
+            if symbol in sentence:
+                region_match = _REGION_CONTEXT_PATTERN.search(sentence)
+                return symbols[symbol], "unambiguous_symbol", region_match.group(1) if region_match else None
+        if "$" in sentence or "¥" in sentence:
+            region_match = _REGION_CONTEXT_PATTERN.search(sentence)
+            return None, "ambiguous_symbol", region_match.group(1) if region_match else None
+        region_match = _REGION_CONTEXT_PATTERN.search(sentence)
+        return None, "not_stated", region_match.group(1) if region_match else None
+
+    @staticmethod
     def _extract_claims(page: dict[str, Any], source: ResearchSource) -> tuple[list[EvidenceClaim], list[EvidenceClaim], list[EvidenceClaim]]:
         pricing: list[EvidenceClaim] = []
         limits: list[EvidenceClaim] = []
@@ -808,12 +861,18 @@ class ProductResearchService:
             if prices:
                 key = ("pricing", sentence)
                 if key not in seen_claims:
+                    currency_code, currency_status, region_context = (
+                        ProductResearchService._currency_metadata(sentence)
+                    )
                     pricing.append(
                         EvidenceClaim(
                             "pricing", sentence, prices, plan, source.url,
                             source.checked_at,
                             source.source_type,
                             billing_cadence=ProductResearchService._billing_cadence(sentence),
+                            currency_code=currency_code,
+                            currency_status=currency_status,
+                            region_context=region_context,
                         )
                     )
                     seen_claims.add(key)
