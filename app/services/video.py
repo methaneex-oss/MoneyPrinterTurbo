@@ -1039,6 +1039,8 @@ def combine_videos(
     threads: int = 2,
     clip_speed: float = 1.0,
     video_fit_mode: VideoFitMode = VideoFitMode.cover,
+    local_video_zoom: bool = False,
+    local_video_zoom_amount: float = 0.06,
     source_usage: dict[str, int] | None = None,
     source_groups: dict[str, str] | None = None,
     used_video_paths: List[str] | None = None,
@@ -1185,6 +1187,20 @@ def combine_videos(
             # 浮点误差或异常素材时长的安全兜底，保证最终片段不突破配置上限。
             if normalized_clip_speed != 1.0:
                 clip = clip.with_speed_scaled(normalized_clip_speed)
+            if local_video_zoom and local_video_zoom_amount > 0:
+                local_videos_dir = os.path.realpath(
+                    utils.storage_dir("local_videos", create=False)
+                )
+                source_path = os.path.realpath(subclipped_item.source_file_path)
+                try:
+                    is_user_recording = (
+                        os.path.commonpath([local_videos_dir, source_path])
+                        == local_videos_dir
+                    )
+                except ValueError:
+                    is_user_recording = False
+                if is_user_recording:
+                    clip = _smooth_zoom_video_clip(clip, local_video_zoom_amount)
             # Normalize every source clip before transitions are applied. In cover mode
             # the clip fills the canvas and the excess edges are cropped; contain keeps
             # the complete source frame and uses black bars for the unused area.
@@ -2137,6 +2153,33 @@ def _smooth_zoom_clip(clip, zoom_amount: float):
         )
         zoomed = zoomed.with_mask(mask)
     return zoomed.with_position("center")
+
+
+def _smooth_zoom_video_clip(clip, zoom_amount: float):
+    """Apply a subtle, continuous center zoom to an uploaded video clip."""
+    amount = max(0.0, min(float(zoom_amount), 0.2))
+    if amount <= 0:
+        return clip
+    width, height = (int(value) for value in clip.size)
+    duration = float(clip.duration or 1.0)
+
+    def make_frame(t):
+        frame = np.asarray(clip.get_frame(t)).astype("uint8")
+        image = Image.fromarray(frame)
+        progress = min(max(float(t), 0.0), duration) / duration
+        scale = 1.0 + amount * progress
+        scaled_width = max(width, math.ceil(width * scale))
+        scaled_height = max(height, math.ceil(height * scale))
+        resized = image.resize((scaled_width, scaled_height), Image.BICUBIC)
+        left = max(0, (scaled_width - width) // 2)
+        top = max(0, (scaled_height - height) // 2)
+        return np.asarray(resized.crop((left, top, left + width, top + height)))
+
+    zoomed = VideoClip(make_frame, duration=clip.duration)
+    source_fps = getattr(clip, "fps", None)
+    if source_fps:
+        zoomed = zoomed.with_fps(source_fps)
+    return zoomed
 
 
 def render_image_zoom_video(
