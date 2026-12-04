@@ -255,6 +255,7 @@ class TestProductResearchEvidence(unittest.TestCase):
                     "priceCurrency": "USD",
                     "priceValidUntil": "2027-01-31",
                     "billingDuration": "P1M",
+                    "eligibleRegion": {"@type": "Country", "name": "Nigeria"},
                 },
             }, {
                 "@type": "AggregateOffer",
@@ -269,6 +270,7 @@ class TestProductResearchEvidence(unittest.TestCase):
         structured_prices = [claim for claim in pricing if claim.evidence_method == "json_ld"]
         structured_price = next(claim for claim in structured_prices if claim.plan == "Pro")
         self.assertEqual(structured_price.currency_code, "USD")
+        self.assertEqual(structured_price.region_context, "Nigeria")
         self.assertEqual(structured_price.billing_cadence, "monthly")
         self.assertEqual(structured_price.source_url, source.url)
         self.assertEqual(structured_price.checked_at, source.checked_at)
