@@ -67,6 +67,91 @@ class TestVideoQA(unittest.TestCase):
         self.assertTrue(report.checks["audio_stream"])
         self.assertEqual(report.checks["resolution"], [1080, 1920])
 
+
+    def test_parse_srt_cues_preserves_caption_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            subtitle = Path(directory) / "captions.srt"
+            subtitle.write_text(
+                "1\\n00:00:00,000 --> 00:00:01,000\\nHello world\\n\\n"
+                "2\\n00:00:01,100 --> 00:00:02,000\\nAgain today\\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                video_qa.parse_srt_cues(str(subtitle)),
+                [(0.0, 1.0, "Hello world"), (1.1, 2.0, "Again today")],
+            )
+
+    def test_local_asr_checks_caption_text_and_word_timing_without_downloading_model(self):
+        import sys
+        from types import SimpleNamespace
+
+        class FakeWhisperModel:
+            def __init__(self, model_path, **kwargs):
+                self.model_path = model_path
+                self.kwargs = kwargs
+
+            def transcribe(self, audio_path, **kwargs):
+                words = [
+                    SimpleNamespace(word=" Hello", start=0.1, end=0.3),
+                    SimpleNamespace(word=" world", start=0.4, end=0.7),
+                    SimpleNamespace(word=" again", start=1.2, end=1.5),
+                    SimpleNamespace(word=" today", start=1.6, end=1.9),
+                ]
+                return [SimpleNamespace(words=words)], SimpleNamespace(language="en")
+
+        with tempfile.TemporaryDirectory() as directory:
+            model_path = Path(directory) / "local-whisper"
+            model_path.mkdir()
+            audio = Path(directory) / "voice.mp3"
+            audio.write_bytes(b"audio")
+            subtitle = Path(directory) / "captions.srt"
+            subtitle.write_text(
+                "1\\n00:00:00,000 --> 00:00:01,000\\nHello world\\n\\n"
+                "2\\n00:00:01,100 --> 00:00:02,000\\nAgain today\\n",
+                encoding="utf-8",
+            )
+            fake_module = SimpleNamespace(WhisperModel=FakeWhisperModel)
+            with patch.dict(sys.modules, {"faster_whisper": fake_module}):
+                report = video_qa.verify_subtitle_audio_alignment(
+                    str(audio), str(subtitle), str(model_path)
+                )
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["text_coverage"], 1.0)
+        self.assertEqual(report["timing_match_rate"], 1.0)
+
+    def test_local_asr_rejects_caption_text_that_does_not_match_speech(self):
+        import sys
+        from types import SimpleNamespace
+
+        class FakeWhisperModel:
+            def __init__(self, model_path, **kwargs):
+                pass
+
+            def transcribe(self, audio_path, **kwargs):
+                words = [
+                    SimpleNamespace(word=" unrelated", start=0.1, end=0.3),
+                    SimpleNamespace(word=" speech", start=0.4, end=0.7),
+                ]
+                return [SimpleNamespace(words=words)], SimpleNamespace(language="en")
+
+        with tempfile.TemporaryDirectory() as directory:
+            model_path = Path(directory) / "local-whisper"
+            model_path.mkdir()
+            audio = Path(directory) / "voice.mp3"
+            audio.write_bytes(b"audio")
+            subtitle = Path(directory) / "captions.srt"
+            subtitle.write_text(
+                "1\\n00:00:00,000 --> 00:00:01,000\\nA completely different caption\\n",
+                encoding="utf-8",
+            )
+            fake_module = SimpleNamespace(WhisperModel=FakeWhisperModel)
+            with patch.dict(sys.modules, {"faster_whisper": fake_module}):
+                report = video_qa.verify_subtitle_audio_alignment(
+                    str(audio), str(subtitle), str(model_path)
+                )
+        self.assertFalse(report["passed"])
+        self.assertLess(report["text_coverage"], 0.75)
+
     def test_rendered_mp4_rejects_wrong_aspect_and_missing_audio(self):
         with tempfile.TemporaryDirectory() as directory:
             mp4 = Path(directory) / "final.mp4"
