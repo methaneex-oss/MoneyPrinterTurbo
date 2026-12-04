@@ -33,6 +33,7 @@ from app.services import (
     render_backend,
     sonilo,
     subtitle,
+    solo_stack_policy,
     task_artifacts,
     twelvelabs,
     useapi,
@@ -374,6 +375,11 @@ def generate_script(task_id, params):
     logger.info("\n\n## generating video script")
     video_script = params.video_script.strip()
     if not video_script:
+        if solo_stack_policy.enabled():
+            policy_error = solo_stack_policy.llm_error()
+            if policy_error:
+                _mark_task_failed(task_id, "script", policy_error)
+                return None
         video_script = llm.generate_script(
             video_subject=params.video_subject,
             language=params.video_language,
@@ -395,6 +401,11 @@ def generate_terms(task_id, params, video_script):
     logger.info("\n\n## generating video terms")
     video_terms = params.video_terms
     if not video_terms:
+        if solo_stack_policy.enabled():
+            policy_error = solo_stack_policy.llm_error()
+            if policy_error:
+                _mark_task_failed(task_id, "terms", policy_error)
+                return None
         # 开启素材按文案顺序匹配后，关键词本身也必须按脚本叙事顺序生成；
         # 否则后续即使顺序下载和顺序拼接，也只能复用一组全局主题词，
         # 无法改善“后面内容的画面提前出现”的问题。
@@ -426,7 +437,7 @@ def generate_terms(task_id, params, video_script):
 
     # 可选的 TwelveLabs Marengo 语义重排：未启用时返回原顺序，无任何副作用。
     # 顺序匹配模式下关键词顺序本身就是脚本叙事顺序，必须保持原样，故跳过。
-    if not params.match_materials_to_script:
+    if not params.match_materials_to_script and not solo_stack_policy.enabled():
         video_terms = twelvelabs.rerank_terms_by_subject(
             video_subject=params.video_subject,
             search_terms=video_terms,
@@ -602,6 +613,11 @@ def generate_audio(
         return None, None, None
 
     if not custom_audio_file:
+        if solo_stack_policy.enabled():
+            policy_error = solo_stack_policy.voice_error(params)
+            if policy_error:
+                _mark_task_failed(task_id, "audio", policy_error)
+                return None, None, None
         reusable_preview = _resolve_reusable_voice_preview(
             task_id,
             params,
@@ -743,6 +759,11 @@ def get_video_materials(
     jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
     codex_image_context: codex_image.CodexImageContext | None = None,
 ):
+    if solo_stack_policy.enabled():
+        policy_error = solo_stack_policy.video_error(params)
+        if policy_error:
+            _mark_task_failed(task_id, "materials", policy_error)
+            return None
     if params.video_source == "local":
         logger.info("\n\n## preprocess local materials")
         materials = video.preprocess_video(
@@ -1710,6 +1731,10 @@ def _run_pipeline(
     codex_image_context: codex_image.CodexImageContext | None = None,
 ):
     logger.info(f"start task: {task_id}, stop_at: {stop_at}")
+    if solo_stack_policy.enabled() and stop_at == "video":
+        policy_error = solo_stack_policy.bgm_error(params)
+        if policy_error:
+            return _mark_task_failed(task_id, "preflight", policy_error)
     sm.state.update_task(
         task_id, state=const.TASK_STATE_PROCESSING, progress=5,
         failed_stage=None, error=None, error_key=None, error_params=None,
