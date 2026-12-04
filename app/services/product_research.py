@@ -439,7 +439,7 @@ class _PageParser(HTMLParser):
                 try:
                     document = json.loads("".join(self.json_ld_parts))
                     self.structured_data.append(document)
-                except (json.JSONDecodeError, TypeError):
+                except (json.JSONDecodeError, TypeError, RecursionError):
                     self.structured_data_errors += 1
                 self.in_json_ld = False
                 self.json_ld_parts = []
@@ -1072,13 +1072,17 @@ class ProductResearchService:
 
     @staticmethod
     def _walk_structured_data(value: Any):
-        if isinstance(value, dict):
-            yield value
-            for child in value.values():
-                yield from ProductResearchService._walk_structured_data(child)
-        elif isinstance(value, list):
-            for child in value:
-                yield from ProductResearchService._walk_structured_data(child)
+        """Iterate bounded JSON-LD object nodes without recursive stack growth."""
+        pending = [value]
+        visited = 0
+        while pending and visited < 5000:
+            current = pending.pop()
+            if isinstance(current, dict):
+                visited += 1
+                yield current
+                pending.extend(reversed(list(current.values())))
+            elif isinstance(current, list):
+                pending.extend(reversed(current))
 
     @staticmethod
     def _structured_region_context(value: Any) -> str | None:
