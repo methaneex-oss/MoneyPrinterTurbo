@@ -46,7 +46,7 @@ def _duration_seconds(value: str) -> float | None:
     seconds = int(match.group(3) or 0)
     fraction = float("0." + (match.group(4) or "0"))
     total = hours * 3600 + minutes * 60 + seconds + fraction
-    return total if total > 0 else None
+    return total if math.isfinite(total) and total > 0 else None
 
 
 def search_videos_wikimedia_commons(
