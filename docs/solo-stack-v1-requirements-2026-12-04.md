@@ -200,7 +200,7 @@ The following are repository observations at the time this baseline was written,
 - PR #14 and PR #15 are open draft pull requests as of the live repository inspection on 2026-12-04. Neither is merged or accepted. PR #15's description records that its current head lacks fresh CI and end-to-end render evidence. Do not treat earlier test results as evidence for later commits.
 - The visual-intelligence branch `a04478fa0c8d9ea9ce3ef3ffb881755085580429` is 268 commits ahead of `main`; it is 186 commits ahead and 17 commits behind the PR #15 head `20fffd049150498fcb9b7cc429aea62dd4aba604`. These histories are divergent. Do not merge, rebase, reset or discard either line of work without a reviewed integration plan.
 
-## 14. Implementation order
+## 15. Implementation order
 
 Implementation must proceed in dependency order, with bounded changes and regression protection:
 
@@ -219,7 +219,7 @@ Implementation must proceed in dependency order, with bounded changes and regres
 
 The ordering may be adjusted only where code dependencies prove it necessary; do not expand scope.
 
-## 15. Acceptance gates
+## 16. Acceptance gates
 
 A feature is not accepted solely because code or tests exist.
 
@@ -237,7 +237,7 @@ A feature is not accepted solely because code or tests exist.
 - **Production gate:** exact-commit tests pass, a real user-selected topic is rendered, the actual output is inspected, and no unsupported claims of visual/audio quality are made.
 - **Independent gate:** Independent Reviewer and Blind Fresh Tester inspect the exact candidate commit and report evidence before Project Director acceptance.
 
-## 16. Explicitly out of scope for v1
+## 17. Explicitly out of scope for v1
 
 - General multi-niche content production.
 - Multiple presenter identities or a presenter-style catalogue.
@@ -248,7 +248,7 @@ A feature is not accepted solely because code or tests exist.
 - Unrequested automatic publishing.
 - Merging draft PRs or changing repository history without review and authorization.
 
-## 17. Status at baseline creation
+## 18. Status at baseline creation
 
 - Requirements captured from the user's completed questionnaire: **established**.
 - Independent production runtime / Colab initialization boundary: **approved in principle**.
