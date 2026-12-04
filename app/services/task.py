@@ -379,9 +379,10 @@ def generate_script(task_id, params):
     research_enabled = os.getenv("SOLO_STACK_RESEARCH_ENABLED", "1").strip().lower()
     if research_enabled not in {"0", "false", "no", "off"}:
         try:
-            research_report = product_research.ProductResearchService().research_product(
-                params.video_subject
-            )
+            research_service = product_research.ProductResearchService()
+            research_report = research_service.research_product(params.video_subject)
+            if research_report.identity.status == "unresolved":
+                research_report = research_service.research_topic(params.video_subject)
             task_directory = Path(utils.task_dir(task_id))
             task_directory.mkdir(parents=True, exist_ok=True)
             research_path = task_directory / "product_research.json"
@@ -398,12 +399,30 @@ def generate_script(task_id, params):
             )
             return None
 
-        if research_report.identity.status != "resolved":
+        if research_report.identity.status == "ambiguous":
             _mark_task_failed(
                 task_id,
                 "research",
-                "Product identity is unresolved or ambiguous. Confirm the exact product "
-                "before generating a script; no pricing or feature claims were guessed.",
+                "Several possible products matched this name. Confirm the exact product "
+                "or provide its official website; no pricing or features were guessed.",
+                details={"research_report": "product_research.json"},
+            )
+            return None
+        if research_report.status == "topic_research_failed":
+            _mark_task_failed(
+                task_id,
+                "research",
+                "Topic research could not retrieve readable public sources. "
+                "No factual script was generated.",
+                details={"research_report": "product_research.json"},
+            )
+            return None
+        if research_report.identity.status not in {"resolved", "topic"}:
+            _mark_task_failed(
+                task_id,
+                "research",
+                "Product or topic identity could not be established safely. "
+                "No pricing or feature claims were guessed.",
                 details={"research_report": "product_research.json"},
             )
             return None
