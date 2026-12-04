@@ -37,9 +37,9 @@ class TestFinalTimelineVisualVerification(unittest.TestCase):
                 "/tmp/final.mp4", "robot arm assembling a device", 10.0, 20.0
             )
         self.assertTrue(result.accepted)
-        self.assertEqual(clip.positions, [12.0, 15.0, 18.0])
+        self.assertEqual(clip.positions, [11.0, 12.5, 15.0, 17.5, 19.0])
         request.assert_called_once()
-        self.assertEqual(len(request.call_args.args[0]), 3)
+        self.assertEqual(len(request.call_args.args[0]), 5)
         self.assertEqual(request.call_args.args[1], "robot arm assembling a device")
 
     def test_rejects_segment_outside_final_video(self):
