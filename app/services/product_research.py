@@ -38,9 +38,11 @@ _AGGREGATOR_HOSTS = {
     "www.wikipedia.org", "crunchbase.com", "www.crunchbase.com",
 }
 _PRICE_PATTERN = re.compile(
-    r"(?:US\$|CA\$|AU\$|NZ\$|SG\$|USD\s*|EUR\s*|GBP\s*|CAD\s*|AUD\s*|"
+    r"(?:(?:US\$|CA\$|AU\$|NZ\$|SG\$|USD\s*|EUR\s*|GBP\s*|CAD\s*|AUD\s*|"
     r"NZD\s*|SGD\s*|NGN\s*|INR\s*|JPY\s*|CNY\s*|RMB\s*|KRW\s*|CHF\s*|"
     r"ZAR\s*|BRL\s*|MXN\s*|[$€£¥₹₦₩])\s*\d[\d,]*(?:\.\d{1,2})?"
+    r"|\d[\d,]*(?:\.\d{1,2})?\s*(?:USD|EUR|GBP|CAD|AUD|NZD|SGD|NGN|INR|"
+    r"JPY|CNY|RMB|KRW|CHF|ZAR|BRL|MXN))"
     r"(?:\s*(?:/|per)\s*(?:month|mo|year|yr|user|seat))?",
     re.IGNORECASE,
 )
