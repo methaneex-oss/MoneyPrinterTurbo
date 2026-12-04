@@ -2716,5 +2716,19 @@ class TestTaskService(unittest.TestCase):
         self.assertTrue(result.get("videos"))
 
 
+    def test_solo_stack_paid_bgm_is_blocked_at_final_render_boundary(self):
+        """Direct render entry points must not bypass the Solo Stack cost guard."""
+        params = type("Params", (), {"bgm_type": "elevenlabs", "bgm_volume": 0.2})()
+        with patch.object(tm.solo_stack_policy, "enabled", return_value=True):
+            with self.assertRaisesRegex(RuntimeError, "blocks external ElevenLabs/Sonilo"):
+                tm.generate_final_videos(
+                    task_id="solo-stack-paid-bgm-guard",
+                    params=params,
+                    downloaded_videos=[],
+                    audio_file="",
+                    subtitle_path="",
+                    audio_duration=1,
+                )
+
 if __name__ == "__main__":
     unittest.main()
