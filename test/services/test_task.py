@@ -53,6 +53,25 @@ class TestTaskService(unittest.TestCase):
         self.assertIn("free-only policy", fail.call_args.args[2])
         generate_script.assert_not_called()
 
+    def test_pipeline_blocks_paid_background_music_before_render(self):
+        params = VideoParams(
+            video_subject="AI software",
+            video_source="free_multi",
+            voice_name="en-US-AriaNeural-Female",
+            bgm_type="elevenlabs",
+        )
+        with (
+            patch.object(tm.sm.state, "update_task"),
+            patch.object(tm.generation_progress, "stage"),
+            patch.object(tm, "_mark_task_failed", return_value={"failed_stage": "preflight"}) as fail,
+            patch.object(tm, "generate_script") as generate_script,
+        ):
+            result = tm._run_pipeline("blocked-paid-music", params)
+
+        self.assertEqual(result["failed_stage"], "preflight")
+        self.assertIn("blocks paid AI music", fail.call_args.args[2])
+        generate_script.assert_not_called()
+
     def test_pipeline_blocks_paid_tts_voice_before_synthesis(self):
         params = VideoParams(
             video_subject="AI software",
