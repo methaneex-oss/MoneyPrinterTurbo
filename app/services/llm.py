@@ -853,9 +853,12 @@ def _generate_response(
             )
 
         request_kwargs = {}
-        if llm_provider == "openrouter":
+        if (
+            llm_provider == "openrouter"
+            and bool(runtime_app_config.get("solo_stack_mode", False))
+        ):
             # :free model IDs plus a zero-price cap and disabled provider fallbacks
-            # prevent silent routing to paid endpoints if the free route is unavailable.
+            # prevent silent routing to paid endpoints in Solo Stack mode.
             request_kwargs["extra_body"] = {
                 "provider": {
                     "allow_fallbacks": False,
