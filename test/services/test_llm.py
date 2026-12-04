@@ -357,8 +357,8 @@ class TestSoloStackLLMFreeOnlyGuard(unittest.TestCase):
             "openai_base_url": "https://api.openai.com/v1",
         }
         with patch("app.services.llm.OpenAI") as client:
-            with self.assertRaisesRegex(ValueError, "free-only policy"):
-                llm._generate_response("hello", app_config=app_config)
+            result = llm._generate_response("hello", app_config=app_config)
+        self.assertIn("free-only policy", result)
         client.assert_not_called()
 
     def test_openrouter_paid_model_is_rejected_before_client_creation(self):
@@ -369,8 +369,8 @@ class TestSoloStackLLMFreeOnlyGuard(unittest.TestCase):
             "openrouter_base_url": "https://openrouter.ai/api/v1",
         }
         with patch("app.services.llm.OpenAI") as client:
-            with self.assertRaisesRegex(ValueError, "ends in :free"):
-                llm._generate_response("hello", app_config=app_config)
+            result = llm._generate_response("hello", app_config=app_config)
+        self.assertIn("ends in :free", result)
         client.assert_not_called()
 
 
