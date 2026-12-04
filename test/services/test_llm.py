@@ -1887,6 +1887,29 @@ class TestLiteLLMProvider(unittest.TestCase):
                     },
                 )
                 self.assertEqual(result, "hello\niflytek")
+    @patch("app.services.llm.trace_sdk_call", return_value=None)
+    @patch("app.services.llm.OpenAI")
+    def test_openrouter_request_has_zero_price_cap_and_no_fallback(
+        self, mock_openai, mock_trace
+    ):
+        config.app.clear()
+        config.app.update(
+            {
+                "llm_provider": "openrouter",
+                "openrouter_api_key": "test-key",
+                "openrouter_model_name": "nvidia/nemotron-3.5-super-vl:free",
+                "openrouter_base_url": "https://openrouter.ai/api/v1",
+            }
+        )
+        llm._generate_response("test prompt")
+        provider_policy = mock_trace.call_args.kwargs["extra_body"]["provider"]
+        self.assertEqual(provider_policy["allow_fallbacks"], False)
+        self.assertEqual(
+            provider_policy["max_price"],
+            {"prompt": 0, "completion": 0},
+        )
+        mock_openai.assert_called_once()
+
     def test_openrouter_provider_uses_openai_compatible_client(self):
         """
         OpenRouter exposes OpenAI-compatible Chat Completions through one
