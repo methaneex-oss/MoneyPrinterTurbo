@@ -68,9 +68,19 @@ def _vision_settings() -> dict[str, str] | None:
                 app_config.get("openrouter_vision_model", "")
                 or "nvidia/nemotron-3.5-super-vl:free"
             ).strip()
+        elif str(app_config.get("ollama_vision_model", "") or "").strip():
+            provider_id = "ollama"
+            base_url = str(
+                app_config.get("ollama_base_url", "")
+                or config.get_default_ollama_base_url()
+            ).strip()
+            model = str(app_config.get("ollama_vision_model", "")).strip()
+            api_key = "ollama"
         else:
             return None
 
+    if provider_id == "ollama" and not api_key:
+        api_key = "ollama"
     if not model or not base_url or not api_key:
         return None
     try:
@@ -179,18 +189,19 @@ def verify_video_scene(
     *,
     min_score: float = DEFAULT_MIN_MATCH_SCORE,
 ) -> VisualMatch:
-    """Verify that sampled frames depict the requested scene using a local endpoint.
+    """Verify sampled frames using the configured free OpenRouter or local Ollama route.
 
-    Environment:
-      SOLO_STACK_VISION_VERIFY=1
-      SOLO_STACK_VISION_BASE_URL=http://localhost:11434/v1
-      SOLO_STACK_VISION_API_KEY=ollama
-      SOLO_STACK_VISION_MODEL=llava
+    Set SOLO_STACK_VISION_VERIFY=1. OpenRouter credentials and the default free
+    vision model are read from config.toml; environment variables may override them.
     """
+
     _validate_scene_request(scene_description, min_score)
     if not verifier_configured():
         raise RuntimeError("Visual verifier is not configured; set SOLO_STACK_VISION_VERIFY=1 and SOLO_STACK_VISION_MODEL.")
-    settings = _vision_settings()\n    if settings is None:\n        raise RuntimeError("No free/local vision route is configured.")\n    model = settings["model"]
+    settings = _vision_settings()
+    if settings is None:
+        raise RuntimeError("No free/local vision route is configured.")
+    model = settings["model"]
     frames = _sample_video_frames(video_path)
     if not frames:
         return VisualMatch(False, 0.0, "No readable video frames were available.", verifier=model)
