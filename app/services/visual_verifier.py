@@ -142,61 +142,23 @@ def verify_video_scene(
     _validate_scene_request(scene_description, min_score)
     if not verifier_configured():
         raise RuntimeError("Visual verifier is not configured; set SOLO_STACK_VISION_VERIFY=1 and SOLO_STACK_VISION_MODEL.")
-    base_url = os.getenv("SOLO_STACK_VISION_BASE_URL", "http://localhost:11434/v1").strip()
-    api_key = os.getenv("SOLO_STACK_VISION_API_KEY", "ollama").strip() or "ollama"
     model = os.environ["SOLO_STACK_VISION_MODEL"].strip()
     frames = _sample_video_frames(video_path)
     if not frames:
         return VisualMatch(False, 0.0, "No readable video frames were available.", verifier=model)
 
-    prompt = (
-        "You are a topic-agnostic visual relevance reviewer for an educational and "
-        "practical short-form channel covering technology, software, freelancing, "
-        "business, finance education, careers, productivity, marketing, design, "
-        "science, lifestyle, and other subjects. Compare the supplied frames with "
-        "the exact requested scene. Do not infer a subject merely from text overlays. "
-        "Return ONLY JSON with keys: matches_scene (boolean), match_score (0..1), "
-        "rationale (short string), observed_subjects (array of strings), "
-        "authenticity_hint (real_footage|screen_recording|generated_or_illustrative|unknown). "
-        "Authenticity is only a visual hint, never proof of provenance. Reject generic "
-        "decorative footage when the narration asks for a specific person, object, "
-        "place, process, interface, action, or concept. A visual may be literal or "
-        "a clearly relevant explanatory illustration; do not require every topic "
-        "to be about AI or technology.\n"
-        f"REQUESTED SCENE: {scene_description[:1200]}\n"
-        f"ADDITIONAL REVIEW CONTEXT: {review_context[:600]}"
+    # Keep stock-video and generated-image verification on the same request path.
+    # This avoids protocol drift and ensures the review context is always defined.
+    return _request_scene_verdict(
+        frames,
+        scene_description,
+        min_score=min_score,
+        review_context=(
+            "These frames are sampled across one retrieved stock video. "
+            "Assess whether the visible footage depicts the requested scene; "
+            "reject generic or decorative footage that does not match it."
+        ),
     )
-    content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
-    content.extend(
-        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{frame}", "detail": "low"}}
-        for frame in frames
-    )
-    client = OpenAI(
-        base_url=base_url,
-        api_key=api_key,
-        timeout=45.0,
-        max_retries=0,
-    )
-    try:
-        request_options = {}
-        if "openrouter.ai" in base_url:
-            request_options["extra_body"] = {"reasoning": {"enabled": False}}
-            request_options["response_format"] = {"type": "json_object"}
-        response = client.chat.completions.create(
-            model=model,
-            temperature=0,
-            messages=[{"role": "user", "content": content}],
-            **request_options,
-        )
-        answer = response.choices[0].message.content or ""
-        if isinstance(answer, list):
-            answer = " ".join(
-                str(part.get("text", "")) for part in answer if isinstance(part, dict)
-            )
-        return _parse_verdict(str(answer), model, min_score)
-    except Exception as exc:
-        logger.warning("local visual verification failed: {}: {}", type(exc).__name__, exc)
-        raise RuntimeError(f"Local visual verification failed ({type(exc).__name__}).") from exc
 
 
 def _encode_image_file(path: str) -> str:
