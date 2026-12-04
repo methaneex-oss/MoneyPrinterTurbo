@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import json
 import re
 import socket
 from dataclasses import asdict, dataclass, field
@@ -233,6 +234,7 @@ class EvidenceClaim:
     currency_code: str | None = None
     currency_status: str = "not_stated"
     region_context: str | None = None
+    evidence_method: str = "visible_text"
 
 
 @dataclass
@@ -275,7 +277,7 @@ class ProductResearchReport:
                     if label == "PRICING" else ""
                 )
                 lines.append(
-                    f"- [{claim.status}] {claim.claim_text} | "
+                    f"- [{claim.status}; method={claim.evidence_method}] {claim.claim_text} | "
                     f"{currency_context}source={claim.source_url} | checked={claim.checked_at}"
                 )
         if self.topic_sources:
@@ -370,9 +372,19 @@ class _PageParser(HTMLParser):
         self.text_parts: list[str] = []
         self.links: list[str] = []
         self.images: list[dict[str, str]] = []
+        self.structured_data: list[Any] = []
+        self.structured_data_errors = 0
+        self.in_json_ld = False
+        self.json_ld_parts: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
+        if tag == "script":
+            if str(values.get("type") or "").split(";", 1)[0].strip().lower() == "application/ld+json":
+                self.in_json_ld = True
+                self.json_ld_parts = []
+            self.skip_depth += 1
+            return
         if tag in self._SKIP_TAGS:
             self.skip_depth += 1
             return
@@ -421,6 +433,18 @@ class _PageParser(HTMLParser):
                 self.links.append(link)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "script":
+            if self.in_json_ld:
+                try:
+                    document = json.loads("".join(self.json_ld_parts))
+                    self.structured_data.append(document)
+                except (json.JSONDecodeError, TypeError):
+                    self.structured_data_errors += 1
+                self.in_json_ld = False
+                self.json_ld_parts = []
+            if self.skip_depth:
+                self.skip_depth -= 1
+            return
         if tag in self._SKIP_TAGS and self.skip_depth:
             self.skip_depth -= 1
             return
@@ -440,6 +464,9 @@ class _PageParser(HTMLParser):
             self.in_list_item = False
 
     def handle_data(self, data: str) -> None:
+        if self.in_json_ld and self.skip_depth:
+            self.json_ld_parts.append(data)
+            return
         if self.skip_depth:
             return
         text = _clean_text(data)
@@ -463,6 +490,8 @@ class _PageParser(HTMLParser):
             "images": list(
                 {image["url"]: image for image in self.images}.values()
             ),
+            "structured_data": list(self.structured_data),
+            "structured_data_errors": self.structured_data_errors,
         }
 
 
@@ -1033,7 +1062,107 @@ class ProductResearchService:
                     source.checked_at, source.source_type,
                 )
             )
+        structured_pricing, structured_features = (
+            ProductResearchService._extract_structured_claims(page, source)
+        )
+        pricing.extend(structured_pricing)
+        features.extend(structured_features)
         return pricing, limits, features
+
+    @staticmethod
+    def _walk_structured_data(value: Any):
+        if isinstance(value, dict):
+            yield value
+            for child in value.values():
+                yield from ProductResearchService._walk_structured_data(child)
+        elif isinstance(value, list):
+            for child in value:
+                yield from ProductResearchService._walk_structured_data(child)
+
+    @staticmethod
+    def _extract_structured_claims(
+        page: dict[str, Any], source: ResearchSource
+    ) -> tuple[list[EvidenceClaim], list[EvidenceClaim]]:
+        """Extract only explicit Offer prices and featureList entries from JSON-LD."""
+        pricing: list[EvidenceClaim] = []
+        features: list[EvidenceClaim] = []
+        seen_prices: set[tuple[str, str, str]] = set()
+        seen_features: set[str] = set()
+        for document in page.get("structured_data", []):
+            for node in ProductResearchService._walk_structured_data(document):
+                raw_type = node.get("@type", [])
+                node_types = (
+                    {raw_type.lower()} if isinstance(raw_type, str)
+                    else {str(item).lower() for item in raw_type}
+                    if isinstance(raw_type, list) else set()
+                )
+                if node_types.intersection({"offer", "aggregateoffer", "unitpricespecification", "pricespecification"}):
+                    raw_price = node.get("price")
+                    if raw_price is None:
+                        raw_price = node.get("lowPrice")
+                    currency = str(node.get("priceCurrency") or "").strip().upper()
+                    if raw_price is not None:
+                        try:
+                            numeric_price = float(str(raw_price).replace(",", "").strip())
+                        except (TypeError, ValueError):
+                            numeric_price = -1
+                        if numeric_price >= 0 and numeric_price != float("inf") and numeric_price == numeric_price:
+                            plan_text = str(node.get("name") or "")
+                            plan_match = _PLAN_PATTERN.search(plan_text)
+                            plan = plan_match.group(0) if plan_match else None
+                            currency_valid = bool(re.fullmatch(r"[A-Z]{3}", currency))
+                            currency_code = currency if currency_valid else None
+                            currency_status = "explicit_code" if currency_valid else "not_stated"
+                            cadence_text = " ".join(
+                                str(node.get(key) or "")
+                                for key in ("billingDuration", "billingPeriod", "unitText")
+                            )
+                            lowered_cadence = cadence_text.lower()
+                            cadence = (
+                                "monthly" if any(term in lowered_cadence for term in ("month", "p1m"))
+                                else "annual" if any(term in lowered_cadence for term in ("year", "annual", "p1y"))
+                                else "unspecified"
+                            )
+                            valid_until = str(node.get("priceValidUntil") or "").strip()
+                            value_label = f"{raw_price} {currency}" if currency_valid else str(raw_price)
+                            claim_text = (
+                                f"JSON-LD {', '.join(sorted(node_types))} reports "
+                                f"{plan + ' plan ' if plan else ''}price {value_label}"
+                                + (f"; price valid until {valid_until}" if valid_until else "")
+                                + "."
+                            )
+                            key = (str(raw_price), currency_code or "", plan or "")
+                            if key not in seen_prices:
+                                pricing.append(EvidenceClaim(
+                                    "pricing", claim_text, [value_label], plan,
+                                    source.url, source.checked_at, source.source_type,
+                                    billing_cadence=cadence,
+                                    currency_code=currency_code,
+                                    currency_status=currency_status,
+                                    evidence_method="json_ld",
+                                ))
+                                seen_prices.add(key)
+
+                raw_features = node.get("featureList")
+                if isinstance(raw_features, str):
+                    raw_features = [raw_features]
+                if isinstance(raw_features, list):
+                    for raw_feature in raw_features:
+                        feature = _clean_text(str(raw_feature))
+                        if not feature or len(feature) > 300 or feature.lower() in seen_features:
+                            continue
+                        features.append(EvidenceClaim(
+                            "feature",
+                            f"JSON-LD featureList: {feature}",
+                            [],
+                            None,
+                            source.url,
+                            source.checked_at,
+                            source.source_type,
+                            evidence_method="json_ld",
+                        ))
+                        seen_features.add(feature.lower())
+        return pricing, features
 
     @staticmethod
     def _billing_cadence(sentence: str) -> str:
