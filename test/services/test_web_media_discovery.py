@@ -73,6 +73,40 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
             )
         self.assertEqual(results, [])
 
+
+    def test_internet_archive_api_returns_dimensioned_public_mp4(self):
+        search_response = SimpleNamespace(
+            json=lambda: {"response": {"docs": [{
+                "identifier": "sample-demo",
+                "title": "Sample demo",
+                "creator": "Archive creator",
+            }]}},
+            raise_for_status=lambda: None,
+        )
+        metadata_response = SimpleNamespace(
+            json=lambda: {
+                "metadata": {"creator": "Archive creator"},
+                "files": [
+                    {"name": "demo.mp4", "length": "12.5", "width": "720", "height": "1280"},
+                    {"name": "private.mp4", "length": "12", "width": "720", "height": "1280", "private": "true"},
+                    {"name": "unknown-dimensions.mp4", "length": "12"},
+                ],
+            },
+            raise_for_status=lambda: None,
+        )
+        with patch.object(
+            discovery.requests, "get", side_effect=[search_response, metadata_response]
+        ) as get:
+            results = discovery.search_videos_internet_archive(
+                "mobile banking demonstration", 5, VideoAspect.portrait
+            )
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].provider, "internet_archive")
+        self.assertEqual(results[0].duration, 12)
+        self.assertEqual(results[0].source_info["creator"], "Archive creator")
+        self.assertEqual(results[0].source_info["rendition"], {"width": 720, "height": 1280})
+        self.assertEqual(get.call_count, 2)
+
     def test_official_page_extracts_only_allowlisted_direct_mp4(self):
         config.app["official_media_pages"] = ["https://product.example/demo"]
         config.app["official_media_domains"] = ["product.example"]
