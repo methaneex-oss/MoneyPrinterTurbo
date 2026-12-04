@@ -1,5 +1,6 @@
 import socket
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 import requests
@@ -282,6 +283,75 @@ class TestProductResearchEvidence(unittest.TestCase):
         structured_features = [claim for claim in features if claim.evidence_method == "json_ld"]
         self.assertEqual(len(structured_features), 2)
         self.assertTrue(all(claim.source_url == source.url for claim in structured_features))
+
+    def test_source_metadata_tracks_publication_freshness_and_role(self):
+        current = datetime.now(timezone.utc).isoformat()
+        metadata = self.service._source_date_metadata(
+            {
+                "date_metadata": {
+                    "published_at": "2020-01-01",
+                    "modified_at": current,
+                },
+                "structured_data": [],
+            },
+            "official_pricing",
+        )
+        self.assertEqual(metadata["published_at"], "2020-01-01T00:00:00+00:00")
+        self.assertEqual(metadata["freshness_status"], "within_90_days")
+        self.assertLessEqual(metadata["source_age_days"], 0)
+        self.assertEqual(metadata["source_role"], "vendor_primary")
+
+        secondary = self.service._source_date_metadata(
+            {"date_metadata": {}, "structured_data": []},
+            "secondary_research",
+        )
+        self.assertEqual(secondary["freshness_status"], "unknown")
+        self.assertEqual(secondary["source_role"], "external_secondary")
+
+    def test_json_ld_dates_are_used_when_page_metadata_is_absent(self):
+        metadata = self.service._source_date_metadata(
+            {
+                "date_metadata": {},
+                "structured_data": [{
+                    "@type": "Article",
+                    "datePublished": "2020-01-01",
+                    "dateModified": "2020-02-01",
+                }],
+            },
+            "secondary_research",
+        )
+        self.assertEqual(metadata["published_at"], "2020-01-01T00:00:00+00:00")
+        self.assertEqual(metadata["modified_at"], "2020-02-01T00:00:00+00:00")
+        self.assertEqual(metadata["freshness_status"], "older_than_365_days")
+
+    def test_topic_claim_corroboration_requires_exact_text_across_distinct_domains(self):
+        claims = [
+            EvidenceClaim(
+                "topic_context", "Acme supports team collaboration.", [],
+                None, "https://one.example.com/article", "2026-12-04T00:00:00Z",
+                "secondary_research",
+            ),
+            EvidenceClaim(
+                "topic_context", "ACME supports team collaboration!", [],
+                None, "https://two.example.org/review", "2026-12-04T00:00:00Z",
+                "secondary_research",
+            ),
+            EvidenceClaim(
+                "topic_context", "Acme provides reporting.", [],
+                None, "https://one.example.com/features", "2026-12-04T00:00:00Z",
+                "secondary_research",
+            ),
+        ]
+        groups = self.service._corroborate_topic_claims(claims)
+        self.assertEqual(groups, 1)
+        self.assertEqual(claims[0].status, "repeated_across_domains")
+        self.assertEqual(claims[0].corroboration_count, 2)
+        self.assertEqual(
+            claims[0].corroborating_domains,
+            ["example.com", "example.org"],
+        )
+        self.assertEqual(claims[2].status, "single_domain_claim")
+        self.assertEqual(claims[2].corroboration_count, 1)
 
     def test_currency_variants_are_not_misreported_as_conflicting_prices(self):
         report = ProductResearchReport(
