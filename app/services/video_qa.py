@@ -248,8 +248,8 @@ def _measure_audio_levels(path: str, ffmpeg: str = "ffmpeg") -> dict[str, float]
         timeout=120,
     )
     output = result.stderr or ""
-    mean_match = re.search(r"mean_volume:\s*(-?inf|-?\\d+(?:\\.\\d+)?) dB", output)
-    peak_match = re.search(r"max_volume:\s*(-?inf|-?\\d+(?:\\.\\d+)?) dB", output)
+    mean_match = re.search(r"mean_volume:\s*(-?inf|-?\d+(?:\.\d+)?) dB", output)
+    peak_match = re.search(r"max_volume:\s*(-?inf|-?\d+(?:\.\d+)?) dB", output)
     if not mean_match or not peak_match:
         raise ValueError("FFmpeg did not return audio mean/peak measurements")
     mean_value = float(mean_match.group(1))
