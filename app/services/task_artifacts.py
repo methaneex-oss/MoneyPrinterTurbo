@@ -70,6 +70,32 @@ def write_script_data(task_id: str, payload: Mapping[str, Any]) -> None:
         _write_json_atomic(_script_file(task_id), payload)
 
 
+def _solo_stack_research_file(task_id: str) -> Path:
+    return Path(utils.task_dir(task_id)) / "solo_stack_research.json"
+
+
+def write_solo_stack_research(task_id: str, payload: Mapping[str, Any]) -> None:
+    """Persist the dated research snapshot separately from the editable script."""
+    if not isinstance(payload, Mapping):
+        raise TypeError("Solo Stack research payload must be a mapping")
+    with _script_lock(task_id):
+        _write_json_atomic(_solo_stack_research_file(task_id), payload)
+
+
+def read_solo_stack_research(task_id: str) -> dict | None:
+    """Read the task's research snapshot; malformed evidence is an error."""
+    with _script_lock(task_id):
+        target = _solo_stack_research_file(task_id)
+        try:
+            with target.open("r", encoding="utf-8") as research_file:
+                payload = json.load(research_file)
+        except FileNotFoundError:
+            return None
+        if not isinstance(payload, dict):
+            raise ValueError("Solo Stack research data must be a JSON object")
+        return payload
+
+
 def patch_script_data(task_id: str, **updates: Any) -> bool:
     """
     在保留原有字段的前提下补充任务清单，失败时返回 ``False``。
