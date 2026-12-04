@@ -125,6 +125,8 @@ class VideoParams(BaseModel):
     video_transition_mode: Optional[VideoTransitionMode] = None
     video_clip_duration: int = Field(default=5, ge=1)
     video_clip_speed: Optional[float] = 1.0
+    local_video_zoom: bool = False
+    local_video_zoom_amount: float = Field(default=0.06, ge=0.0, le=0.2)
     match_materials_to_script: bool = True
     video_count: int = Field(default=1, ge=1)
 
