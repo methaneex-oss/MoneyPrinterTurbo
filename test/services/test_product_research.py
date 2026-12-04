@@ -328,6 +328,7 @@ class TestProductResearchEvidence(unittest.TestCase):
             "headings": ["Plans and pricing"],
             "list_items": ["Includes 10 projects."],
             "links": [],
+            "structured_data_errors": 1,
             "images": [
                 {"url": "https://acme.com/assets/logo.svg", "alt": "Acme logo", "title": ""},
                 {"url": "https://acme.com/assets/dashboard.png", "alt": "Dashboard screenshot", "title": ""},
@@ -345,6 +346,7 @@ class TestProductResearchEvidence(unittest.TestCase):
             {"official_logo_candidate", "official_product_screenshot_candidate"},
         )
         self.assertEqual(len(report.official_visual_assets), 2)
+        self.assertTrue(any("invalid JSON-LD block" in warning for warning in report.warnings))
         self.assertTrue(
             all(asset["source_page_url"] == source.url for asset in report.official_visual_assets)
         )
