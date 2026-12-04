@@ -1115,6 +1115,14 @@ def generate_final_videos(
     *, partial_results: dict | None = None,
 ):
     """Record completed outputs even if a later clip raises before returning."""
+    # Enforce the Solo Stack cost policy at the last boundary before any paid
+    # music provider can be invoked. Do not rely only on start() preflight:
+    # this renderer is also called directly by tests, integrations and staged
+    # workflows, so every entry path must fail closed.
+    if solo_stack_policy.enabled():
+        policy_error = solo_stack_policy.bgm_error(params)
+        if policy_error:
+            raise RuntimeError(policy_error)
     final_video_paths = []
     combined_video_paths = []
     warnings = []
