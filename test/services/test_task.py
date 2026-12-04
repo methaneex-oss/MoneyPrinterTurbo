@@ -1,4 +1,5 @@
 import unittest
+import json
 import os
 import shutil
 import sys
@@ -186,6 +187,21 @@ class TestTaskService(unittest.TestCase):
             "identity": {"status": "resolved"},
         }
         research.to_prompt_context.return_value = "Official evidence: source and checked date."
+        research.checked_at = "2026-12-04T22:00:00Z"
+        research.pricing_claims = [
+            tm.product_research.EvidenceClaim(
+                "pricing",
+                "Coffee Pro costs $20 per month.",
+                ["$20"],
+                "Pro",
+                "https://coffee.example/pricing",
+                "2026-12-04T22:00:00Z",
+                "official_pricing",
+            )
+        ]
+        research.plan_limit_claims = []
+        research.feature_claims = []
+        research.topic_claims = []
 
         with (
             tempfile.TemporaryDirectory() as task_directory,
@@ -198,14 +214,22 @@ class TestTaskService(unittest.TestCase):
                 return_value=MagicMock(research_product=MagicMock(return_value=research)),
             ),
             patch.object(
-                tm.llm, "generate_script", return_value="生成的文案"
+                tm.llm, "generate_script", return_value="Coffee Pro costs $20 per month."
             ) as generate,
         ):
             result = tm.generate_script("task-id", params)
             report_path = Path(task_directory) / "product_research.json"
             self.assertTrue(report_path.is_file())
+            trace_path = Path(task_directory) / "script_evidence_trace.json"
+            self.assertTrue(trace_path.is_file())
+            trace = json.loads(trace_path.read_text(encoding="utf-8"))
+            self.assertEqual(trace["candidate_count"], 1)
+            self.assertEqual(
+                trace["paragraphs"][0]["candidate_claims"][0]["claim_id"],
+                research.pricing_claims[0].claim_id,
+            )
 
-        self.assertEqual(result, "生成的文案")
+        self.assertEqual(result, "Coffee Pro costs $20 per month.")
         generate.assert_called_once_with(
             video_subject="咖啡",
             language="zh-CN",
