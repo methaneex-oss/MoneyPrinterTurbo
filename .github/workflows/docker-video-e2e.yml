@@ -1,0 +1,83 @@
+name: Docker video generation end-to-end
+
+on:
+  push:
+    branches:
+      - feat/solo-stack-visual-intelligence
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/docker-smoke.yml"
+      - ".github/workflows/docker-video-e2e.yml"
+      - "app/**"
+      - "cli.py"
+      - "test/**"
+      - "webui/**"
+      - "resource/fonts/**"
+      - "config.example.toml"
+      - "requirements.txt"
+      - "requirements-security.txt"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "scripts/ci_video_e2e.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-video-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generate-and-verify-mp4:
+    name: Generate a real 9:16 MP4 inside Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out exact commit
+        uses: actions/checkout@v4
+
+      - name: Build production Docker image
+        run: |
+          docker build \
+            --pull \
+            --build-arg DOCKER_BUILD_MIRROR=default \
+            --build-arg PIP_USE_OFFICIAL=1 \
+            --tag solo-stack-video-e2e:${{ github.sha }} \
+            .
+
+      - name: Compile application and run visual pipeline regression tests
+        run: |
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m compileall -q app cli.py main.py webui scripts
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_task_source_registry.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_material.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_visual_verifier.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_video_qa.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_web_media_discovery.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_video_timeline.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_visual_timeline.py' -v
+
+      - name: Generate an actual narrated and subtitled 9:16 MP4 in Docker
+        run: |
+          mkdir -p storage
+          docker run --rm \
+            --volume "$PWD/storage:/MoneyPrinterTurbo/storage" \
+            --entrypoint python \
+            solo-stack-video-e2e:${{ github.sha }} \
+            scripts/ci_video_e2e.py
+
+      - name: Upload generated MP4, subtitles, task manifest and QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: solo-stack-docker-video-e2e-${{ github.sha }}
+          path: |
+            storage/tasks/**/final-1.mp4
+            storage/tasks/**/combined-1.mp4
+            storage/tasks/**/script.json
+            storage/tasks/**/ci-video-e2e-summary.json
+            storage/tasks/**/final-1.mp4.srt
+          if-no-files-found: warn
+          retention-days: 14
