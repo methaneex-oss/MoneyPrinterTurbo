@@ -1071,6 +1071,14 @@ class ProductResearchService:
         return None, "not_stated", region_match.group(1) if region_match else None
 
     @staticmethod
+    def _claim_source_metadata(source: ResearchSource) -> dict[str, Any]:
+        return {
+            "source_role": source.source_role,
+            "source_freshness_status": source.freshness_status,
+            "source_published_at": source.modified_at or source.published_at,
+        }
+
+    @staticmethod
     def _extract_claims(page: dict[str, Any], source: ResearchSource) -> tuple[list[EvidenceClaim], list[EvidenceClaim], list[EvidenceClaim]]:
         pricing: list[EvidenceClaim] = []
         limits: list[EvidenceClaim] = []
@@ -1102,6 +1110,7 @@ class ProductResearchService:
                             currency_code=currency_code,
                             currency_status=currency_status,
                             region_context=region_context,
+                            **ProductResearchService._claim_source_metadata(source),
                         )
                     )
                     seen_claims.add(key)
@@ -1112,6 +1121,7 @@ class ProductResearchService:
                         EvidenceClaim(
                             "plan_limit", sentence, limit_values, plan, source.url,
                             source.checked_at, source.source_type,
+                            **ProductResearchService._claim_source_metadata(source),
                         )
                     )
                     seen_claims.add(key)
@@ -1141,6 +1151,7 @@ class ProductResearchService:
                 EvidenceClaim(
                     "feature", item, [], None, source.url,
                     source.checked_at, source.source_type,
+                    **ProductResearchService._claim_source_metadata(source),
                 )
             )
         structured_pricing, structured_features = (
@@ -1274,6 +1285,7 @@ class ProductResearchService:
                                     currency_status=currency_status,
                                     region_context=region_context,
                                     evidence_method="json_ld",
+                                    **ProductResearchService._claim_source_metadata(source),
                                 ))
                                 seen_prices.add(key)
 
@@ -1294,6 +1306,7 @@ class ProductResearchService:
                             source.checked_at,
                             source.source_type,
                             evidence_method="json_ld",
+                            **ProductResearchService._claim_source_metadata(source),
                         ))
                         seen_features.add(feature.lower())
         return pricing, features
