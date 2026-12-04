@@ -17,6 +17,7 @@ from openai import AzureOpenAI, OpenAI
 from openai.types.chat import ChatCompletion
 
 from app.config import config
+from app.services.solo_stack_policy import validate_llm_route
 from app.models.llm_provider import DEFAULT_LLM_PROVIDER_ID, get_llm_provider
 from app.utils import utils
 from app.utils.request_logging import trace_sdk_call
@@ -408,6 +409,9 @@ def _generate_response(
             api_key = "ollama"
             if not base_url:
                 base_url = config.get_default_ollama_base_url()
+
+        # Enforce the free-only route before constructing a client or making a request.
+        validate_llm_route(llm_provider, model_name, base_url)
 
         if adapter == "azure":
             api_version = runtime_app_config.get(
