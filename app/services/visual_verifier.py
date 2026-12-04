@@ -270,7 +270,13 @@ def _request_scene_verdict(
     try:
         request_options = {}
         if settings["provider_id"] == "openrouter":
-            request_options["extra_body"] = {"reasoning": {"enabled": False}}
+            request_options["extra_body"] = {
+                "reasoning": {"enabled": False},
+                "provider": {
+                    "allow_fallbacks": False,
+                    "max_price": {"prompt": 0, "completion": 0},
+                },
+            }
             request_options["response_format"] = {"type": "json_object"}
         response = client.chat.completions.create(
             model=model,
