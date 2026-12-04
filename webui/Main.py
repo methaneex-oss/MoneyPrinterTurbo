@@ -138,23 +138,12 @@ VOICE_MODE_NONE = "none"
 LOOMLOOM_MAX_POLL_FAILURES = 5
 AIGEI_WEBUI_UTM = "utm_source=webui&utm_medium=sponsorship&utm_campaign=moneyprinterturbo"
 # WebUI 按素材能力分组展示视频来源，但底层仍保存原有 video_source 值。
-# AI 视频组与设置页共用同一业务顺序：合作服务商优先，并按秘塔、OFox、胜算云、
-# 火山引擎、无限星河排列；其余服务随后展示。这样两个入口的顺序一致，同时
-# 不改变 config.toml、历史任务和 API 请求中的字段语义，旧用户无需迁移配置。
+# Solo Stack production exposes only free stock retrieval and user-local materials.
+# Paid AI video/image providers remain in the repository but are not selectable here.
 VIDEO_SOURCE_GROUPS = {
-    "stock_video": ("free_multi", "pexels", "pixabay", "coverr", "aigei"),
-    "ai_video": (
-        "metaso_minimax",
-        "ofox",
-        "loomloom",
-        "volcengine_seedance",
-        "infistar",
-        "jalapeno",
-        "wavespeed",
-        "muapi",
-        "useapi",
-    ),
-    "ai_image": ("openai_image", "codex_image", "useapi_image"),
+    "stock_video": ("free_multi", "pexels", "pixabay", "coverr"),
+    "ai_video": (),
+    "ai_image": (),
     "local": ("local",),
 }
 # Upload-Post 的 API Key 与发布用户分别在两个页面管理，并且发布用户名称
@@ -1610,7 +1599,7 @@ def _apply_restored_params(params):
     )
 
     # 视频设置。素材上传控件不能由服务端写入，因此本地素材需要用户重新选择。
-    video_source = params.get("video_source") or "pexels"
+    video_source = params.get("video_source") or "free_multi"
     _set_stable_widget_value("video_source_select", video_source)
     _set_stable_widget_value(
         "video_concat_mode_select", params.get("video_concat_mode") or "random"
@@ -3502,7 +3491,7 @@ def _initialize_material_navigation(target, settings):
         for group, providers in VIDEO_SOURCE_GROUPS.items()
         if group != "local"
     }
-    source = settings.get("video_source", "pexels")
+    source = settings.get("video_source", "free_multi")
     source_group = next(
         (group for group, providers in groups.items() if source in providers), None
     )
@@ -3630,7 +3619,7 @@ def _render_general_settings(settings):
         active = (
             settings.get("llm_provider", DEFAULT_LLM_PROVIDER_ID)
             if section == "llm"
-            else settings.get("video_source", "pexels")
+            else settings.get("video_source", "free_multi")
         )
         is_active_category = section == "llm" or active in VIDEO_SOURCE_GROUPS[section]
         options = configured[section]
@@ -6321,15 +6310,17 @@ def _render_video_settings(panel, params):
                 (tr("Random"), "random"),
             ]
             saved_video_source_name = str(
-                config.snapshot_config_with_pending(config.app).get("video_source", "pexels")
-                or "pexels"
+                config.snapshot_config_with_pending(config.app).get("video_source", "free_multi")
+                or "free_multi"
             )
+            if saved_video_source_name not in {
+                source for sources in VIDEO_SOURCE_GROUPS.values() for source in sources
+            }:
+                saved_video_source_name = "free_multi"
             params.video_source = grouped_selectbox(
                 tr("Video Source"),
                 groups=(
                     (tr("Stock Video"), VIDEO_SOURCE_GROUPS["stock_video"]),
-                    (tr("AI Video"), VIDEO_SOURCE_GROUPS["ai_video"]),
-                    (tr("AI Image"), VIDEO_SOURCE_GROUPS["ai_image"]),
                     (tr("Local Material"), VIDEO_SOURCE_GROUPS["local"]),
                 ),
                 default_value=saved_video_source_name,
