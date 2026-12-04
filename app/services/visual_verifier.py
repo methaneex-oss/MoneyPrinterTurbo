@@ -264,3 +264,59 @@ def verify_image_scene(
         logger.warning("could not read image for visual verification: {}: {}", type(exc).__name__, exc)
         return VisualMatch(False, 0.0, "Image could not be decoded for visual verification.", verifier=os.environ["SOLO_STACK_VISION_MODEL"].strip())
     return _request_scene_verdict([payload], scene_description, min_score=min_score)
+
+def verify_video_segment(
+    video_path: str,
+    scene_description: str,
+    start_seconds: float,
+    end_seconds: float,
+    *,
+    min_score: float = DEFAULT_MIN_MATCH_SCORE,
+) -> VisualMatch:
+    """Verify frames from one exact final-timeline segment against its narration scene."""
+    _validate_scene_request(scene_description, min_score)
+    if not verifier_configured():
+        raise RuntimeError(
+            "Visual verifier is not configured; set SOLO_STACK_VISION_VERIFY=1 "
+            "and SOLO_STACK_VISION_MODEL."
+        )
+    if (
+        isinstance(start_seconds, bool)
+        or isinstance(end_seconds, bool)
+        or not isinstance(start_seconds, (int, float))
+        or not isinstance(end_seconds, (int, float))
+        or start_seconds < 0
+        or end_seconds <= start_seconds
+    ):
+        raise ValueError("video segment bounds must be a positive increasing range")
+    clip = VideoFileClip(video_path)
+    frames = []
+    try:
+        duration = float(clip.duration or 0.0)
+        if end_seconds > duration + 0.1:
+            raise ValueError("requested scene segment extends beyond the final video")
+        usable_end = min(float(end_seconds), max(0.0, duration - 0.04))
+        usable_start = min(float(start_seconds), usable_end)
+        span = max(0.0, usable_end - usable_start)
+        if span <= 0:
+            return VisualMatch(
+                False, 0.0, "Final timeline segment contains no sampleable frames.",
+                verifier=os.environ["SOLO_STACK_VISION_MODEL"].strip(),
+            )
+        for fraction in (0.2, 0.5, 0.8):
+            position = usable_start + span * fraction
+            frame = clip.get_frame(position)
+            image = Image.fromarray(frame).convert("RGB")
+            image.thumbnail((MAX_FRAME_EDGE, MAX_FRAME_EDGE))
+            buffer = io.BytesIO()
+            image.save(buffer, format="JPEG", quality=78, optimize=True)
+            frames.append(base64.b64encode(buffer.getvalue()).decode("ascii"))
+    finally:
+        clip.close()
+    if not frames:
+        return VisualMatch(
+            False, 0.0, "No readable frames were available for this final scene.",
+            verifier=os.environ["SOLO_STACK_VISION_MODEL"].strip(),
+        )
+    return _request_scene_verdict(frames, scene_description, min_score=min_score)
+
