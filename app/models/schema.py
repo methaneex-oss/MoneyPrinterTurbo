@@ -125,7 +125,7 @@ class VideoParams(BaseModel):
     video_transition_mode: Optional[VideoTransitionMode] = None
     video_clip_duration: int = Field(default=5, ge=1)
     video_clip_speed: Optional[float] = 1.0
-    match_materials_to_script: bool = False
+    match_materials_to_script: bool = True
     video_count: int = Field(default=1, ge=1)
 
     video_source: Optional[str] = "pexels"
@@ -180,7 +180,7 @@ class VideoParams(BaseModel):
 # or send it as null. Optional[str] accepts null, and a null voice_name failed
 # the task with "'NoneType' object has no attribute 'strip'" when it reached
 # TTS, for /videos after the script and terms LLM calls.
-DEFAULT_REQUEST_VOICE_NAME = "zh-CN-XiaoxiaoNeural-Female"
+DEFAULT_REQUEST_VOICE_NAME = "en-US-AriaNeural-Female"
 
 
 def _default_null_request_voice(value: Any) -> Any:
@@ -268,7 +268,7 @@ class VideoTermsParams:
       "video_subject": "",
       "video_script": "",
       "amount": 5,
-      "match_materials_to_script": false
+      "match_materials_to_script": true
     }
     """
 
