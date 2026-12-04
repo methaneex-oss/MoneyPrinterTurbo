@@ -172,7 +172,12 @@ def search_videos_internet_archive(
             if not isinstance(item, dict):
                 continue
             filename = str(item.get("name", ""))
-            if not filename.lower().endswith(".mp4") or item.get("private") in {True, "true", "1"}:
+            private_value = item.get("private")
+            if (
+                not filename.lower().endswith(".mp4")
+                or private_value is True
+                or str(private_value).lower() in {"true", "1"}
+            ):
                 continue
             duration = _duration_seconds(str(item.get("length") or item.get("duration") or ""))
             width = _positive_int(item.get("width"))
