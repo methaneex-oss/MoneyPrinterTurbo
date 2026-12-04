@@ -12,6 +12,8 @@ from urllib.parse import urlsplit
 
 ALLOWED_VIDEO_SOURCES = frozenset({"free_multi", "local", "pexels", "pixabay", "coverr"})
 ALLOWED_LLM_PROVIDERS = frozenset({"openrouter", "ollama"})
+ALLOWED_BGM_SOURCES = frozenset({"", "random", "preset", "custom"})
+ALLOWED_PUBLISH_PLATFORMS = frozenset({"youtube", "instagram"})
 
 
 def _is_private_runtime_url(value: str) -> bool:
@@ -100,4 +102,24 @@ def validate_tts_voice(voice_name: str) -> None:
         raise ValueError(
             "Solo Stack free-only policy allows Edge TTS preset voices only. "
             "Paid or unverified TTS providers are blocked before synthesis."
+        )
+
+def validate_bgm_source(source: str | None) -> None:
+    """Allow only local/preset/user-uploaded background audio."""
+    normalized = str(source or "").strip().lower()
+    if normalized not in ALLOWED_BGM_SOURCES:
+        raise ValueError(
+            "Solo Stack free-only policy blocks paid AI music providers. "
+            "Use random, preset, custom-uploaded or no background music."
+        )
+
+
+def validate_publish_platforms(platforms: list[str] | tuple[str, ...]) -> None:
+    """Restrict Upload-Post publishing to networks available on its free plan."""
+    requested = {str(platform or "").strip().lower() for platform in platforms}
+    blocked = sorted(platform for platform in requested if platform and platform not in ALLOWED_PUBLISH_PLATFORMS)
+    if blocked:
+        raise ValueError(
+            "Solo Stack free-only publishing supports YouTube and Instagram only. "
+            f"Blocked platforms: {', '.join(blocked)}."
         )
