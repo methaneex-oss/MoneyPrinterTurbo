@@ -2342,6 +2342,56 @@ def _render_product_research_report(task_id):
                 if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
                     st.markdown(f"[Source]({source_url})")
 
+        trace_path = Path(utils.task_dir(task_id)) / "script_evidence_trace.json"
+        try:
+            with trace_path.open("r", encoding="utf-8") as trace_file:
+                trace = json.load(trace_file)
+        except (OSError, ValueError, TypeError):
+            trace = None
+        if isinstance(trace, Mapping):
+            st.markdown("**Script-to-evidence trace (lexical candidates only)**")
+            interpretation = html.escape(str(trace.get("interpretation") or "Manual review is required."))
+            st.caption(interpretation)
+            paragraphs = trace.get("paragraphs", [])
+            if isinstance(paragraphs, list):
+                for paragraph in paragraphs:
+                    if not isinstance(paragraph, Mapping):
+                        continue
+                    paragraph_index = html.escape(str(paragraph.get("paragraph_index") or "?"))
+                    paragraph_text = html.escape(str(paragraph.get("paragraph_text") or ""))
+                    trace_status = html.escape(str(paragraph.get("trace_status") or "unknown"))
+                    st.markdown(f"**Script paragraph {paragraph_index}**")
+                    st.write(paragraph_text)
+                    candidates = paragraph.get("candidate_claims", [])
+                    if not isinstance(candidates, list) or not candidates:
+                        st.caption(f"{trace_status} · No lexical candidate found; this is not proof of missing evidence.")
+                        continue
+                    for candidate in candidates:
+                        if not isinstance(candidate, Mapping):
+                            continue
+                        claim_id = html.escape(str(candidate.get("claim_id") or "unknown"))
+                        category = html.escape(str(candidate.get("category") or "claim"))
+                        candidate_text = html.escape(str(candidate.get("claim_text") or ""))
+                        review_status = html.escape(str(candidate.get("review_status") or "requires_manual_review"))
+                        matched_terms = candidate.get("matched_terms", [])
+                        if not isinstance(matched_terms, list):
+                            matched_terms = []
+                        terms_text = ", ".join(
+                            html.escape(str(term)) for term in matched_terms if isinstance(term, str)
+                        )
+                        overlap = candidate.get("lexical_overlap")
+                        overlap_label = (
+                            f"{float(overlap):.0%}" if isinstance(overlap, (int, float)) else "unknown"
+                        )
+                        st.caption(
+                            f"{review_status} · {category} · lexical overlap {overlap_label} · "
+                            f"matched terms: {terms_text} · ID {claim_id}"
+                        )
+                        st.markdown(f"- {candidate_text}")
+                        source_url = candidate.get("source_url")
+                        if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
+                            st.markdown(f"[Evidence source]({source_url})")
+
         unverified = report.get("unverified_fields", [])
         if isinstance(unverified, list) and unverified:
             st.warning("Unverified fields: " + ", ".join(html.escape(str(item)) for item in unverified))
