@@ -256,17 +256,27 @@ class TestProductResearchEvidence(unittest.TestCase):
                     "priceValidUntil": "2027-01-31",
                     "billingDuration": "P1M",
                 },
+            }, {
+                "@type": "AggregateOffer",
+                "name": "Team Plan",
+                "lowPrice": "15.00",
+                "highPrice": "35.00",
+                "priceCurrency": "TWD",
             }],
         }
         pricing, limits, features = self.service._extract_claims(page, source)
         self.assertFalse(limits)
-        structured_price = next(claim for claim in pricing if claim.evidence_method == "json_ld")
+        structured_prices = [claim for claim in pricing if claim.evidence_method == "json_ld"]
+        structured_price = next(claim for claim in structured_prices if claim.plan == "Pro")
         self.assertEqual(structured_price.currency_code, "USD")
         self.assertEqual(structured_price.billing_cadence, "monthly")
-        self.assertEqual(structured_price.plan.lower(), "pro")
         self.assertEqual(structured_price.source_url, source.url)
         self.assertEqual(structured_price.checked_at, source.checked_at)
         self.assertIn("valid until 2027-01-31", structured_price.claim_text)
+        structured_range = next(claim for claim in structured_prices if claim.plan == "Team")
+        self.assertEqual(structured_range.currency_code, "TWD")
+        self.assertEqual(structured_range.currency_status, "explicit_code_unverified")
+        self.assertIn("15.00-35.00 TWD", structured_range.claim_text)
         structured_features = [claim for claim in features if claim.evidence_method == "json_ld"]
         self.assertEqual(len(structured_features), 2)
         self.assertTrue(all(claim.source_url == source.url for claim in structured_features))
