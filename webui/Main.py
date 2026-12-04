@@ -8064,13 +8064,12 @@ def _render_background_music_settings(params, elevenlabs_api_key_rendered=False)
     uploaded_bgm_file = None
     previous_bgm_type = st.session_state.get("last_rendered_bgm_type")
     st.divider()
+    # Only local, bundled or user-uploaded music is available in free-only mode.
     bgm_options = [
         (tr("No Background Music"), ""),
         (tr("Random Background Music"), "random"),
         (tr("Preset Song"), "preset"),
         (tr("Custom Background Music"), "custom"),
-        (tr("Sonilo Background Music"), "sonilo"),
-        (tr("ElevenLabs Background Music"), "elevenlabs"),
     ]
     selected_bgm_type = stable_selectbox(
         tr("Background Music Source"),
