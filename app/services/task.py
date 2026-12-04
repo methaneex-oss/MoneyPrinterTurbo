@@ -32,6 +32,7 @@ from app.services import (
     ofox,
     render_backend,
     sonilo,
+    solo_stack_policy,
     subtitle,
     task_artifacts,
     twelvelabs,
@@ -1774,6 +1775,18 @@ def _run_pipeline(
         return _mark_task_failed(
             task_id, "preflight", f"unsupported video source: {params.video_source!r}"
         )
+
+    if stop_at in {"materials", "video"}:
+        try:
+            solo_stack_policy.validate_video_source(params.video_source)
+        except ValueError as exc:
+            return _mark_task_failed(task_id, "preflight", str(exc))
+
+    if stop_at in {"audio", "subtitle", "materials", "video"}:
+        try:
+            solo_stack_policy.validate_tts_voice(params.voice_name)
+        except ValueError as exc:
+            return _mark_task_failed(task_id, "preflight", str(exc))
 
     if stop_at in {"materials", "video"} and params.video_source == "aigei" and not aigei.api_key():
         error = aigei.AigeiError("key_required")
