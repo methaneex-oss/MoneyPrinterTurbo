@@ -20,7 +20,7 @@ services:
       SOLO_STACK_REQUIRE_ASR_ALIGNMENT: "1"
       STREAMLIT_SERVER_HEADLESS: "true"
     volumes:
-      - ${MPT_DATA_DIR:-./data}:/data/MoneyPrinterTurbo
+      - "${MPT_DATA_DIR:-./data}:/data/MoneyPrinterTurbo"
     ports:
       # Bind to host loopback only. Use SSH forwarding or a private VPN for remote access.
       - "127.0.0.1:8501:8501"
