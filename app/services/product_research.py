@@ -159,6 +159,7 @@ class ProductIdentity:
     confidence: str
     candidates: list[dict[str, Any]] = field(default_factory=list)
     checked_at: str = field(default_factory=_now)
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -453,6 +454,7 @@ class ProductResearchService:
         if not candidates:
             return ProductIdentity(
                 query, query, None, None, "unresolved", "none", [],
+                warnings=warnings,
             )
 
         top = candidates[0]
@@ -469,6 +471,7 @@ class ProductResearchService:
                 "ambiguous",
                 "low",
                 candidates[:5],
+                warnings=warnings,
             )
 
         best_result = top["results"][0]
@@ -662,6 +665,7 @@ class ProductResearchService:
     def research_product(self, query: str) -> ProductResearchReport:
         identity = self.resolve_product_identity(query)
         report = ProductResearchReport(query=query, status="identity_unresolved", identity=identity)
+        report.warnings.extend(identity.warnings)
         if identity.status != "resolved" or not identity.official_domain or not identity.official_url:
             report.warnings.append(
                 "Product identity could not be resolved with sufficient confidence. "
