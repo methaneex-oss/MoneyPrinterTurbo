@@ -164,6 +164,7 @@ def test_research_product_saves_dated_official_pricing_evidence(monkeypatch, tmp
         },
         "candidates": [],
     })
+    monkeypatch.setattr(research, "_secondary_candidates", lambda product, domain: [])
     monkeypatch.setattr(research, "_discover_official_pages", lambda homepage, domain: [
         {"url": "https://acme.example/", "page_type": "homepage", "label": "Homepage"},
         {"url": "https://acme.example/pricing", "page_type": "pricing", "label": "Pricing"},
@@ -245,3 +246,60 @@ def test_research_prompt_context_marks_unresolved_product_identity():
     assert "PRODUCT IDENTITY IS NOT VERIFIED" in prompt
     assert "Do not state current prices" in prompt
     assert "Candidate Tool" in prompt
+
+
+
+def test_secondary_sources_are_context_only_and_cannot_authorize_numeric_claims(monkeypatch, tmp_path):
+    monkeypatch.setattr(research, "resolve_product_identity", lambda name: {
+        "status": "resolved",
+        "query": name,
+        "selected": {
+            "name": "Acme AI",
+            "official_url": "https://acme.example/",
+            "domain": "acme.example",
+        },
+        "candidates": [],
+    })
+    monkeypatch.setattr(research, "_discover_official_pages", lambda homepage, domain: [
+        {"url": "https://acme.example/", "page_type": "homepage", "label": "Homepage"},
+    ])
+    monkeypatch.setattr(research, "_secondary_candidates", lambda product, domain: [{
+        "title": "Acme AI independent review",
+        "url": "https://reviewer.example/acme",
+        "domain": "reviewer.example",
+        "verification": "search_candidate_not_independently_verified",
+    }])
+
+    def fake_fetch(url, *, official_domain):
+        if official_domain == "acme.example":
+            return "<html><title>Acme</title><body>Official product description.</body></html>", url
+        return (
+            "<html><title>Independent review</title><body>"
+            "Reviewer reports Acme AI costs $99 per month in their experience. "
+            "This is independent commentary and not an official price statement."
+            "</body></html>",
+            url,
+        )
+
+    monkeypatch.setattr(research, "_fetch_html", fake_fetch)
+    result = research.research_product("Acme AI", tmp_path)
+
+    secondary = [item for item in result["sources"] if item.get("source_type") == "secondary"]
+    assert len(secondary) == 1
+    assert secondary[0]["publisher"] == "reviewer.example"
+    assert "$99" in secondary[0]["text_excerpt"]
+    assert research.audit_numeric_claims("Acme AI costs $99 per month.", result) == []
+    prompt = research.build_research_prompt_context(result)
+    assert "Secondary sources are context and corroboration only" in prompt
+    assert "secondary independent coverage" in prompt
+
+
+def test_secondary_source_cannot_satisfy_numeric_audit_without_official_support():
+    research_data = {
+        "identity": {"status": "resolved"},
+        "sources": [{
+            "source_type": "secondary",
+            "text_excerpt": "Independent reviewer says the plan costs $99/month.",
+        }],
+    }
+    assert research.audit_numeric_claims("The plan costs $99/month.", research_data) == ["$99"]
