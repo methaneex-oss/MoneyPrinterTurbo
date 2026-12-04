@@ -319,3 +319,39 @@ def test_secondary_discovery_excludes_official_domain_and_blocked_publishers(mon
     assert len(candidates) == 1
     assert candidates[0]["domain"] == "review-acme.example"
     assert candidates[0]["source_type"] == "secondary"
+
+
+
+def test_secondary_only_research_still_warns_that_official_sources_are_missing(monkeypatch):
+    monkeypatch.setattr(research, "resolve_product_identity", lambda name: {
+        "status": "resolved",
+        "query": name,
+        "selected": {
+            "name": "Acme AI",
+            "official_url": "https://acme.example/",
+            "domain": "acme.example",
+        },
+        "candidates": [],
+    })
+    monkeypatch.setattr(research, "_discover_official_pages", lambda homepage, domain: [])
+    monkeypatch.setattr(research, "_secondary_candidates", lambda product, domain: [{
+        "title": "Independent review",
+        "url": "https://reviewer.example/acme",
+        "domain": "reviewer.example",
+        "verification": "search_candidate_not_independently_verified",
+    }])
+    monkeypatch.setattr(
+        research,
+        "_fetch_html",
+        lambda url, *, official_domain: (
+            "<html><title>Independent review</title><body>"
+            + ("Independent review content " * 20)
+            + "</body></html>",
+            url,
+        ),
+    )
+
+    result = research.research_product("Acme AI")
+
+    assert any("No official source content was retrieved" in warning for warning in result["warnings"])
+    assert all(item.get("source_type") == "secondary" for item in result["sources"])
