@@ -6436,6 +6436,30 @@ def _render_video_settings(panel, params):
                 on_settings=_open_material_settings_dialog,
             )
             _set_runtime_config("app", "video_source", params.video_source)
+
+            solo_stack_mode = st.checkbox(
+                "Solo Stack production mode",
+                value=bool(config.snapshot_config_with_pending(config.app).get("solo_stack_mode", False)),
+                key="solo_stack_mode_checkbox",
+                help=(
+                    "Enable evidence-backed AI software research, free-only production "
+                    "guardrails and the recurring presenter in the hook, verdict and CTA."
+                ),
+            )
+            _set_runtime_config("app", "solo_stack_mode", solo_stack_mode)
+            if solo_stack_mode:
+                presenter_enabled = st.checkbox(
+                    "Show the consistent presenter in hook, verdict and CTA only",
+                    value=bool(
+                        config.snapshot_config_with_pending(config.app).get(
+                            "solo_stack_presenter_enabled", True
+                        )
+                    ),
+                    key="solo_stack_presenter_enabled_checkbox",
+                )
+                _set_runtime_config(
+                    "app", "solo_stack_presenter_enabled", presenter_enabled
+                )
             if params.video_source == "free_multi":
                 _set_runtime_config("app", "web_media_discovery_enabled", True)
 
