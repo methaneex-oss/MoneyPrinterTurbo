@@ -1081,6 +1081,24 @@ class ProductResearchService:
                 yield from ProductResearchService._walk_structured_data(child)
 
     @staticmethod
+    def _structured_region_context(value: Any) -> str | None:
+        if isinstance(value, list):
+            if len(value) != 1:
+                return None
+            value = value[0]
+        if isinstance(value, dict):
+            value = value.get("name") or value.get("addressCountry")
+        if not isinstance(value, str):
+            return None
+        match = re.fullmatch(
+            r"United States|US|United Kingdom|UK|Nigeria|India|Canada|Australia|"
+            r"New Zealand|Singapore|South Africa|Brazil|Mexico|Japan|China",
+            value.strip(),
+            re.IGNORECASE,
+        )
+        return match.group(0) if match else None
+
+    @staticmethod
     def _extract_structured_claims(
         page: dict[str, Any], source: ResearchSource
     ) -> tuple[list[EvidenceClaim], list[EvidenceClaim]]:
@@ -1144,6 +1162,9 @@ class ProductResearchService:
                                 else "unspecified"
                             )
                             valid_until = str(node.get("priceValidUntil") or "").strip()
+                            region_context = ProductResearchService._structured_region_context(
+                                node.get("eligibleRegion") or node.get("areaServed")
+                            )
                             range_label = (
                                 f"{raw_price}-{raw_high_price}"
                                 if raw_high_price is not None and numeric_high > numeric_price
@@ -1167,6 +1188,7 @@ class ProductResearchService:
                                     billing_cadence=cadence,
                                     currency_code=currency_code,
                                     currency_status=currency_status,
+                                    region_context=region_context,
                                     evidence_method="json_ld",
                                 ))
                                 seen_prices.add(key)
