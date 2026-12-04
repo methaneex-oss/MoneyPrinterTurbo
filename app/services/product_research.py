@@ -317,6 +317,7 @@ class ProductResearchReport:
                     f"- [{claim.status}; corroboration={claim.corroboration_count}] "
                     f"{claim.claim_text} | role={claim.source_role} | "
                     f"freshness={claim.source_freshness_status} | "
+                    f"published={claim.source_published_at or 'unknown'} | "
                     f"domains={','.join(claim.corroborating_domains) or 'none'} | "
                     f"source={claim.source_url} | checked={claim.checked_at}"
                 )
@@ -443,7 +444,7 @@ class _PageParser(HTMLParser):
                 })
         elif tag == "meta":
             property_name = str(
-                values.get("property") or values.get("name") or ""
+                values.get("property") or values.get("name") or values.get("itemprop") or ""
             ).strip().lower()
             date_fields = {
                 "article:published_time": "published_at",
