@@ -68,6 +68,35 @@ class TestVideoQA(unittest.TestCase):
         self.assertEqual(report.checks["resolution"], [1080, 1920])
 
 
+
+    def test_scene_coverage_requires_every_expected_narration_scene(self):
+        report = video_qa.inspect_scene_coverage(
+            ["phone navigation", "medical imaging", "office automation"],
+            [
+                {"scene": "phone navigation"},
+                {"scene": "medical imaging"},
+                {"scene": "phone navigation"},
+            ],
+        )
+        self.assertFalse(report["coverage_passed"])
+        self.assertEqual(report["missing_scenes"], ["office automation"])
+
+    def test_scene_coverage_passes_when_all_expected_scenes_are_present(self):
+        report = video_qa.inspect_scene_coverage(
+            ["phone navigation", "medical imaging"],
+            [
+                {"scene": "phone navigation"},
+                {"scene": "medical imaging"},
+            ],
+        )
+        self.assertTrue(report["coverage_passed"])
+        self.assertEqual(report["missing_scenes"], [])
+
+    def test_scene_coverage_rejects_empty_expected_scene_list(self):
+        report = video_qa.inspect_scene_coverage([], [{"scene": "unrequested clip"}])
+        self.assertFalse(report["coverage_passed"])
+        self.assertEqual(report["expected_scenes"], [])
+
     def test_parse_srt_cues_preserves_caption_text(self):
         with tempfile.TemporaryDirectory() as directory:
             subtitle = Path(directory) / "captions.srt"
