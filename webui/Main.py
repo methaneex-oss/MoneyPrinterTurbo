@@ -6298,9 +6298,25 @@ def _render_script_settings(panel, params):
                         "app", "script_generation_backend", script_generation_backend
                     )
 
+                    paragraph_minimum = (
+                        max(4, llm.MIN_SCRIPT_PARAGRAPH_NUMBER)
+                        if bool(
+                            config.snapshot_config_with_pending(config.app).get(
+                                "solo_stack_mode", False
+                            )
+                        )
+                        else llm.MIN_SCRIPT_PARAGRAPH_NUMBER
+                    )
+                    if paragraph_minimum > llm.MIN_SCRIPT_PARAGRAPH_NUMBER:
+                        current_paragraphs = st.session_state.get(
+                            "paragraph_number_input", params.paragraph_number
+                        )
+                        st.session_state["paragraph_number_input"] = max(
+                            paragraph_minimum, int(current_paragraphs)
+                        )
                     params.paragraph_number = st.slider(
                         tr("Script Paragraph Number"),
-                        min_value=llm.MIN_SCRIPT_PARAGRAPH_NUMBER,
+                        min_value=paragraph_minimum,
                         max_value=llm.MAX_SCRIPT_PARAGRAPH_NUMBER,
                         key="paragraph_number_input",
                     )
