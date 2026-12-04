@@ -153,6 +153,40 @@ class TestVideoQA(unittest.TestCase):
         self.assertLess(report["text_coverage"], 0.75)
 
 
+
+    def test_required_speech_alignment_fails_when_local_model_is_not_configured(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mp4 = Path(directory) / "final.mp4"
+            mp4.write_bytes(b"fake-mp4")
+            srt = Path(directory) / "captions.srt"
+            srt.write_text(
+                "1\\n00:00:00,000 --> 00:00:01,000\\nHello world\\n",
+                encoding="utf-8",
+            )
+            metadata = {
+                "format": {"duration": "5.0", "format_name": "mov,mp4"},
+                "streams": [
+                    {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920},
+                    {"codec_type": "audio", "codec_name": "aac"},
+                ],
+            }
+            with patch.dict("os.environ", {}, clear=True), patch.object(
+                video_qa, "_probe", return_value=metadata
+            ), patch.object(video_qa, "_decode_video", return_value=True):
+                report = video_qa.inspect_rendered_video(
+                    str(mp4),
+                    expected_duration=5.0,
+                    expected_resolution=(1080, 1920),
+                    subtitle_path=str(srt),
+                    audio_path=str(mp4),
+                    require_subtitle_alignment=True,
+                )
+        self.assertFalse(report.passed)
+        self.assertEqual(
+            report.checks["subtitle_audio_alignment"]["status"], "not_configured"
+        )
+        self.assertTrue(any("alignment is required" in error for error in report.errors))
+
     def test_rejects_non_mp4_container_even_when_streams_exist(self):
         with tempfile.TemporaryDirectory() as directory:
             mp4 = Path(directory) / "final.mp4"
