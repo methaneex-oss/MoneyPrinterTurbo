@@ -1174,7 +1174,7 @@ def generate_final_videos(
         logger.info(f"\n\n## generating video: {index} => {final_video_path}")
         bgm_mix_succeeded = _render_backend.generate_video(
             video_path=combined_video_path,
-            audio_path=final_video_path,
+            audio_path=audio_file,
             subtitle_path=subtitle_path,
             output_file=final_video_path,
             params=params,
@@ -1192,7 +1192,7 @@ def generate_final_videos(
                 if params.subtitle_enabled and subtitle_path and os.path.isfile(subtitle_path)
                 else None
             ),
-            audio_path=audio_file,
+            audio_path=final_video_path,
             require_subtitle_alignment=(
                 params.subtitle_enabled
                 and os.getenv("SOLO_STACK_REQUIRE_ASR_ALIGNMENT", "").strip().lower()
