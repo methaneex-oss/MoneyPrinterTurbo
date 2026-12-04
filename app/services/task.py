@@ -1267,6 +1267,8 @@ def generate_final_videos(
                     scene_timeline["status"] = "not_configured"
                 if not labelled_segments:
                     scene_timeline["status"] = "no_scene_labels"
+                elif not expected_scenes:
+                    scene_timeline["status"] = "no_expected_scenes"
                 elif missing_scenes:
                     scene_timeline["status"] = "failed"
             except Exception as exc:
