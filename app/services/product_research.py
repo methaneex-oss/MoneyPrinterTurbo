@@ -631,6 +631,9 @@ class ProductResearchService:
                 return None, None, "Rejected URL with an invalid network port."
             if not _resolve_public_host(host, port):
                 return None, None, "Rejected hostname that does not resolve exclusively to public addresses."
+            # This is DNS preflight, not IP pinning: Requests may resolve the host
+            # again when opening the socket. Keep DNS-rebinding protection explicit
+            # as an outstanding transport-level requirement.
             try:
                 response = self.session.get(
                     current,
