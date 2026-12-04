@@ -2167,6 +2167,11 @@ def _render_product_research_report(task_id):
         if isinstance(official_url, str) and official_url.startswith(("https://", "http://")):
             product_name = html.escape(str(identity.get("canonical_name") or report.get("query") or "Unknown"))
             st.markdown(f"**Product:** {product_name} · [Official website]({official_url})")
+        elif identity.get("status") == "topic":
+            st.info(
+                "Topic research mode: no single product was selected. "
+                "Product-specific prices and plan limits are intentionally unverified."
+            )
         else:
             st.warning("Official product identity was not resolved.")
 
