@@ -583,6 +583,26 @@ class TestPinnedAddressTransport(unittest.TestCase):
         self.assertEqual(captured["adapter"].hostname, "acme.com")
         self.assertEqual(captured["url"], "https://acme.com/")
 
+    @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34", "1.1.1.1"])
+    def test_default_service_retries_only_other_prevalidated_ips(self, _resolve):
+        service = ProductResearchService()
+        response = _FakeResponse(
+            "<html><title>Acme</title><body>Acme product page.</body></html>",
+            "https://acme.com/",
+        )
+        service._get_pinned_response = Mock(
+            side_effect=[requests.ConnectionError("first IP unavailable"), response]
+        )
+        page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
+        self.assertIsNone(warning)
+        self.assertIsNotNone(page)
+        self.assertIsNotNone(source)
+        self.assertEqual(service._get_pinned_response.call_count, 2)
+        self.assertEqual(
+            [call.args[2] for call in service._get_pinned_response.call_args_list],
+            ["93.184.216.34", "1.1.1.1"],
+        )
+
     def test_pinned_adapter_rejects_proxy_and_origin_mismatch(self):
         from app.services.product_research import _PinnedAddressAdapter
         import requests
