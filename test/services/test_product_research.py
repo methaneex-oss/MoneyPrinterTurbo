@@ -201,6 +201,16 @@ class TestProductResearchEvidence(unittest.TestCase):
         self.assertEqual(identity.status, "ambiguous")
         self.assertIsNone(identity.official_domain)
 
+    def test_identity_accepts_an_explicit_user_supplied_official_url(self):
+        service = ProductResearchService()
+        service.search_web = Mock(side_effect=AssertionError("search should not override supplied domain"))
+        identity = service.resolve_product_identity("Acme https://acme.com/pricing")
+        self.assertEqual(identity.status, "resolved")
+        self.assertEqual(identity.official_domain, "acme.com")
+        self.assertEqual(identity.confidence, "user_supplied_official_domain")
+        self.assertEqual(identity.canonical_name, "Acme")
+
+
     def test_identity_resolves_a_single_strong_candidate(self):
         result = SearchResult(
             "Acme Official Website",
