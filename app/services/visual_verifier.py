@@ -163,7 +163,8 @@ def verify_video_scene(
         "place, process, interface, action, or concept. A visual may be literal or "
         "a clearly relevant explanatory illustration; do not require every topic "
         "to be about AI or technology.\n"
-        f"REQUESTED SCENE: {scene_description[:1200]}"
+        f"REQUESTED SCENE: {scene_description[:1200]}\\n"
+        f"ADDITIONAL REVIEW CONTEXT: {review_context[:600]}"
     )
     content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
     content.extend(
@@ -208,6 +209,7 @@ def _request_scene_verdict(
     scene_description: str,
     *,
     min_score: float,
+    review_context: str = "",
 ) -> VisualMatch:
     """Send image evidence to the explicitly configured OpenAI-compatible endpoint."""
     if not verifier_configured():
@@ -303,7 +305,7 @@ def verify_video_segment(
                 False, 0.0, "Final timeline segment contains no sampleable frames.",
                 verifier=os.environ["SOLO_STACK_VISION_MODEL"].strip(),
             )
-        for fraction in (0.2, 0.5, 0.8):
+        for fraction in (0.1, 0.25, 0.5, 0.75, 0.9):
             position = usable_start + span * fraction
             frame = clip.get_frame(position)
             image = Image.fromarray(frame).convert("RGB")
@@ -318,5 +320,15 @@ def verify_video_segment(
             False, 0.0, "No readable frames were available for this final scene.",
             verifier=os.environ["SOLO_STACK_VISION_MODEL"].strip(),
         )
-    return _request_scene_verdict(frames, scene_description, min_score=min_score)
+    return _request_scene_verdict(
+        frames,
+        scene_description,
+        min_score=min_score,
+        review_context=(
+            "These frames are sampled across one final edited clip, including its "
+            "beginning and ending transition effects. Assess whether transition "
+            "artifacts obscure the requested subject or action, and reject if the "
+            "scene is materially obscured or the transition appears broken."
+        ),
+    )
 
