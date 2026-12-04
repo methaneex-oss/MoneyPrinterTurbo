@@ -259,11 +259,14 @@ class ProductResearchReport:
         ):
             lines.append(f"{label}:")
             for claim in claims[:max_claims]:
-                lines.append(
-                    f"- [{claim.status}] {claim.claim_text} | "
+                currency_context = (
                     f"currency={claim.currency_code or claim.currency_status} | "
                     f"region={claim.region_context or 'not stated'} | "
-                    f"source={claim.source_url} | checked={claim.checked_at}"
+                    if label == "PRICING" else ""
+                )
+                lines.append(
+                    f"- [{claim.status}] {claim.claim_text} | "
+                    f"{currency_context}source={claim.source_url} | checked={claim.checked_at}"
                 )
         if self.topic_sources:
             lines.append("TOPIC RESEARCH SOURCES (secondary sources, not official vendor statements):")
