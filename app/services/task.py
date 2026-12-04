@@ -461,6 +461,24 @@ def generate_script(task_id, params):
         _mark_task_failed(task_id, "script", "failed to generate video script")
         return None
 
+    if research_report is not None:
+        try:
+            traceability = product_research.build_script_traceability(
+                video_script, research_report
+            )
+            task_directory = Path(utils.task_dir(task_id))
+            task_directory.mkdir(parents=True, exist_ok=True)
+            traceability_path = task_directory / "script_evidence_trace.json"
+            traceability_path.write_text(
+                json.dumps(traceability, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        except Exception as exc:
+            logger.warning(
+                "failed to persist candidate-only script evidence trace: "
+                f"task_id={task_id}, error={type(exc).__name__}, detail={exc}"
+            )
+
     return video_script
 
 
