@@ -572,6 +572,7 @@ def search_videos_pexels(
                         f"Video by {creator_name or 'Pexels contributor'} via Pexels"
                     ),
                     "rights_status": "provider_license_reference",
+                    "rights_eligible_for_auto_use": True,
                     "third_party_rights_review_required": True,
                     "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     "creator": _creator_info(v.get("user")),
@@ -734,6 +735,7 @@ def search_videos_pixabay(
                             f"Video by {str(v.get('user') or 'Pixabay contributor')} via Pixabay"
                         ),
                         "rights_status": "provider_license_reference",
+                        "rights_eligible_for_auto_use": True,
                         "third_party_rights_review_required": True,
                         "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                         # Preserve Pixabay's descriptive tags as evidence for
@@ -876,6 +878,7 @@ def search_videos_coverr(
                     f"Video by {creator_name or 'Coverr contributor'} on Coverr"
                 ),
                 "rights_status": "provider_license_reference_attribution_required",
+                "rights_eligible_for_auto_use": True,
                 "third_party_rights_review_required": True,
                 "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "creator": _creator_info(v.get("creator") or v.get("author")),
