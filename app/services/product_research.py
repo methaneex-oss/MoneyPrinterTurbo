@@ -49,7 +49,8 @@ _CURRENCY_CODE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _REGION_CONTEXT_PATTERN = re.compile(
-    r"\b(?:in|for|available in|region(?:ally)?[:=])\s+"
+    r"\b(?:(?:in|for|available in)\s+(?:users?|customers?|accounts?|plans?)\s+in\s+|"
+    r"(?:in|for|available in|region(?:ally)?[:=])\s+)"
     r"(United States|US|United Kingdom|UK|Nigeria|India|Canada|Australia|"
     r"New Zealand|Singapore|South Africa|Brazil|Mexico|Japan|China)\b",
     re.IGNORECASE,
