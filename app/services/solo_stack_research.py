@@ -38,12 +38,12 @@ _PAGE_KEYWORDS = {
     "terms": ("terms", "legal", "license", "licence"),
 }
 _PRICE_PATTERN = re.compile(
-    r"(?:[$€£]\s?\d[\d,.]*|\b(?:free|freemium)\b|\b\d[\d,.]*\s?"
+    r"(?:[$€£₦¥₹]\s?\d[\d,.]*|\b\d[\d,.]*\s?(?:USD|EUR|GBP|NGN|CAD|AUD)\b|\b(?:free|freemium)\b|\b\d[\d,.]*\s?"
     r"(?:/\s?(?:month|year|user)|per\s+(?:month|year|user))\b)",
     re.I,
 )
 _NUMERIC_CLAIM_PATTERN = re.compile(
-    r"(?:[$€£]\s?\d[\d,.]*|\b\d[\d,.]*\s?"
+    r"(?:[$€£₦¥₹]\s?\d[\d,.]*|\b\d[\d,.]*\s?(?:USD|EUR|GBP|NGN|CAD|AUD)\b|\b\d[\d,.]*\s?"
     r"(?:%|credits?|minutes?|hours?|users?|seats?|GB|TB|tokens?|"
     r"requests?|images?|videos?|projects?|workspaces?|plans?|"
     r"/\s?(?:month|year|user)|per\s+(?:month|year|user))\b)",
@@ -506,7 +506,8 @@ def build_research_prompt_context(research: dict, *, max_chars: int = 12000) -> 
         "numeric plan limit must match an excerpt and be attributed to its source "
         "and checked date. If a value is missing, conflicting, region-dependent, "
         "or ambiguous, say it could not be verified. Never claim personal testing "
-        "or use first-person test language unless the operator supplied test evidence.",
+        "or use first-person test language. If the operator supplied test recordings "
+        "or results, describe only what those materials actually demonstrate.",
     ]
     for source in research.get("sources", []):
         if not isinstance(source, dict):
