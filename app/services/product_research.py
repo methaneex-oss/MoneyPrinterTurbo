@@ -246,6 +246,17 @@ class EvidenceClaim:
     source_published_at: str | None = None
     corroboration_count: int = 1
     corroborating_domains: list[str] = field(default_factory=list)
+    claim_id: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.claim_id:
+            identity = json.dumps(
+                [self.category, self.source_url, self.claim_text, self.matched_values],
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
+            self.claim_id = f"claim_{digest}"
 
 
 @dataclass
@@ -602,6 +613,93 @@ class _PinnedAddressAdapter(HTTPAdapter):
             host_header = f"{host_header}:{self.port}"
         request.headers["Host"] = host_header
         return super().send(request, **kwargs)
+
+
+def build_script_traceability(
+    script: str, report: ProductResearchReport, max_candidates_per_paragraph: int = 5
+) -> dict[str, Any]:
+    """Build conservative lexical evidence candidates; never assert semantic support."""
+    stop_words = {
+        "the", "and", "for", "with", "that", "this", "from", "your", "you",
+        "can", "has", "have", "are", "is", "of", "to", "in", "on", "a", "an",
+        "as", "by", "per", "its", "it", "be", "or", "not", "but", "their",
+        "they", "will", "also", "more", "than", "into", "about", "when",
+    }
+
+    def tokens(value: str) -> set[str]:
+        return {
+            token for token in re.findall(r"[a-z0-9]{3,}", value.lower())
+            if token not in stop_words
+        }
+
+    claims = (
+        list(report.pricing_claims)
+        + list(report.plan_limit_claims)
+        + list(report.feature_claims)
+        + list(report.topic_claims)
+    )
+    claim_tokens = {
+        claim.claim_id: tokens(claim.claim_text)
+        for claim in claims
+    }
+    paragraphs = [
+        paragraph.strip()
+        for paragraph in re.split(r"\n\s*\n", str(script or ""))
+        if paragraph.strip()
+    ]
+    traced_paragraphs = []
+    for index, paragraph in enumerate(paragraphs, start=1):
+        paragraph_tokens = tokens(paragraph)
+        candidates = []
+        for claim in claims:
+            evidence_tokens = claim_tokens.get(claim.claim_id, set())
+            if not evidence_tokens:
+                continue
+            matched = sorted(paragraph_tokens.intersection(evidence_tokens))
+            recall = len(matched) / len(evidence_tokens)
+            if len(matched) < 2 or recall < 0.25:
+                continue
+            candidates.append({
+                "claim_id": claim.claim_id,
+                "category": claim.category,
+                "claim_text": claim.claim_text,
+                "source_url": claim.source_url,
+                "checked_at": claim.checked_at,
+                "source_role": claim.source_role,
+                "freshness_status": claim.source_freshness_status,
+                "matched_terms": matched,
+                "lexical_overlap": round(recall, 3),
+                "review_status": "requires_manual_review",
+            })
+        candidates.sort(
+            key=lambda item: (item["lexical_overlap"], len(item["matched_terms"])),
+            reverse=True,
+        )
+        candidates = candidates[:max_candidates_per_paragraph]
+        traced_paragraphs.append({
+            "paragraph_index": index,
+            "paragraph_text": paragraph,
+            "trace_status": "lexical_candidates_only" if candidates else "no_lexical_match",
+            "candidate_claims": candidates,
+        })
+
+    return {
+        "schema_version": 1,
+        "method": "case_insensitive_token_overlap",
+        "interpretation": (
+            "Candidates are lexical matches only. They do not prove that a claim supports "
+            "the paragraph, and absence of a match does not prove the paragraph is unsupported. "
+            "Every candidate requires human review."
+        ),
+        "research_checked_at": report.checked_at,
+        "paragraphs": traced_paragraphs,
+        "candidate_count": sum(
+            len(item["candidate_claims"]) for item in traced_paragraphs
+        ),
+        "unmatched_paragraph_count": sum(
+            item["trace_status"] == "no_lexical_match" for item in traced_paragraphs
+        ),
+    }
 
 
 class ProductResearchService:
