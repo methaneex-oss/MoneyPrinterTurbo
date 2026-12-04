@@ -2144,6 +2144,67 @@ def _render_generation_activity(task):
         st.caption(tr("Generation Remote Task").format(task_id=activity["remote_id"]))
 
 
+def _render_product_research_report(task_id):
+    """Display the dated, source-backed research record used for the script."""
+    report_path = Path(utils.task_dir(task_id)) / "product_research.json"
+    try:
+        with report_path.open("r", encoding="utf-8") as report_file:
+            report = json.load(report_file)
+    except (OSError, ValueError, TypeError):
+        return
+
+    if not isinstance(report, Mapping):
+        return
+    identity = report.get("identity") or {}
+    if not isinstance(identity, Mapping):
+        identity = {}
+
+    with st.expander("Product research and evidence", expanded=False):
+        status = html.escape(str(report.get("status") or "unknown"))
+        checked_at = html.escape(str(report.get("checked_at") or "unknown"))
+        st.caption(f"Research status: {status} · Checked: {checked_at}")
+        official_url = identity.get("official_url")
+        if isinstance(official_url, str) and official_url.startswith(("https://", "http://")):
+            product_name = html.escape(str(identity.get("canonical_name") or report.get("query") or "Unknown"))
+            st.markdown(f"**Product:** {product_name} · [Official website]({official_url})")
+        else:
+            st.warning("Official product identity was not resolved.")
+
+        for label, key in (
+            ("Pricing", "pricing_claims"),
+            ("Plan limits", "plan_limit_claims"),
+            ("Features", "feature_claims"),
+        ):
+            claims = report.get(key, [])
+            if not isinstance(claims, list):
+                continue
+            st.markdown(f"**{label}**")
+            if not claims:
+                st.caption("No verified claims were extracted.")
+                continue
+            for claim in claims:
+                if not isinstance(claim, Mapping):
+                    continue
+                claim_text = html.escape(str(claim.get("claim_text") or ""))
+                claim_status = html.escape(str(claim.get("status") or "unverified"))
+                checked = html.escape(str(claim.get("checked_at") or "unknown"))
+                plan = html.escape(str(claim.get("plan") or "Plan not identified"))
+                st.markdown(f"- **{plan}** — {claim_text}")
+                st.caption(f"{claim_status} · Checked {checked}")
+                source_url = claim.get("source_url")
+                if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
+                    st.markdown(f"[Source]({source_url})")
+
+        unverified = report.get("unverified_fields", [])
+        if isinstance(unverified, list) and unverified:
+            st.warning("Unverified fields: " + ", ".join(html.escape(str(item)) for item in unverified))
+        warnings = report.get("warnings", [])
+        if isinstance(warnings, list) and warnings:
+            with st.expander("Research warnings", expanded=False):
+                for warning in warnings:
+                    st.warning(str(warning))
+
+
 def _render_material_source_provenance(task_id):
     """Show the source, license reference and attribution for downloaded media."""
     manifest_path = Path(utils.task_dir(task_id)) / "script.json"
@@ -2254,6 +2315,8 @@ def _render_generation_task_snapshot(task_id, task):
             st.warning(tr("Generation Existing Task Hint").format(task_id=activity["remote_id"]))
         if not video_files:
             _render_material_source_provenance(task_id)
+    _render_product_research_report(task_id)
+            _render_product_research_report(task_id)
             _render_generation_logs(task_id)
             return
     elif state != const.TASK_STATE_COMPLETE or not video_files:
