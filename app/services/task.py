@@ -387,6 +387,7 @@ def generate_script(task_id, params):
                 research_report = research_service.research_topic(params.video_subject)
             task_directory = Path(utils.task_dir(task_id))
             task_directory.mkdir(parents=True, exist_ok=True)
+            research_service.download_official_visuals(research_report, task_directory)
             research_path = task_directory / "product_research.json"
             research_path.write_text(
                 json.dumps(research_report.to_dict(), ensure_ascii=False, indent=2) + "\n",
