@@ -2,7 +2,7 @@
 
 **Repository:** `methaneex-oss/MoneyPrinterTurbo`  
 **Builder branch:** `feat/solo-stack-verified-production-v1-20261204`  
-**Code checkpoint HEAD before this checkpoint record update:** `ac4d34274fd9f91ebe427979f5910b06bb57699a`  
+**Code checkpoint HEAD before this checkpoint record update:** `a4d9e1a815f053e65b7b2dbedd8f8484042664ce`  
 **Draft PR:** [#19](https://github.com/methaneex-oss/MoneyPrinterTurbo/pull/19)  
 **PR base:** `feat/solo-stack-visual-intelligence` at `a04478fa0c8d9ea9ce3ef3ffb881755085580429`  
 **Status:** Builder implementation in progress. Not complete, independently verified, or accepted.
@@ -37,6 +37,7 @@ The authoritative requirements remain in `docs/solo-stack-v1-requirements-2026-1
 - When no single product identity resolves, broad-topic research gathers readable public sources across independent domains. Topic mode marks product identity, product pricing and plan limits unverified and does not attach facts to a guessed tool.
 - Ambiguous named-product identity stops the task. Topic research with fewer than three independent readable sources, or product research with no readable official sources, stops factual script generation.
 - The report is saved as `product_research.json`, passed into the script prompt as untrusted evidence with no-fabrication/no-first-hand-testing rules, and displayed in task details.
+- Official product/pricing pages are listed with their checked timestamps. The HTML parser discovers same-site image URLs from image metadata and alt text, classifies likely logos/screenshots/pricing-page visuals, and displays each asset URL with its source page and retrieval date. These are explicitly marked unverified candidates; no authenticity or reuse rights are inferred from alt text.
 - Solo Stack scripts require at least four paragraphs: hook/open loop, evidence/body, verdict and CTA. Script-matched visual order is locked while Solo Stack mode is active so the presenter remains on the intended story beats.
 - Ordinary MoneyPrinterTurbo script generation does not invoke product research when Solo Stack mode is disabled.
 
@@ -75,7 +76,7 @@ The authoritative requirements remain in `docs/solo-stack-v1-requirements-2026-1
 - Docker workflow contains initializer-only validation, Compose validation, product research/policy/task tests and presenter story-beat tests.
 - `MPT_HOME` support was confirmed in the application runtime-path implementation.
 - The presenter renderer uses local Pillow/MoviePy rendering; no remote presenter/image-generation API is called by that module.
-- Regression tests were authored for topic research, user-supplied official URLs, ambiguous identity, task research gates, ordinary MPT mode preservation, stable presenter wardrobe and hook/verdict/CTA scene selection.
+- Regression tests were authored for topic research, user-supplied official URLs, ambiguous identity, task research gates, official image URL extraction/provenance, ordinary MPT mode preservation, stable presenter wardrobe and hook/verdict/CTA scene selection.
 
 ## Verification status
 
@@ -94,7 +95,7 @@ The authoritative requirements remain in `docs/solo-stack-v1-requirements-2026-1
 
 1. **Research depth/security:** dynamic pricing pages, structured data, regional/currency variants, source confidence, comprehensive corroboration and robust DNS/IP-pinned fetch protection need further work.
 2. **Evidence editorial workflow:** claims are recorded and displayed, but operator approval controls and complete claim-to-script-to-scene traceability are not implemented.
-3. **Authentic visual discovery:** broad discovery and verified capture of official logos, genuine screenshots and pricing-page visuals are not complete.
+3. **Authentic visual discovery:** official-page image URL candidates and pricing-page links are discovered and shown, but image bytes are not yet downloaded/decoded, authenticity is not independently verified, and candidate assets are not yet offered as selectable timeline materials.
 4. **Rights:** source/licence metadata and conservative filters are not legal clearance. Unknown, restrictive or incomplete rights must remain blocked from automatic publication.
 5. **Presenter:** the local 2D host is implemented as a candidate, not Director-approved. The final visual style and full episode performance still need review. Mouth movement is not phoneme-accurate.
 6. **Voice:** expressive narration quality has not been proven by listening to a complete rendered episode.
@@ -117,7 +118,7 @@ The authoritative requirements remain in `docs/solo-stack-v1-requirements-2026-1
 
 1. Strengthen research extraction, freshness, confidence, regional/currency handling and network-fetch security.
 2. Add operator review/approval of evidence and traceability from claim to script line and scene.
-3. Complete genuine official image/screenshot/pricing-page discovery and rights-aware asset handling.
+3. Download/inspect official visual candidates safely, add explicit operator selection and integrate approved assets into the timeline without treating source presence as reuse permission.
 4. Visually inspect the local presenter in a real episode and correct any overlap, scaling, expression or timing defects.
 5. Finish template controls, manual scene/timeline editing, thumbnails and YouTube packaging.
 6. Verify the publishing account's free-plan status and quota before any publish request.
