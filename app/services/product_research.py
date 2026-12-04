@@ -909,7 +909,7 @@ class ProductResearchService:
         if effective_date:
             effective = datetime.fromisoformat(effective_date)
             age_days = (datetime.now(timezone.utc) - effective).days
-            if age_days < -1:
+            if age_days < 0:
                 freshness_status = "future_dated"
             elif age_days <= 90:
                 freshness_status = "within_90_days"
@@ -919,7 +919,7 @@ class ProductResearchService:
                 freshness_status = "older_than_365_days"
         source_role = (
             "vendor_primary" if source_type.startswith("official_")
-            else "independent_secondary"
+            else "external_secondary"
         )
         return {
             "published_at": published_at,
@@ -1406,8 +1406,8 @@ class ProductResearchService:
                 claim.corroboration_count = len(domains)
                 claim.corroborating_domains = domains
                 claim.status = (
-                    "corroborated_secondary_claim"
-                    if len(domains) >= 2 else "single_secondary_source_claim"
+                    "repeated_across_domains"
+                    if len(domains) >= 2 else "single_domain_claim"
                 )
             if len(domains) >= 2:
                 corroborated_groups += 1
