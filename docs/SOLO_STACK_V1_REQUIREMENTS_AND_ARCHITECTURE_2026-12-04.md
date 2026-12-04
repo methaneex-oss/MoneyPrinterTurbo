@@ -63,6 +63,12 @@ Collect, where available:
 
 Every volatile numeric claim must have its own source and checked date. Conflicting sources, inaccessible pages, ambiguous currency/region, and unverifiable values must be visible. Never fill gaps with model guesses.
 
+### Current research implementation boundary
+
+The current integration slice includes an official-source research service: exact product-name matching through Wikidata official-site records, cautious search-result candidates that require confirmation, same-domain discovery of official pricing/features/documentation/limits/release pages, dated content snapshots, SHA-256 text digests, and price/limit evidence snippets. Solo Stack script generation receives those excerpts; numeric price/limit tokens absent from retrieved official text are rejected after one bounded correction attempt. Research records are retained in the task manifest and displayed in task history.
+
+This is not yet the complete deep multi-source research system requested. Independent secondary-source discovery/corroboration, structured plan/feature extraction, explicit currency/region resolution, source-conflict reconciliation, and claim-by-claim factual auditing beyond numeric price/limit tokens remain outstanding. A search-result candidate is never silently treated as the product.
+
 ## 4. Evidence and editorial integrity
 
 - Never fabricate a product screenshot, software interface, logo, pricing page, benchmark, test result, or source.
