@@ -49,3 +49,4 @@ jobs:
           test/services/test_web_media_discovery.py
           test/services/test_video_timeline.py
           test/services/test_visual_timeline.py
+          test/services/test_combine_clip_isolation.py
