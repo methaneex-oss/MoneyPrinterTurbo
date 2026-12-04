@@ -59,6 +59,7 @@ from app.services import (
     infistar_video,
     jalapeno_video,
     ofox,
+    solo_stack_policy,
     subtitle,
     useapi,
     video,
