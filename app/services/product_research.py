@@ -518,7 +518,7 @@ class _PinnedAddressAdapter(HTTPAdapter):
     def send(self, request: Any, **kwargs: Any):
         parsed = urlsplit(request.url)
         default_port = 443 if parsed.scheme == "https" else 80
-        host_header = self.hostname
+        host_header = f"[{self.hostname}]" if ":" in self.hostname else self.hostname
         if self.port != default_port:
             host_header = f"{host_header}:{self.port}"
         request.headers["Host"] = host_header
