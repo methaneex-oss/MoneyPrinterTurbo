@@ -81,6 +81,10 @@ class _FakeResponse:
     def raise_for_status(self):
         return None
 
+    def iter_content(self, chunk_size=65536):
+        for offset in range(0, len(self.content), chunk_size):
+            yield self.content[offset:offset + chunk_size]
+
 
 class _FakeSession:
     def __init__(self, response):
@@ -435,3 +439,19 @@ class TestPublicDnsResolution(unittest.TestCase):
         with patch("app.services.product_research.socket.getaddrinfo", return_value=records):
             from app.services.product_research import _resolve_public_host
             self.assertTrue(_resolve_public_host("public.example", 443))
+
+
+
+    def test_streamed_body_without_content_length_is_still_bounded(self):
+        response = _FakeResponse(
+            "<html><body>this body is larger than ten bytes</body></html>",
+            "https://acme.com/",
+        )
+        response.headers["Content-Length"] = ""
+        session = _FakeSession(response)
+        service = ProductResearchService(session=session, max_bytes=10)
+        with patch("app.services.product_research._resolve_public_host", return_value=True):
+            page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
+        self.assertIsNone(page)
+        self.assertIsNone(source)
+        self.assertIn("size limit", warning)
