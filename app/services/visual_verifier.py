@@ -263,7 +263,15 @@ def verify_video_segment(
         or isinstance(end_seconds, bool)
         or not isinstance(start_seconds, (int, float))
         or not isinstance(end_seconds, (int, float))
-        or not math.isfinite(start_seconds)
+    ):
+        raise ValueError("video segment bounds must be a positive increasing range")
+    try:
+        start_seconds = float(start_seconds)
+        end_seconds = float(end_seconds)
+    except (OverflowError, ValueError):
+        raise ValueError("video segment bounds must be a positive increasing range") from None
+    if (
+        not math.isfinite(start_seconds)
         or not math.isfinite(end_seconds)
         or start_seconds < 0
         or end_seconds <= start_seconds
