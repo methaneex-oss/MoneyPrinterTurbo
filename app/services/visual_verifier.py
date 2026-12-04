@@ -163,7 +163,7 @@ def verify_video_scene(
         "place, process, interface, action, or concept. A visual may be literal or "
         "a clearly relevant explanatory illustration; do not require every topic "
         "to be about AI or technology.\n"
-        f"REQUESTED SCENE: {scene_description[:1200]}\\n"
+        f"REQUESTED SCENE: {scene_description[:1200]}\n"
         f"ADDITIONAL REVIEW CONTEXT: {review_context[:600]}"
     )
     content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
