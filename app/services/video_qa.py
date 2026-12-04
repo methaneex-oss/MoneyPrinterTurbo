@@ -333,7 +333,10 @@ def inspect_rendered_video(
             "subtitle/audio alignment is required but audio or subtitle input is missing"
         )
 
-    checks["container"] = metadata.get("format", {}).get("format_name")
+    container_name = str(metadata.get("format", {}).get("format_name") or "")
+    checks["container"] = container_name
+    if not any(name in container_name.lower() for name in ("mp4", "mov")):
+        errors.append(f"rendered file is not an MP4-compatible container: {container_name or 'unknown'}")
     checks["video_bitrate"] = video.get("bit_rate")
     checks["audio_bitrate"] = audio_streams[0].get("bit_rate") if audio_streams else None
     return VideoQAReport(not errors, checks, tuple(errors))
