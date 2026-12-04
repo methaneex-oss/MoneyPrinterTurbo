@@ -28,6 +28,8 @@ class TestPresenterFreeMotionGraphics(unittest.TestCase):
         self.assertEqual(clean_scene_title("download_123456.mp4"), "VISUAL STORY")
         self.assertEqual(clean_scene_title("pexels_987654.mp4"), "VISUAL STORY")
         self.assertEqual(clean_scene_title("abcdef1234567890abcdef.mp4"), "VISUAL STORY")
+        self.assertEqual(clean_scene_title("VID_61795AE6F34BE0ECFC7C9C0FF582.mp4"), "VISUAL STORY")
+        self.assertEqual(clean_scene_title("VID 8405438C90DC09E1953081367276.mp4"), "VISUAL STORY")
 
     def test_scene_card_is_transparent_canvas_at_requested_size(self):
         card = render_scene_card("WORKFLOW OVERVIEW", 720, 1280)
