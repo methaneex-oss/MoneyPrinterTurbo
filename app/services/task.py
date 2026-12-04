@@ -397,7 +397,7 @@ def generate_script(task_id, params):
 
     script_prompt = str(params.video_script_prompt or "")
     if research_prompt:
-        script_prompt = f"{script_prompt}\\n\\n{research_prompt}".strip()
+        script_prompt = f"{script_prompt}\n\n{research_prompt}".strip()
     video_script = params.video_script.strip()
     if not video_script:
         if solo_stack_policy.enabled():
@@ -419,7 +419,7 @@ def generate_script(task_id, params):
         unsupported = solo_stack_research.audit_numeric_claims(video_script, research)
         if unsupported and not params.video_script.strip():
             correction_prompt = (
-                f"{script_prompt}\\n\\n"
+                f"{script_prompt}\n\n"
                 "CORRECTION REQUIRED: remove or explicitly qualify these unsupported "
                 f"price/limit claims: {', '.join(unsupported)}. Only retain numeric "
                 "prices or plan limits that appear in the supplied official evidence."
