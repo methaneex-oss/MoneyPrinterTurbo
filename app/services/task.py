@@ -1174,7 +1174,7 @@ def generate_final_videos(
         logger.info(f"\n\n## generating video: {index} => {final_video_path}")
         bgm_mix_succeeded = _render_backend.generate_video(
             video_path=combined_video_path,
-            audio_path=audio_file,
+            audio_path=final_video_path,
             subtitle_path=subtitle_path,
             output_file=final_video_path,
             params=params,
