@@ -174,6 +174,7 @@ class EvidenceClaim:
     checked_at: str
     source_type: str
     status: str = "official_vendor_claim"
+    billing_cadence: str | None = None
 
 
 @dataclass
@@ -378,6 +379,7 @@ class ProductResearchService:
         response.raise_for_status()
         parser = _SearchResultsParser()
         parser.feed(response.text)
+        parser.close()
         results: list[SearchResult] = []
         seen: set[str] = set()
         for item in parser.results:
@@ -494,6 +496,7 @@ class ProductResearchService:
 
         parser = _PageParser(final_url)
         parser.feed(response.text)
+        parser.close()
         parsed = parser.parsed()
         if not parsed["text"]:
             return None, None, "Page contained no extractable visible text."
@@ -564,7 +567,9 @@ class ProductResearchService:
                     pricing.append(
                         EvidenceClaim(
                             "pricing", sentence, prices, plan, source.url,
-                            source.checked_at, source.source_type,
+                            source.checked_at,
+                            source.source_type,
+                            billing_cadence=ProductResearchService._billing_cadence(sentence),
                         )
                     )
                     seen_claims.add(key)
@@ -592,6 +597,53 @@ class ProductResearchService:
                 )
             )
         return pricing, limits, features
+
+    @staticmethod
+    def _billing_cadence(sentence: str) -> str:
+        lowered = sentence.lower()
+        monthly = any(term in lowered for term in ("per month", "/month", "monthly", "/mo"))
+        annual = any(term in lowered for term in ("per year", "/year", "annually", "annual", "/yr"))
+        if monthly and annual:
+            return "mixed"
+        if monthly:
+            return "monthly"
+        if annual:
+            return "annual"
+        return "unspecified"
+
+    @staticmethod
+    def _flag_conflicts(report: ProductResearchReport) -> None:
+        grouped: dict[tuple[str, str, str], list[EvidenceClaim]] = {}
+        for claim in report.pricing_claims:
+            if claim.plan:
+                key = ("pricing", claim.plan.lower(), claim.billing_cadence or "unspecified")
+                grouped.setdefault(key, []).append(claim)
+        for claim in report.plan_limit_claims:
+            if claim.plan:
+                for value in claim.matched_values:
+                    unit_match = re.search(r"[A-Za-z]+$", value)
+                    unit = unit_match.group(0).lower() if unit_match else "unspecified"
+                    key = ("plan_limit", claim.plan.lower(), unit)
+                    grouped.setdefault(key, []).append(claim)
+
+        for key, claims in grouped.items():
+            distinct_values = {
+                value.lower()
+                for claim in claims
+                for value in claim.matched_values
+            }
+            distinct_sources = {claim.source_url for claim in claims}
+            if len(distinct_values) > 1 and len(distinct_sources) > 1:
+                for claim in claims:
+                    claim.status = "conflicting_official_sources"
+                report.warnings.append(
+                    f"Conflicting official values found for {key[0]} on plan "
+                    f"{key[1]} ({key[2]}). Do not state a single value until reviewed."
+                )
+                if key[0] == "pricing" and "pricing_conflict" not in report.unverified_fields:
+                    report.unverified_fields.append("pricing_conflict")
+                if key[0] == "plan_limit" and "plan_limit_conflict" not in report.unverified_fields:
+                    report.unverified_fields.append("plan_limit_conflict")
 
     def research_product(self, query: str) -> ProductResearchReport:
         identity = self.resolve_product_identity(query)
@@ -633,6 +685,7 @@ class ProductResearchService:
         except requests.RequestException as exc:
             report.warnings.append(f"Secondary research search failed ({type(exc).__name__}).")
 
+        self._flag_conflicts(report)
         if not report.pricing_claims:
             report.unverified_fields.append("pricing")
         if not report.plan_limit_claims:
