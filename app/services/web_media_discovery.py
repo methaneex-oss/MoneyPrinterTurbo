@@ -55,31 +55,36 @@ def _source_retrieved_at() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _license_restrictions(license_name: str) -> list[str]:
-    normalized = str(license_name or "").casefold()
+def _license_restrictions(license_name: str, license_url: str = "") -> list[str]:
+    normalized = f"{license_name or ''} {license_url or ''}".casefold()
     restrictions = []
-    if "noncommercial" in normalized or re.search(r"\b(?:nc)\b", normalized):
+    if "noncommercial" in normalized or re.search(r"\\b(?:nc)\\b", normalized):
         restrictions.append("noncommercial")
-    if "no derivatives" in normalized or re.search(r"\bnd\b", normalized):
+    if "no derivatives" in normalized or re.search(r"\\bnd\\b", normalized):
         restrictions.append("no_derivatives")
-    if "share alike" in normalized or re.search(r"\bsa\b", normalized):
+    if "share alike" in normalized or re.search(r"\\bsa\\b", normalized):
         restrictions.append("share_alike")
     return restrictions
 
 
 def _license_rights_status(license_name: str, license_url: str) -> str:
-    if _license_restrictions(license_name):
+    if _license_restrictions(license_name, license_url):
         return "license_restrictions_require_review"
     if license_name.strip() and license_url:
         return "asset_license_metadata_present"
     return "rights_review_required"
 
 
-def _attribution_required(license_name: str) -> bool | None:
-    normalized = str(license_name or "").casefold()
-    if "cc0" in normalized or "public domain" in normalized:
+def _attribution_required(license_name: str, license_url: str = "") -> bool | None:
+    normalized = f"{license_name or ''} {license_url or ''}".casefold()
+    if "cc0" in normalized or "public domain" in normalized or "/zero/" in normalized:
         return False
-    if "cc by" in normalized or "creative commons attribution" in normalized:
+    if (
+        "cc by" in normalized
+        or "creative commons attribution" in normalized
+        or "/licenses/by/" in normalized
+        or "/licenses/by-" in normalized
+    ):
         return True
     return None
 
@@ -175,14 +180,16 @@ def search_videos_wikimedia_commons(
                 "license_name": _metadata_text(metadata.get("LicenseShortName")),
                 "license_url": _safe_metadata_url(metadata.get("LicenseUrl")),
                 "license_restrictions": _license_restrictions(
-                    _metadata_text(metadata.get("LicenseShortName"))
+                    _metadata_text(metadata.get("LicenseShortName")),
+                    _safe_metadata_url(metadata.get("LicenseUrl")),
                 ),
                 "attribution_text": (
                     _metadata_text(metadata.get("Attribution"))
                     or _metadata_text(metadata.get("Artist"))
                 ),
                 "attribution_required": _attribution_required(
-                    _metadata_text(metadata.get("LicenseShortName"))
+                    _metadata_text(metadata.get("LicenseShortName")),
+                    _safe_metadata_url(metadata.get("LicenseUrl")),
                 ),
                 "rights_status": _license_rights_status(
                     _metadata_text(metadata.get("LicenseShortName")),
@@ -296,14 +303,16 @@ def search_videos_internet_archive(
                         item_metadata.get("licenseurl")
                     ),
                     "license_restrictions": _license_restrictions(
-                        _metadata_text(item_metadata.get("license"))
+                        _metadata_text(item_metadata.get("license")),
+                        _safe_metadata_url(item_metadata.get("licenseurl")),
                     ),
                     "attribution_text": _metadata_text(
                         item_metadata.get("creator")
                         or document.get("creator")
                     ),
                     "attribution_required": _attribution_required(
-                        _metadata_text(item_metadata.get("license"))
+                        _metadata_text(item_metadata.get("license")),
+                        _safe_metadata_url(item_metadata.get("licenseurl")),
                     ),
                     "rights_status": _license_rights_status(
                         _metadata_text(item_metadata.get("license")),
