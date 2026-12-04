@@ -14,7 +14,7 @@ import socket
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import parse_qs, quote_plus, unquote, urljoin, urlparse, urlsplit
+from urllib.parse import parse_qs, quote_plus, unquote, urljoin, urlsplit
 
 import requests
 
@@ -48,7 +48,7 @@ _LIMIT_PATTERN = re.compile(
     re.I,
 )
 _SOFTWARE_DESCRIPTION_MARKERS = (
-    "software", "application", "app", "platform", "productivity",
+    "software", "application", "platform", "productivity", "website",
     "artificial intelligence", "ai assistant", "chatbot", "language model",
     "web service", "online service", "developer tool", "business tool",
 )
@@ -265,9 +265,10 @@ def _wikidata_identity_candidates(product: str) -> list[dict]:
             if safe:
                 official_urls.append(safe)
         description = str(result.get("description") or "")[:300]
-        is_software_candidate = any(
-            marker in description.casefold()
-            for marker in _SOFTWARE_DESCRIPTION_MARKERS
+        description_tokens = set(re.findall(r"[a-z0-9]+", description.casefold()))
+        is_software_candidate = (
+            "app" in description_tokens
+            or any(marker in description.casefold() for marker in _SOFTWARE_DESCRIPTION_MARKERS)
         )
         for official_url in dict.fromkeys(official_urls):
             candidates.append({
@@ -313,8 +314,11 @@ def _duckduckgo_candidates(product: str) -> list[dict]:
             continue
         title = str(item.get("title") or "")
         host_label = _domain_root(host).split(".")[0].replace("-", " ")
-        haystack = (title + " " + host_label).casefold()
-        overlap = sum(1 for token in tokens if token in haystack)
+        haystack_tokens = {
+            token.casefold()
+            for token in re.findall(r"[a-z0-9]+", title + " " + host_label)
+        }
+        overlap = len(tokens & haystack_tokens)
         score = overlap / len(tokens) if tokens else 0.0
         if score < 0.5:
             continue
