@@ -27,6 +27,47 @@ _ISO_DURATION = re.compile(
 )
 
 
+
+def _metadata_value(metadata: dict, key: str) -> str:
+    value = metadata.get(key, {}) if isinstance(metadata, dict) else {}
+    if isinstance(value, dict):
+        value = value.get("value", "")
+    return re.sub(r"<[^>]+>", "", str(value or "")).strip()
+
+
+def _safe_license_url(value: str) -> str | None:
+    candidate = str(value or "").strip()
+    parsed = urlsplit(candidate)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return None
+    return candidate
+
+
+def _rights_metadata(
+    *,
+    license_name: str,
+    license_url: str | None,
+    creator: str,
+    attribution: str,
+    restrictions: str,
+) -> dict:
+    """Preserve provider rights metadata without treating it as legal clearance."""
+    has_license_reference = bool(license_name and license_url)
+    return {
+        "license_name": license_name or "Unknown",
+        "license_url": license_url,
+        "creator": creator,
+        "attribution": attribution,
+        "restrictions": restrictions,
+        "rights_state": "metadata_available" if has_license_reference else "unknown",
+        "publication_eligible": False,
+    }
+
 def _duration_seconds(value: str) -> float | None:
     raw = str(value or "").strip()
     iso = _ISO_DURATION.fullmatch(raw)
@@ -94,6 +135,12 @@ def search_videos_wikimedia_commons(
         metadata = info.get("extmetadata") or {}
         duration_field = metadata.get("Duration", {}) if isinstance(metadata, dict) else {}
         duration = _duration_seconds(duration_field.get("value", "") if isinstance(duration_field, dict) else "")
+        license_name = _metadata_value(metadata, "LicenseShortName")
+        license_url = _safe_license_url(_metadata_value(metadata, "LicenseUrl"))
+        creator = _metadata_value(metadata, "Artist")
+        attribution = _metadata_value(metadata, "AttributionRequired")
+        credit = _metadata_value(metadata, "Credit")
+        restrictions = _metadata_value(metadata, "Restrictions")
         if (
             not mime.startswith("video/")
             or not isinstance(direct_url, str)
@@ -114,6 +161,18 @@ def search_videos_wikimedia_commons(
                 "asset_id": title,
                 "source_page": "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_"), safe=":/"),
                 "rendition": {"width": width, "height": height},
+                **_rights_metadata(
+                    license_name=license_name,
+                    license_url=license_url,
+                    creator=creator,
+                    attribution=credit or creator if attribution.casefold() not in {"false", "no", "0"} else "",
+                    restrictions=restrictions,
+                ),
+                "attribution_required": (
+                    True if attribution.casefold() in {"true", "yes", "1"}
+                    else False if attribution.casefold() in {"false", "no", "0"}
+                    else None
+                ),
             },
         ))
     return results
@@ -171,6 +230,18 @@ def search_videos_internet_archive(
             )
             continue
         files = metadata_payload.get("files", [])
+        item_metadata = metadata_payload.get("metadata", {})
+        if not isinstance(item_metadata, dict):
+            item_metadata = {}
+        license_name = str(
+            item_metadata.get("license") or item_metadata.get("rights") or ""
+        ).strip()
+        license_url = _safe_license_url(
+            str(item_metadata.get("licenseurl") or item_metadata.get("license_url") or "")
+        )
+        creator = str(item_metadata.get("creator") or item_metadata.get("mediatype") or "").strip()
+        attribution = str(item_metadata.get("attribution") or creator or "").strip()
+        restrictions = str(item_metadata.get("rights") or "").strip()
         if not isinstance(files, list):
             continue
         for item in files:
@@ -203,6 +274,13 @@ def search_videos_internet_archive(
                     "asset_id": identifier,
                     "source_page": f"https://archive.org/details/{quote(identifier, safe='')}",
                     "rendition": {"width": width, "height": height},
+                    **_rights_metadata(
+                        license_name=license_name,
+                        license_url=license_url,
+                        creator=creator,
+                        attribution=attribution,
+                        restrictions=restrictions,
+                    ),
                 },
             ))
             if len(results) >= 5:
@@ -361,6 +439,13 @@ def search_videos_official_pages(
                     "search_term": search_term,
                     "source_page": page_url,
                     "rendition": {"width": width, "height": height},
+                    **_rights_metadata(
+                        license_name="Not established",
+                        license_url=None,
+                        creator="",
+                        attribution="",
+                        restrictions="Official-page publication terms require separate review",
+                    ),
                 },
             ))
     return results
