@@ -91,6 +91,29 @@ class TestMaterialTlsVerification(unittest.TestCase):
             )
         )
 
+    def test_material_source_record_preserves_license_provenance(self):
+        item = MaterialInfo(
+            provider="coverr",
+            duration=12,
+            source_info={
+                "provider": "coverr",
+                "source_page": "https://coverr.co/video/demo",
+                "license_name": "Coverr Stock Library License",
+                "license_url": "https://coverr.co/license",
+                "attribution_required": True,
+                "attribution_text": "Video by Example Creator on Coverr",
+                "rights_status": "provider_license_reference_attribution_required",
+                "third_party_rights_review_required": True,
+                "source_retrieved_at": "2026-12-04T12:00:00+00:00",
+            },
+        )
+        record = material._material_source_record(item, "/tmp/demo.mp4")
+        self.assertEqual(record["license_name"], "Coverr Stock Library License")
+        self.assertEqual(record["license_url"], "https://coverr.co/license")
+        self.assertTrue(record["attribution_required"])
+        self.assertTrue(record["third_party_rights_review_required"])
+        self.assertEqual(record["local_file"], "demo.mp4")
+
     def test_search_pexels_uses_tls_verification_by_default(self):
         """
         默认路径必须开启 TLS 校验，避免素材 API key 和返回的素材 URL
@@ -140,6 +163,13 @@ class TestMaterialTlsVerification(unittest.TestCase):
             "https://www.pexels.com/@creator/",
         )
         self.assertEqual(results[0].source_info["rendition"]["id"], "987")
+        self.assertEqual(results[0].source_info["license_name"], "Pexels License")
+        self.assertEqual(
+            results[0].source_info["license_url"],
+            "https://www.pexels.com/license/",
+        )
+        self.assertFalse(results[0].source_info["attribution_required"])
+        self.assertTrue(results[0].source_info["source_retrieved_at"])
 
     def test_search_pexels_skips_malformed_entries_without_losing_good_videos(self):
         config.app["pexels_api_keys"] = ["pexels-key"]
