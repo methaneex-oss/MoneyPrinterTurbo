@@ -6256,6 +6256,8 @@ def _render_video_settings(panel, params):
                 on_settings=_open_material_settings_dialog,
             )
             _set_runtime_config("app", "video_source", params.video_source)
+            if params.video_source == "free_multi":
+                _set_runtime_config("app", "web_media_discovery_enabled", True)
 
             if params.video_source == "aigei":
                 if utils.has_only_latin_letters(params.video_terms):
