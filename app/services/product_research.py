@@ -197,6 +197,8 @@ class ProductResearchReport:
     pricing_claims: list[EvidenceClaim] = field(default_factory=list)
     plan_limit_claims: list[EvidenceClaim] = field(default_factory=list)
     feature_claims: list[EvidenceClaim] = field(default_factory=list)
+    topic_sources: list[ResearchSource] = field(default_factory=list)
+    topic_claims: list[EvidenceClaim] = field(default_factory=list)
     unverified_fields: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     checked_at: str = field(default_factory=_now)
@@ -218,6 +220,20 @@ class ProductResearchReport:
         ):
             lines.append(f"{label}:")
             for claim in claims[:max_claims]:
+                lines.append(
+                    f"- [{claim.status}] {claim.claim_text} | "
+                    f"source={claim.source_url} | checked={claim.checked_at}"
+                )
+        if self.topic_sources:
+            lines.append("TOPIC RESEARCH SOURCES (secondary sources, not official vendor statements):")
+            for source in self.topic_sources:
+                lines.append(
+                    f"- {source.title} | source={source.url} | checked={source.checked_at} "
+                    f"| excerpt={source.excerpt[:500]}"
+                )
+        if self.topic_claims:
+            lines.append("TOPIC CONTEXT CLAIMS (attribute these to the cited secondary sources):")
+            for claim in self.topic_claims[:max_claims]:
                 lines.append(
                     f"- [{claim.status}] {claim.claim_text} | "
                     f"source={claim.source_url} | checked={claim.checked_at}"
@@ -530,6 +546,54 @@ class ProductResearchService:
         )
         return parsed, source, None
 
+    def fetch_public_page(
+        self, url: str
+    ) -> tuple[dict[str, Any] | None, ResearchSource | None, str | None]:
+        """Fetch a public secondary source without mislabelling it as official."""
+        if not _safe_public_url(url):
+            return None, None, "Rejected non-public or unsafe URL."
+        try:
+            response = self.session.get(url, timeout=self.timeout, allow_redirects=True)
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            return None, None, f"Page fetch failed ({type(exc).__name__})."
+
+        final_url = _canonical_url(response.url)
+        if not _safe_public_url(final_url):
+            return None, None, "Rejected redirect to a non-public or unsafe URL."
+        content_length = response.headers.get("Content-Length", "")
+        if content_length.isdigit() and int(content_length) > self.max_bytes:
+            return None, None, "Skipped page exceeding the configured size limit."
+        content_type = response.headers.get("Content-Type", "").lower()
+        if "html" not in content_type and not response.text.lstrip().lower().startswith(
+            ("<!doctype html", "<html")
+        ):
+            return None, None, "Skipped non-HTML page."
+        content = response.content or b""
+        if len(content) > self.max_bytes:
+            return None, None, "Skipped page exceeding the configured size limit."
+
+        parser = _PageParser(final_url)
+        parser.feed(response.text)
+        parser.close()
+        parsed = parser.parsed()
+        if not parsed["text"]:
+            return None, None, "Page contained no extractable visible text."
+        domain = _registrable_domain(_host(final_url))
+        if not domain:
+            return None, None, "Could not determine a public source domain."
+        source = ResearchSource(
+            title=parsed["title"] or final_url,
+            url=final_url,
+            domain=domain,
+            source_type="secondary_research",
+            checked_at=_now(),
+            http_status=response.status_code,
+            content_sha256=hashlib.sha256(content).hexdigest(),
+            excerpt=parsed["text"][:700],
+        )
+        return parsed, source, None
+
     @staticmethod
     def _classify_source(url: str, title: str) -> str:
         combined = (url + " " + title).lower()
@@ -680,6 +744,89 @@ class ProductResearchService:
                     report.unverified_fields.append("pricing_conflict")
                 if key[0] == "plan_limit" and "plan_limit_conflict" not in report.unverified_fields:
                     report.unverified_fields.append("plan_limit_conflict")
+
+    def research_topic(self, query: str) -> ProductResearchReport:
+        """Collect diverse public context for a broad topic without inventing a product identity."""
+        query = _clean_text(query)
+        identity = ProductIdentity(
+            query=query,
+            canonical_name=query,
+            official_url=None,
+            official_domain=None,
+            status="topic",
+            confidence="not_applicable",
+        )
+        report = ProductResearchReport(
+            query=query,
+            status="topic_research_partial",
+            identity=identity,
+        )
+        results: list[SearchResult] = []
+        for search_query in (
+            f"{query} overview facts analysis",
+            f"{query} limitations examples current research",
+        ):
+            try:
+                results.extend(self.search_web(search_query, max_results=8))
+            except requests.RequestException as exc:
+                report.warnings.append(
+                    f"Topic search failed ({type(exc).__name__})."
+                )
+
+        seen_urls: set[str] = set()
+        seen_domains: set[str] = set()
+        for result in results:
+            if result.domain in _AGGREGATOR_HOSTS or result.url in seen_urls:
+                continue
+            if result.domain in seen_domains:
+                continue
+            seen_urls.add(result.url)
+            seen_domains.add(result.domain)
+            page, source, warning = self.fetch_public_page(result.url)
+            if warning:
+                report.warnings.append(f"{result.url}: {warning}")
+                continue
+            if page is None or source is None:
+                continue
+            report.topic_sources.append(source)
+            _, _, features = self._extract_claims(page, source)
+            for claim in features:
+                report.topic_claims.append(
+                    EvidenceClaim(
+                        category="topic_context",
+                        claim_text=claim.claim_text,
+                        matched_values=[],
+                        plan=None,
+                        source_url=claim.source_url,
+                        checked_at=claim.checked_at,
+                        source_type="secondary_research",
+                        status="secondary_source_claim",
+                    )
+                )
+            if len(report.topic_sources) >= min(self.max_pages, 6):
+                break
+
+        report.secondary_search_results = results[:10]
+        report.unverified_fields.extend(
+            ["product_identity", "product_pricing", "product_plan_limits"]
+        )
+        report.warnings.append(
+            "Topic mode: no single official product identity was established. "
+            "Do not attach prices, plan limits or product-specific features to a guessed tool."
+        )
+        if not report.topic_sources:
+            report.status = "topic_research_failed"
+            report.warnings.append(
+                "No readable public topic sources were retrieved; do not generate a factual script."
+            )
+        elif len(report.topic_sources) < 3:
+            report.status = "topic_research_partial"
+            report.warnings.append(
+                "Fewer than three independent topic sources were retrieved; coverage is incomplete."
+            )
+        else:
+            report.status = "topic_research_ready"
+        return report
 
     def research_product(self, query: str) -> ProductResearchReport:
         identity = self.resolve_product_identity(query)
