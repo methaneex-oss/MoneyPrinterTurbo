@@ -752,11 +752,11 @@ class ProductResearchService:
                         allow_redirects=False,
                         stream=True,
                     )
-                except requests.RequestException as exc:
+                except (requests.RequestException, OSError) as exc:
                     return None, None, f"Page fetch failed ({type(exc).__name__})."
             else:
                 response = None
-                last_error: requests.RequestException | None = None
+                last_error: requests.RequestException | OSError | None = None
                 # Try only addresses returned by this one validated DNS lookup.
                 # Never fall back to the hostname or permit a second DNS lookup.
                 for address in addresses:
@@ -765,7 +765,7 @@ class ProductResearchService:
                             current, host, address, port, parsed.scheme
                         )
                         break
-                    except requests.RequestException as exc:
+                    except (requests.RequestException, OSError) as exc:
                         last_error = exc
                 if response is None:
                     error_name = type(last_error).__name__ if last_error else "ConnectionError"
