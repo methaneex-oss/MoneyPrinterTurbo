@@ -44,6 +44,8 @@ class RenderBackend(Protocol):
         progress_callback: Callable[[float], None] | None = None,
         local_video_zoom: bool = False,
         local_video_zoom_amount: float = 0.06,
+        solo_stack_presenter_enabled: bool = False,
+        presenter_direction: dict | None = None,
     ) -> str: ...
 
     def generate_video(
