@@ -1116,6 +1116,16 @@ class ProductResearchService:
                     asset["download_warning"] = "Image could not be decoded safely."
                     warnings_out.append(f"{url}: image failed safe decoding.")
                     continue
+                expected_mime_types = {
+                    "PNG": {"image/png"},
+                    "JPEG": {"image/jpeg", "image/jpg"},
+                    "WEBP": {"image/webp"},
+                }
+                if content_type not in expected_mime_types[image_format]:
+                    asset["download_status"] = "blocked_mime_mismatch"
+                    asset["download_warning"] = "Declared media type does not match the decoded image format."
+                    warnings_out.append(f"{url}: declared media type did not match image format.")
+                    continue
                 extension = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}[image_format]
                 filename = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24] + extension
                 output_path = target_dir / filename
