@@ -34,6 +34,7 @@ from app.services import (
     ofox,
     render_backend,
     sonilo,
+    solo_stack_director,
     solo_stack_policy,
     subtitle,
     task_artifacts,
@@ -1203,6 +1204,17 @@ def generate_final_videos(
         # 每条视频占 50% 进度中的一份，合成与最终编码各占一半。片段处理是
         # 合成里最耗时的部分，逐段推进这一半的进度。
         combine_share = 50 / params.video_count / 2
+        presenter_options = {}
+        if (
+            bool(config.app.get("solo_stack_mode", False))
+            and bool(config.app.get("solo_stack_presenter_enabled", True))
+        ):
+            presenter_options = {
+                "solo_stack_presenter_enabled": True,
+                "presenter_direction": solo_stack_director.plan_performance(
+                    video_script, params.video_subject
+                ),
+            }
         _render_backend.combine_videos(
             combined_video_path=combined_video_path,
             video_paths=downloaded_videos,
@@ -1220,6 +1232,7 @@ def generate_final_videos(
                 task_id, _progress, _progress + combine_share
             ),
             **batch_options,
+            **presenter_options,
         )
         if allocate_batch_materials:
             selected_sources = list(dict.fromkeys(used_video_paths))
