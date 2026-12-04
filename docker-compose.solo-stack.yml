@@ -1,0 +1,35 @@
+name: solo-stack
+
+services:
+  webui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: solo-stack-webui
+    init: true
+    environment:
+      MPT_HOME: /data/MoneyPrinterTurbo
+      PYTHONPATH: /MoneyPrinterTurbo
+      HF_HOME: /data/MoneyPrinterTurbo/model-cache/huggingface
+      TORCH_HOME: /data/MoneyPrinterTurbo/model-cache/torch
+      OLLAMA_MODELS: /data/MoneyPrinterTurbo/model-cache/ollama
+      XDG_CACHE_HOME: /data/MoneyPrinterTurbo/cache
+      STREAMLIT_SERVER_HEADLESS: "true"
+    volumes:
+      - ${MPT_DATA_DIR:-./data}:/data/MoneyPrinterTurbo
+    ports:
+      # Bind to host loopback only. Use SSH forwarding or a private VPN for remote access.
+      - "127.0.0.1:8501:8501"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4).read()"
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 60s
