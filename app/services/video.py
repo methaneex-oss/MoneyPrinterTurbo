@@ -2179,6 +2179,8 @@ def _smooth_zoom_video_clip(clip, zoom_amount: float):
     source_fps = getattr(clip, "fps", None)
     if source_fps:
         zoomed = zoomed.with_fps(source_fps)
+    if getattr(clip, "audio", None) is not None:
+        zoomed = zoomed.with_audio(clip.audio)
     return zoomed
 
 
