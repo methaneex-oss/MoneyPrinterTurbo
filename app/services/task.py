@@ -34,6 +34,7 @@ from app.services import (
     sonilo,
     subtitle,
     solo_stack_policy,
+    solo_stack_research,
     task_artifacts,
     twelvelabs,
     useapi,
@@ -373,6 +374,30 @@ def _stage_progress_reporter(task_id: str, stage_start: float, stage_end: float)
 
 def generate_script(task_id, params):
     logger.info("\n\n## generating video script")
+    research = None
+    research_prompt = ""
+    if solo_stack_policy.enabled():
+        try:
+            research = solo_stack_research.research_product(
+                params.video_subject,
+                output_dir=utils.task_dir(task_id),
+            )
+            task_artifacts.write_solo_stack_research(task_id, research)
+            research_prompt = solo_stack_research.build_research_prompt_context(research)
+        except Exception as exc:
+            logger.exception(
+                f"Solo Stack official research failed before script generation, task_id: {task_id}"
+            )
+            _mark_task_failed(
+                task_id,
+                "research",
+                f"Official product research failed ({type(exc).__name__}); no script was generated.",
+            )
+            return None
+
+    script_prompt = str(params.video_script_prompt or "")
+    if research_prompt:
+        script_prompt = f"{script_prompt}\\n\\n{research_prompt}".strip()
     video_script = params.video_script.strip()
     if not video_script:
         if solo_stack_policy.enabled():
@@ -384,11 +409,37 @@ def generate_script(task_id, params):
             video_subject=params.video_subject,
             language=params.video_language,
             paragraph_number=params.paragraph_number,
-            video_script_prompt=params.video_script_prompt,
+            video_script_prompt=script_prompt,
             custom_system_prompt=params.custom_system_prompt,
         )
     else:
         logger.debug(f"video script: \n{video_script}")
+
+    if research is not None:
+        unsupported = solo_stack_research.audit_numeric_claims(video_script, research)
+        if unsupported and not params.video_script.strip():
+            correction_prompt = (
+                f"{script_prompt}\\n\\n"
+                "CORRECTION REQUIRED: remove or explicitly qualify these unsupported "
+                f"price/limit claims: {', '.join(unsupported)}. Only retain numeric "
+                "prices or plan limits that appear in the supplied official evidence."
+            )
+            video_script = llm.generate_script(
+                video_subject=params.video_subject,
+                language=params.video_language,
+                paragraph_number=params.paragraph_number,
+                video_script_prompt=correction_prompt,
+                custom_system_prompt=params.custom_system_prompt,
+            )
+            unsupported = solo_stack_research.audit_numeric_claims(video_script, research)
+        if unsupported:
+            _mark_task_failed(
+                task_id,
+                "research",
+                "Script contains price or plan-limit values absent from retrieved official evidence: "
+                + ", ".join(unsupported),
+            )
+            return None
 
     if not video_script:
         _mark_task_failed(task_id, "script", "failed to generate video script")
@@ -452,6 +503,9 @@ def save_script_data(task_id, video_script, video_terms, params):
         "search_terms": video_terms,
         "params": params,
     }
+    research = task_artifacts.read_solo_stack_research(task_id)
+    if research is not None:
+        script_data["solo_stack_research"] = research
     task_artifacts.write_script_data(task_id, script_data)
 
 
