@@ -853,7 +853,7 @@ def _safe_load_task_script(task_path):
 def _safe_task_source_url(value, *, https_only=False):
     if (
         not isinstance(value, str) or not value.strip()
-        or re.search(r"[\\x00-\\x20\\x7f]", value)
+        or re.search(r"[\x00-\x20\x7f]", value)
     ):
         return ""
     try:
