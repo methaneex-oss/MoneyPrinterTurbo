@@ -975,6 +975,59 @@ def _fit_clip_to_canvas(
     ).with_duration(clip.duration)
 
 
+def _write_scene_timeline_manifest(
+    combined_video_path: str,
+    processed_clips: list,
+    source_groups: dict[str, str] | None,
+    max_duration: float,
+) -> str:
+    """Atomically persist post-transition clip boundaries, clipped to output duration."""
+    timeline_segments = []
+    timeline_cursor = 0.0
+    for clip_index, processed_clip in enumerate(processed_clips):
+        if timeline_cursor >= max_duration:
+            break
+        clip_duration = float(processed_clip.duration)
+        source_file = processed_clip.source_file_path
+        segment_end = min(timeline_cursor + clip_duration, max_duration)
+        if segment_end <= timeline_cursor:
+            continue
+        timeline_segments.append({
+            "clip_index": clip_index,
+            "source_file": os.path.basename(source_file),
+            "scene": (source_groups or {}).get(source_file, ""),
+            "start_seconds": timeline_cursor,
+            "end_seconds": segment_end,
+            "duration_seconds": segment_end - timeline_cursor,
+        })
+        timeline_cursor = segment_end
+    timeline_path = combined_video_path + ".timeline.json"
+    timeline_directory = os.path.dirname(timeline_path) or "."
+    os.makedirs(timeline_directory, exist_ok=True)
+    timeline_temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=timeline_directory,
+            prefix=".timeline-",
+            suffix=".tmp",
+            delete=False,
+        ) as timeline_file:
+            json.dump(
+                {"segments": timeline_segments, "duration_seconds": timeline_cursor},
+                timeline_file,
+                ensure_ascii=False,
+                indent=2,
+            )
+            timeline_temp_path = timeline_file.name
+        os.replace(timeline_temp_path, timeline_path)
+    finally:
+        if timeline_temp_path and os.path.exists(timeline_temp_path):
+            os.remove(timeline_temp_path)
+    return timeline_path
+
+
 def combine_videos(
     combined_video_path: str,
     video_paths: List[str],
@@ -1311,42 +1364,9 @@ def combine_videos(
             f"looped {len(processed_clips)-len(base_clips)} clips"
         )
      
-    # Persist the exact post-transition clip order and timeline. Final-file QA
-    # uses this manifest to verify the rendered timeline against each source scene,
-    # rather than assuming that the original download order survived editing.
-    timeline_segments = []
-    timeline_cursor = 0.0
-    for clip_index, processed_clip in enumerate(processed_clips):
-        clip_duration = float(processed_clip.duration)
-        source_file = processed_clip.source_file_path
-        timeline_segments.append({
-            "clip_index": clip_index,
-            "source_file": os.path.basename(source_file),
-            "scene": (source_groups or {}).get(source_file, ""),
-            "start_seconds": timeline_cursor,
-            "end_seconds": timeline_cursor + clip_duration,
-            "duration_seconds": clip_duration,
-        })
-        timeline_cursor += clip_duration
-    timeline_path = combined_video_path + ".timeline.json"
-    timeline_directory = os.path.dirname(timeline_path) or "."
-    os.makedirs(timeline_directory, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        dir=timeline_directory,
-        prefix=".timeline-",
-        suffix=".tmp",
-        delete=False,
-    ) as timeline_file:
-        json.dump(
-            {"segments": timeline_segments, "duration_seconds": timeline_cursor},
-            timeline_file,
-            ensure_ascii=False,
-            indent=2,
-        )
-        timeline_temp_path = timeline_file.name
-    os.replace(timeline_temp_path, timeline_path)
+    _write_scene_timeline_manifest(
+        combined_video_path, processed_clips, source_groups, audio_duration
+    )
 
     # merge video clips progressively, avoid loading all videos at once to avoid memory overflow
     logger.info("starting clip merging process")
