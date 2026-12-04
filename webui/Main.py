@@ -6612,6 +6612,10 @@ def _render_video_settings(panel, params):
                         key="local_video_zoom_amount",
                     )
 
+            # Solo Stack's hook/verdict/CTA presenter placement depends on the
+            # narration order. Keep script-matched media enabled in this mode.
+            if solo_stack_mode:
+                st.session_state["match_materials_to_script"] = True
             # 文案顺序匹配会从关键词生成到最终合成全程保持叙事顺序，因此开启时
             # 顺序拼接是唯一符合实际执行逻辑的选项。同步控件值可避免界面仍显示
             # “随机拼接”，同时保留用户原选择，关闭后自动恢复。
@@ -6637,6 +6641,11 @@ def _render_video_settings(panel, params):
                 help=tr("Match Materials to Script Order Help"),
                 key="match_materials_to_script",
                 on_change=sync_script_order_concat_mode,
+                disabled=solo_stack_mode,
+                help=(
+                    "Solo Stack keeps script-matched scene order enabled so the "
+                    "presenter stays on the hook, verdict and CTA beats."
+                ) if solo_stack_mode else tr("Match Materials to Script Order Help"),
             )
             _set_runtime_config(
                 "app",
