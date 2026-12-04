@@ -12,7 +12,7 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from app.services import task as tm
-from app.models.schema import MaterialInfo, VideoParams
+from app.models.schema import MaterialInfo, VideoParams, VideoTermsParams
 from app.services.state import MemoryState, RedisState
 from app.utils import utils
 
@@ -38,6 +38,7 @@ class TestTaskService(unittest.TestCase):
     def test_solo_stack_defaults_to_script_matched_visuals_and_english_voice(self):
         params = VideoParams(video_subject="Solo Stack")
         self.assertTrue(params.match_materials_to_script)
+        self.assertTrue(VideoTermsParams().match_materials_to_script)
         self.assertEqual(params.voice_name, "en-US-AriaNeural-Female")
 
     def test_is_task_busy_covers_generation_and_cross_posting(self):
