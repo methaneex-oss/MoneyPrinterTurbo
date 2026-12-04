@@ -186,6 +186,8 @@ class TestTaskService(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as task_directory,
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
+            patch.dict(os.environ, {"SOLO_STACK_RESEARCH_ENABLED": "1"}),
             patch.object(tm.utils, "task_dir", return_value=task_directory),
             patch.object(
                 tm.product_research,
@@ -231,6 +233,8 @@ class TestTaskService(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as task_directory,
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
+            patch.dict(os.environ, {"SOLO_STACK_RESEARCH_ENABLED": "1"}),
             patch.object(tm.utils, "task_dir", return_value=task_directory),
             patch.object(
                 tm.product_research,
@@ -257,6 +261,8 @@ class TestTaskService(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as task_directory,
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
+            patch.dict(os.environ, {"SOLO_STACK_RESEARCH_ENABLED": "1"}),
             patch.object(tm.utils, "task_dir", return_value=task_directory),
             patch.object(
                 tm.product_research,
