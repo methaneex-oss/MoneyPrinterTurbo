@@ -6,7 +6,7 @@ The pipeline is topic-agnostic. It compares actual video frames with the exact n
 
 ## Configure a local vision model
 
-No paid vision provider is required. Run an OpenAI-compatible local vision endpoint (for example Ollama with a vision-capable model) and set these environment variables in the Colab runtime before starting the app:
+Use an OpenAI-compatible local vision endpoint (for example Ollama with a vision-capable model), or the zero-priced but rate-limited OpenRouter Nemotron free route. The Colab notebook prefers local LLaVA when its optional GPU setup succeeds; otherwise it uses the free OpenRouter model when an OpenRouter key is already present in the saved configuration. Set the matching environment variables before starting the app:
 
 ```bash
 export SOLO_STACK_VISION_VERIFY=1
@@ -16,6 +16,13 @@ export SOLO_STACK_VISION_MODEL=llava
 ```
 
 Use a model that supports image inputs through the OpenAI-compatible chat-completions API. The model name above is an example; install and configure the model separately. Do not put credentials in the notebook or commit them.
+
+For the free OpenRouter option, use `SOLO_STACK_VISION_BASE_URL=https://openrouter.ai/api/v1`,
+`SOLO_STACK_VISION_MODEL=nvidia/nemotron-3.5-super-vl:free`, and the existing
+OpenRouter key as `SOLO_STACK_VISION_API_KEY`. OpenRouter currently lists this
+model as zero-priced for input/output, but free endpoints are rate-limited. If
+the endpoint refuses or rate-limits a verification request, the verifier fails
+closed rather than accepting unverified footage.
 
 When enabled, three frames are sampled from each downloaded stock candidate. The model returns a scene-match score and a conservative visual-type hint. Candidates are rejected unless the model explicitly marks the scene as matching and reaches the configured confidence threshold (0.65). If the endpoint is unavailable or returns malformed output, verification fails closed. Stock retrieval retains backwards-compatible opt-in verification; when verification is not configured, acquired stock footage is not vision-verified and must be reviewed before publication.
 
