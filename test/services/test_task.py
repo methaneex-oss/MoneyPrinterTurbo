@@ -175,10 +175,30 @@ class TestTaskService(unittest.TestCase):
             custom_system_prompt="Only write short narration.",
         )
 
-        with patch.object(
-            tm.llm, "generate_script", return_value="生成的文案"
-        ) as generate:
+        research = MagicMock()
+        research.identity.status = "resolved"
+        research.to_dict.return_value = {
+            "status": "research_ready",
+            "query": "咖啡",
+            "identity": {"status": "resolved"},
+        }
+        research.to_prompt_context.return_value = "Official evidence: source and checked date."
+
+        with (
+            tempfile.TemporaryDirectory() as task_directory,
+            patch.object(tm.utils, "task_dir", return_value=task_directory),
+            patch.object(
+                tm.product_research,
+                "ProductResearchService",
+                return_value=MagicMock(research_product=MagicMock(return_value=research)),
+            ),
+            patch.object(
+                tm.llm, "generate_script", return_value="生成的文案"
+            ) as generate,
+        ):
             result = tm.generate_script("task-id", params)
+            report_path = Path(task_directory) / "product_research.json"
+            self.assertTrue(report_path.is_file())
 
         self.assertEqual(result, "生成的文案")
         generate.assert_called_once_with(
@@ -187,7 +207,35 @@ class TestTaskService(unittest.TestCase):
             paragraph_number=2,
             video_script_prompt="语气轻松",
             custom_system_prompt="Only write short narration.",
+            research_context="Official evidence: source and checked date.",
         )
+
+    def test_generate_script_stops_when_product_identity_is_ambiguous(self):
+        params = VideoParams(video_subject="Acme")
+        research = MagicMock()
+        research.identity.status = "ambiguous"
+        research.to_dict.return_value = {
+            "status": "identity_unresolved",
+            "query": "Acme",
+            "identity": {"status": "ambiguous"},
+        }
+
+        with (
+            tempfile.TemporaryDirectory() as task_directory,
+            patch.object(tm.utils, "task_dir", return_value=task_directory),
+            patch.object(
+                tm.product_research,
+                "ProductResearchService",
+                return_value=MagicMock(research_product=MagicMock(return_value=research)),
+            ),
+            patch.object(tm, "_mark_task_failed", return_value=None) as fail,
+            patch.object(tm.llm, "generate_script") as generate,
+        ):
+            result = tm.generate_script("ambiguous-product", params)
+
+        self.assertIsNone(result)
+        self.assertEqual(fail.call_args.args[1], "research")
+        generate.assert_not_called()
 
     def test_generate_final_videos_forwards_clip_speed_and_fit_mode(self):
         """任务编排层必须把画面速度和适配模式传给视频合成服务。"""
