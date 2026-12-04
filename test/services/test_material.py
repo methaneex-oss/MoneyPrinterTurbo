@@ -164,6 +164,10 @@ class TestMaterialTlsVerification(unittest.TestCase):
         )
         self.assertEqual(results[0].source_info["rendition"]["id"], "987")
         self.assertEqual(results[0].source_info["license_name"], "Pexels License")
+        self.assertEqual(results[0].source_info["license_url"], "https://www.pexels.com/license/")
+        self.assertFalse(results[0].source_info["attribution_required"])
+        self.assertTrue(results[0].source_info["third_party_rights_review_required"])
+        self.assertEqual(results[0].source_info["license_name"], "Pexels License")
         self.assertEqual(
             results[0].source_info["license_url"],
             "https://www.pexels.com/license/",
@@ -478,7 +482,9 @@ class TestMaterialTlsVerification(unittest.TestCase):
         self.assertIn("/v1/videos/search?", pexels_url)
         self.assertIn("orientation=portrait", pexels_url)
         self.assertIn("page_size=20", coverr_url)
-        self.assertIn("filter=is_vertical%3Atrue", coverr_url)
+        self.assertIn("is_premium%3Afalse", coverr_url)
+        self.assertIn("is_ai_generated%3Afalse", coverr_url)
+        self.assertIn("is_vertical%3Atrue", coverr_url)
         for results in (pexels_results, pixabay_results, coverr_results):
             self.assertEqual(
                 [item.url for item in results],
@@ -542,8 +548,8 @@ class TestMaterialTlsVerification(unittest.TestCase):
         config.proxy.clear()
         fake_response = SimpleNamespace(json=lambda: {"hits": []})
         cases = (
-            (material.VideoAspect.portrait, "filter=is_vertical%3Atrue"),
-            (material.VideoAspect.landscape, "filter=is_vertical%3Afalse"),
+            (material.VideoAspect.portrait, "is_vertical%3Atrue"),
+            (material.VideoAspect.landscape, "is_vertical%3Afalse"),
             (material.VideoAspect.square, None),
         )
 
@@ -2038,6 +2044,11 @@ class TestCoverrProvider(unittest.TestCase):
             item.source_info["creator"]["profile_page"],
             "https://coverr.co/creators/example",
         )
+        self.assertEqual(item.source_info["license_name"], "Coverr Stock Library License")
+        self.assertEqual(item.source_info["license_url"], "https://coverr.co/license")
+        self.assertTrue(item.source_info["attribution_required"])
+        self.assertIn("Coverr Creator", item.source_info["attribution_text"])
+        self.assertTrue(item.source_info["third_party_rights_review_required"])
         # Bearer auth + TLS verify on by default
         self.assertEqual(
             get.call_args.kwargs["headers"]["Authorization"], "Bearer coverr-key"
