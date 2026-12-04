@@ -4642,7 +4642,7 @@ def _render_settings_dialog():
                     ),
                 )
                 if upload_post_platforms != app_settings.get(
-                    "upload_post_platforms", ["tiktok", "instagram"]
+                    "upload_post_platforms", ["youtube", "instagram"]
                 ):
                     _set_runtime_config(
                         "app", "upload_post_platforms", upload_post_platforms
