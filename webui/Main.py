@@ -2196,6 +2196,8 @@ def _render_material_source_provenance(task_id):
                 st.warning(f"License restrictions: {', '.join(str(item) for item in restrictions)}")
             if record.get("third_party_rights_review_required") is True:
                 st.warning("Check any people, trademarks, logos or other third-party rights shown in this asset.")
+            if record.get("rights_eligible_for_auto_use") is False:
+                st.warning("This asset was not automatically cleared for use.")
 
             retrieved_at = record.get("source_retrieved_at")
             if isinstance(retrieved_at, str) and retrieved_at.strip():
