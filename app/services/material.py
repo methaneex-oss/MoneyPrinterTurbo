@@ -178,7 +178,10 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
 
     license_name = source.get("license_name")
     license_url = _safe_public_url(source.get("license_url"))
-    if isinstance(license_name, str) and license_name.strip():
+    if (
+        isinstance(license_name, str) and license_name.strip()
+        and not re.search(r"[\\x00-\\x1f\\x7f-\\x9f]", license_name)
+    ):
         record["license_name"] = license_name.strip()[:160]
     if license_url and urlsplit(license_url).scheme == "https":
         record["license_url"] = license_url
