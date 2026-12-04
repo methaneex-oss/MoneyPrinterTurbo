@@ -8522,19 +8522,12 @@ def _render_audio_settings(panel, params):
             elif selected_tts_server == "voxcpm":
                 filtered_voices = voice.get_voxcpm_voices()
             else:
-                # 获取Azure的声音列表
+                # Only recognized Edge TTS preset names are exposed in free-only mode.
                 all_voices = voice.get_all_azure_voices(filter_locals=None)
-
-                # 根据选择的TTS服务器筛选声音
-                for v in all_voices:
-                    if selected_tts_server == "azure-tts-v2":
-                        # V2版本的声音名称中包含"v2"
-                        if "V2" in v:
-                            filtered_voices.append(v)
-                    else:
-                        # V1版本的声音名称中不包含"v2"
-                        if "V2" not in v:
-                            filtered_voices.append(v)
+                filtered_voices = [
+                    name for name in all_voices
+                    if solo_stack_policy.is_free_edge_voice(name)
+                ]
 
             def _friendly(v):
                 if voice.is_no_voice(v):
