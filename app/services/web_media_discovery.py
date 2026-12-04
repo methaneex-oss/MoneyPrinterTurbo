@@ -20,17 +20,32 @@ from app.services.material import _get_tls_verify, _matches_video_aspect
 
 _COMMONS_API = "https://commons.wikimedia.org/w/api.php"
 _DURATION = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d+))?")
+_ISO_DURATION = re.compile(
+    r"^PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$",
+    re.IGNORECASE,
+)
 
 
 def _duration_seconds(value: str) -> float | None:
-    match = _DURATION.fullmatch(str(value or "").strip())
+    raw = str(value or "").strip()
+    iso = _ISO_DURATION.fullmatch(raw)
+    if iso:
+        hours, minutes, seconds = (float(part or 0) for part in iso.groups())
+        total = hours * 3600 + minutes * 60 + seconds
+        return total if total > 0 else None
+    match = _DURATION.fullmatch(raw)
     if not match:
-        return None
+        try:
+            numeric = float(raw)
+            return numeric if numeric > 0 else None
+        except (TypeError, ValueError, OverflowError):
+            return None
     hours = int(match.group(1) or 0)
     minutes = int(match.group(2) or 0)
     seconds = int(match.group(3) or 0)
     fraction = float("0." + (match.group(4) or "0"))
-    return hours * 3600 + minutes * 60 + seconds + fraction
+    total = hours * 3600 + minutes * 60 + seconds + fraction
+    return total if total > 0 else None
 
 
 def search_videos_wikimedia_commons(
@@ -105,8 +120,9 @@ class _OfficialPageParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.title_parts: list[str] = []
         self.in_title = False
-        self.media: list[tuple[str, int | None, int | None]] = []
+        self.media: list[tuple[str, int | None, int | None, float | None]] = []
         self.video_size: tuple[int | None, int | None] = (None, None)
+        self.video_duration: float | None = None
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
@@ -117,20 +133,28 @@ class _OfficialPageParser(HTMLParser):
                 _positive_int(values.get("width")),
                 _positive_int(values.get("height")),
             )
+            self.video_duration = _duration_seconds(
+                values.get("duration") or values.get("data-duration") or ""
+            )
             src = values.get("src")
             if src:
-                self.media.append((src, *self.video_size))
+                self.media.append((src, *self.video_size, self.video_duration))
         elif tag == "source":
             src = values.get("src")
             mime = str(values.get("type", "")).lower()
             if src and (not mime or mime in {"video/mp4", "video/quicktime"}):
-                self.media.append((src, *self.video_size))
-        elif tag == "meta" and values.get("property", "").lower() in {
-            "og:video", "og:video:url", "og:video:secure_url"
-        }:
-            src = values.get("content")
-            if src:
-                self.media.append((src, *self.video_size))
+                self.media.append((src, *self.video_size, self.video_duration))
+        elif tag == "meta":
+            key = str(
+                values.get("property") or values.get("name") or values.get("itemprop") or ""
+            ).lower()
+            content = values.get("content", "")
+            if key in {"og:video:duration", "video:duration", "duration"}:
+                self.video_duration = _duration_seconds(content)
+            if key in {"og:title", "twitter:title", "og:description", "description"} and content:
+                self.title_parts.append(str(content))
+            if key in {"og:video", "og:video:url", "og:video:secure_url"} and content:
+                self.media.append((content, *self.video_size, self.video_duration))
 
     def handle_endtag(self, tag):
         if tag == "title":
@@ -192,21 +216,26 @@ def search_videos_official_pages(
         searchable = " ".join([page_url, *parser.title_parts]).lower()
         if terms and not any(term in searchable for term in terms):
             continue
-        for source_url, width, height in parser.media:
+        for source_url, width, height, duration in parser.media:
             media_url = urljoin(page_url, source_url)
             media = urlsplit(media_url)
+            # Never fabricate duration or dimensions. The downloader's clip
+            # selection depends on real metadata; unknown duration is not evidence
+            # that a clip satisfies the requested minimum.
             if (
                 media.scheme != "https"
                 or not media.hostname
                 or (media.hostname.lower() != page_host and media.hostname.lower() not in allowed_hosts)
                 or not media.path.lower().endswith(".mp4")
                 or not _matches_video_aspect(width, height, aspect)
+                or duration is None
+                or duration < minimum_duration
             ):
                 continue
             results.append(MaterialInfo(
                 provider="official_product_page",
                 url=media_url,
-                duration=max(1, int(minimum_duration)),
+                duration=int(duration),
                 source_info={
                     "provider": "official_product_page",
                     "search_term": search_term,
