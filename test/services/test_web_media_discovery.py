@@ -8,6 +8,27 @@ from app.services import web_media_discovery as discovery
 
 
 class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
+    def test_license_metadata_flags_restrictive_terms_for_review(self):
+        self.assertEqual(
+            discovery._license_restrictions("CC BY-NC-SA 4.0"),
+            ["noncommercial", "share_alike"],
+        )
+        self.assertEqual(
+            discovery._license_restrictions("CC BY-ND 4.0"),
+            ["no_derivatives"],
+        )
+        self.assertEqual(
+            discovery._license_rights_status(
+                "CC BY-NC 4.0",
+                "https://creativecommons.org/licenses/by-nc/4.0/",
+            ),
+            "license_restrictions_require_review",
+        )
+        self.assertEqual(
+            discovery._license_rights_status("", ""),
+            "rights_review_required",
+        )
+
     def test_duration_parser(self):
         self.assertEqual(discovery._duration_seconds("0:00:12.500"), 12.5)
         self.assertEqual(discovery._duration_seconds("1:02:03"), 3723)
