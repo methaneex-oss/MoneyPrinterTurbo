@@ -328,6 +328,36 @@ class TestProductResearchEvidence(unittest.TestCase):
         self.assertEqual(metadata["modified_at"], "2020-02-01T00:00:00+00:00")
         self.assertEqual(metadata["freshness_status"], "older_than_365_days")
 
+    def test_prompt_context_preserves_source_freshness_and_corroboration(self):
+        claim = EvidenceClaim(
+            "topic_context",
+            "Acme supports team collaboration.",
+            [],
+            None,
+            "https://example.com/article",
+            "2026-12-04T00:00:00Z",
+            "secondary_research",
+            status="repeated_across_domains",
+            source_role="external_secondary",
+            source_freshness_status="within_90_days",
+            source_published_at="2026-11-20T00:00:00+00:00",
+            corroboration_count=2,
+            corroborating_domains=["example.com", "example.org"],
+        )
+        report = ProductResearchReport(
+            query="Acme",
+            status="topic_research_ready",
+            identity=ProductIdentity(
+                "Acme", "Acme", None, None, "topic", "not_applicable"
+            ),
+            topic_claims=[claim],
+        )
+        context = report.to_prompt_context()
+        self.assertIn("role=external_secondary", context)
+        self.assertIn("freshness=within_90_days", context)
+        self.assertIn("corroboration=2", context)
+        self.assertIn("example.com,example.org", context)
+
     def test_topic_claim_corroboration_requires_exact_text_across_distinct_domains(self):
         claims = [
             EvidenceClaim(
