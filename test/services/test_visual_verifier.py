@@ -176,6 +176,31 @@ class TestVisualVerifier(unittest.TestCase):
         self.assertEqual(result.score, 0.0)
 
 
+    def test_video_scene_uses_shared_scene_verification_request(self):
+        expected = visual_verifier.VisualMatch(
+            True, 0.9, "Frames depict the requested scene.", verifier="local-vision"
+        )
+        with patch.dict("os.environ", {
+            "SOLO_STACK_VISION_VERIFY": "1",
+            "SOLO_STACK_VISION_MODEL": "local-vision",
+        }, clear=True), patch.object(
+            visual_verifier, "_sample_video_frames", return_value=["encoded-frame"]
+        ), patch.object(
+            visual_verifier, "_request_scene_verdict", return_value=expected
+        ) as request:
+            result = visual_verifier.verify_video_scene(
+                "/tmp/retrieved.mp4", "robotic arm assembling a device"
+            )
+
+        self.assertIs(result, expected)
+        request.assert_called_once()
+        self.assertEqual(request.call_args.args[0], ["encoded-frame"])
+        self.assertEqual(
+            request.call_args.args[1], "robotic arm assembling a device"
+        )
+        self.assertIn("retrieved stock video", request.call_args.kwargs["review_context"])
+
+
 
 if __name__ == "__main__":
     unittest.main()
