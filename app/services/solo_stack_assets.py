@@ -66,6 +66,10 @@ def _load_manifest(project_dir: Path) -> dict:
         raise SoloStackAssetError("Unsupported Solo Stack manifest schema.")
     if not isinstance(payload.get("assets"), list) or not isinstance(payload.get("evidence"), list):
         raise SoloStackAssetError("Malformed Solo Stack manifest collections.")
+    if "rights" not in payload:
+        payload["rights"] = []
+    if not isinstance(payload.get("rights"), list):
+        raise SoloStackAssetError("Malformed Solo Stack rights collection.")
     return payload
 
 
@@ -102,7 +106,7 @@ def register_asset(
     """Copy one genuine local capture into the episode library and record provenance."""
     asset_id = _safe_name(asset_id)
     product = _safe_product(product)
-    if asset_type not in {"screenshot", "screen_recording", "demo_media", "logo"}:
+    if asset_type not in {"screenshot", "screen_recording", "demo_media", "logo", "stock_b_roll"}:
         raise SoloStackAssetError("Unsupported asset type.")
     source = Path(source_path)
     if source.is_symlink() or not source.is_file():
@@ -127,7 +131,7 @@ def register_asset(
         except Exception as exc:
             raise SoloStackAssetError("Image asset is not a valid decodable image.") from exc
     elif suffix in video_suffixes:
-        if asset_type not in {"screen_recording", "demo_media"}:
+        if asset_type not in {"screen_recording", "demo_media", "stock_b_roll"}:
             raise SoloStackAssetError(
                 "Video files must be registered as screen_recording or demo_media assets."
             )
@@ -143,6 +147,8 @@ def register_asset(
         except ValueError as exc:
             raise SoloStackAssetError("captured_at must be an ISO date (YYYY-MM-DD).") from exc
     source_url = validate_source_url(source_url)
+    if asset_type == "stock_b_roll" and source_url is None:
+        raise SoloStackAssetError("Third-party B-roll requires its original source URL.")
     if not isinstance(notes, str) or len(notes) > 2000 or _CONTROL.search(notes):
         raise SoloStackAssetError("Notes must be plain text of at most 2,000 characters.")
     project = Path(project_dir).resolve()
@@ -347,6 +353,167 @@ def evidence_for_products(
         })
     return result
 
+
+
+
+def record_media_rights(
+    project_dir: str | Path,
+    *,
+    asset_id: str,
+    license_name: str | None,
+    license_url: str | None,
+    attribution: str,
+    restrictions: str,
+    checked_at: str,
+    operator_confirmed: bool = False,
+    confirmed_at: str | None = None,
+) -> dict:
+    """Record third-party B-roll terms; publication eligibility fails closed.
+
+    A provider name or public download URL is not a licence. Eligibility is
+    granted only after the operator records a specific licence URL, attribution
+    and restrictions, then explicitly confirms review. This is an operator
+    attestation, not a legal opinion or independent rights verification.
+    """
+    asset_id = _safe_name(asset_id)
+    try:
+        date.fromisoformat(checked_at)
+    except (TypeError, ValueError) as exc:
+        raise SoloStackAssetError("checked_at must be an ISO date (YYYY-MM-DD).") from exc
+
+    project = Path(project_dir).resolve()
+    manifest = _load_manifest(project)
+    asset = next(
+        (item for item in manifest["assets"]
+         if isinstance(item, dict) and item.get("asset_id") == asset_id),
+        None,
+    )
+    if asset is None:
+        raise SoloStackAssetError("B-roll asset ID was not found.")
+    if asset.get("asset_type") != "stock_b_roll":
+        raise SoloStackAssetError("Rights records are only accepted for stock_b_roll assets.")
+    if not verify_asset(project, asset_id):
+        raise SoloStackAssetError("B-roll asset failed integrity verification.")
+    source_url = validate_source_url(asset.get("source_url"))
+    if source_url is None:
+        raise SoloStackAssetError("B-roll asset has no original source URL.")
+
+    if license_name is not None and (
+        not isinstance(license_name, str) or len(license_name.strip()) > 160
+        or _CONTROL.search(license_name)
+    ):
+        raise SoloStackAssetError("license_name must be plain text of at most 160 characters.")
+    if license_url is not None:
+        license_url = validate_source_url(license_url)
+        if urlsplit(license_url).scheme != "https":
+            raise SoloStackAssetError("Licence URL must use HTTPS.")
+    for field_name, field_value in (
+        ("attribution", attribution), ("restrictions", restrictions)
+    ):
+        if (
+            not isinstance(field_value, str) or len(field_value) > 2000
+            or _CONTROL.search(field_value)
+        ):
+            raise SoloStackAssetError(
+                f"{field_name} must be plain text of at most 2,000 characters."
+            )
+
+    normalized_license = (license_name or "").strip()
+    has_terms = bool(
+        normalized_license
+        and normalized_license.casefold() not in {"unknown", "not identified", "unverified"}
+        and license_url
+        and attribution.strip()
+        and restrictions.strip()
+    )
+    if operator_confirmed and not has_terms:
+        raise SoloStackAssetError(
+            "Cannot confirm publication eligibility without a named licence, HTTPS licence URL, attribution and restrictions."
+        )
+    if operator_confirmed:
+        try:
+            date.fromisoformat(confirmed_at)
+        except (TypeError, ValueError) as exc:
+            raise SoloStackAssetError(
+                "confirmed_at must be an ISO date when operator_confirmed is true."
+            ) from exc
+        rights_state = "operator_reviewed"
+    else:
+        confirmed_at = None
+        rights_state = "pending_review"
+
+    record = {
+        "asset_id": asset_id,
+        "asset_sha256": asset["sha256"],
+        "source_url": source_url,
+        "license_name": normalized_license or "Unknown",
+        "license_url": license_url,
+        "attribution": attribution.strip(),
+        "restrictions": restrictions.strip(),
+        "checked_at": checked_at,
+        "rights_state": rights_state,
+        "operator_confirmed": bool(operator_confirmed),
+        "confirmed_at": confirmed_at,
+        "eligible_for_publication": rights_state == "operator_reviewed",
+    }
+    manifest["rights"] = [
+        item for item in manifest["rights"]
+        if not isinstance(item, dict) or item.get("asset_id") != asset_id
+    ]
+    manifest["rights"].append(record)
+    _save_manifest(project, manifest)
+    return record
+
+
+def media_rights_for_asset(project_dir: str | Path, asset_id: str) -> dict | None:
+    """Return current rights metadata; stale/missing/tampered assets are ineligible."""
+    asset_id = _safe_name(asset_id)
+    project = Path(project_dir).resolve()
+    manifest = _load_manifest(project)
+    asset = next(
+        (item for item in manifest["assets"]
+         if isinstance(item, dict) and item.get("asset_id") == asset_id),
+        None,
+    )
+    if asset is None or asset.get("asset_type") != "stock_b_roll":
+        return None
+    record = next(
+        (item for item in manifest["rights"]
+         if isinstance(item, dict) and item.get("asset_id") == asset_id),
+        None,
+    )
+    if record is None:
+        return None
+    intact = verify_asset(project, asset_id)
+    same_digest = record.get("asset_sha256") == asset.get("sha256")
+    same_source = record.get("source_url") == asset.get("source_url")
+    eligible = bool(
+        intact and same_digest and same_source
+        and record.get("rights_state") == "operator_reviewed"
+        and record.get("operator_confirmed") is True
+        and record.get("license_name")
+        and record.get("license_url")
+        and record.get("attribution")
+        and record.get("restrictions")
+    )
+    return {**record, "eligible_for_publication": eligible}
+
+
+def publication_eligible_b_roll(project_dir: str | Path) -> list[dict]:
+    """Return only intact third-party B-roll with an explicit operator review."""
+    project = Path(project_dir).resolve()
+    manifest = _load_manifest(project)
+    eligible = []
+    for asset in manifest["assets"]:
+        if not isinstance(asset, dict) or asset.get("asset_type") != "stock_b_roll":
+            continue
+        asset_id = asset.get("asset_id")
+        if not isinstance(asset_id, str):
+            continue
+        rights = media_rights_for_asset(project, asset_id)
+        if rights and rights["eligible_for_publication"]:
+            eligible.append({**asset, "rights": rights, "path": str((project / asset["file"]).resolve())})
+    return eligible
 
 def verify_asset(project_dir: str | Path, asset_id: str) -> bool:
     """Verify stored asset bytes against their immutable manifest digest."""
