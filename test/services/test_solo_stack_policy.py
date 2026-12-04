@@ -109,4 +109,8 @@ def test_free_only_mode_defaults_to_existing_solo_stack_mode(monkeypatch):
     monkeypatch.delitem(config.app, "solo_stack_free_only", raising=False)
     assert policy.enabled()
     monkeypatch.setitem(config.app, "solo_stack_free_only", False)
+    assert policy.enabled()  # Solo Stack mode cannot disable its free-only guard.
+    monkeypatch.setitem(config.app, "solo_stack_mode", False)
     assert not policy.enabled()
+    monkeypatch.setitem(config.app, "solo_stack_free_only", True)
+    assert policy.enabled()
