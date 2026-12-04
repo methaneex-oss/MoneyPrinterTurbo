@@ -2,13 +2,15 @@ import socket
 import unittest
 from unittest.mock import Mock, patch
 
+import requests
+from requests.adapters import HTTPAdapter
+
 from app.services.product_research import (
     EvidenceClaim,
     ProductIdentity,
     ProductResearchReport,
     ProductResearchService,
     ResearchSource,
-    SearchResult,
     SearchResult,
     _PageParser,
     _SearchResultsParser,
@@ -98,7 +100,7 @@ class _FakeSession:
 
 
 class TestProductResearchHttpBoundary(unittest.TestCase):
-    @patch("app.services.product_research._resolve_public_host", return_value=True)
+    @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
     def test_search_web_parses_and_filters_search_results(self, _resolve):
         html = """
         <a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Facme.com%2Fpricing">
@@ -125,7 +127,7 @@ class TestProductResearchHttpBoundary(unittest.TestCase):
         self.assertIn("outside the resolved official domain", warning)
         self.assertFalse(session.calls)
 
-    @patch("app.services.product_research._resolve_public_host", return_value=True)
+    @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
     def test_fetch_page_records_source_hash_and_checked_time(self, _resolve):
         html = "<html><head><title>Acme Pricing</title></head><body><p>Pro costs $20 per month.</p></body></html>"
         session = _FakeSession(_FakeResponse(html, "https://acme.com/pricing"))
@@ -436,7 +438,7 @@ class TestProductResearchNetworkBoundary(unittest.TestCase):
             "https://acme.com/",
         ))
         service = ProductResearchService(session=session)
-        with patch("app.services.product_research._resolve_public_host", return_value=False):
+        with patch("app.services.product_research._resolve_public_addresses", return_value=[]):
             page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
         self.assertIsNone(page)
         self.assertIsNone(source)
@@ -449,7 +451,7 @@ class TestProductResearchNetworkBoundary(unittest.TestCase):
         redirect.headers["Location"] = "https://evil.example/collect"
         session = _FakeSession(redirect)
         service = ProductResearchService(session=session)
-        with patch("app.services.product_research._resolve_public_host", return_value=True):
+        with patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"]):
             page, source, warning = service.fetch_page(
                 "https://acme.com/pricing", "acme.com"
             )
@@ -465,7 +467,7 @@ class TestProductResearchNetworkBoundary(unittest.TestCase):
         redirect.headers["Location"] = "http://127.0.0.1/admin"
         session = _FakeSession(redirect)
         service = ProductResearchService(session=session)
-        with patch("app.services.product_research._resolve_public_host", return_value=True):
+        with patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"]):
             page, source, warning = service.fetch_public_page(
                 "https://review.example/"
             )
@@ -481,12 +483,67 @@ class TestProductResearchNetworkBoundary(unittest.TestCase):
         )
         session = _FakeSession(response)
         service = ProductResearchService(session=session, max_bytes=10)
-        with patch("app.services.product_research._resolve_public_host", return_value=True):
+        with patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"]):
             page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
         self.assertIsNone(page)
         self.assertIsNone(source)
         self.assertIn("size limit", warning)
 
+
+
+class TestPinnedAddressTransport(unittest.TestCase):
+    def test_https_pool_uses_validated_ip_but_original_tls_hostname(self):
+        from app.services.product_research import _PinnedAddressAdapter
+
+        adapter = _PinnedAddressAdapter(
+            "vendor.example", "93.184.216.34", 443, "https"
+        )
+        pool = adapter.get_connection("https://vendor.example/pricing")
+        self.assertEqual(pool.host, "93.184.216.34")
+        self.assertEqual(pool.port, 443)
+        self.assertEqual(pool.assert_hostname, "vendor.example")
+        self.assertEqual(pool.conn_kw["server_hostname"], "vendor.example")
+
+    def test_http_pool_uses_validated_ip(self):
+        from app.services.product_research import _PinnedAddressAdapter
+
+        adapter = _PinnedAddressAdapter(
+            "vendor.example", "93.184.216.34", 80, "http"
+        )
+        pool = adapter.get_connection("http://vendor.example/pricing")
+        self.assertEqual(pool.host, "93.184.216.34")
+        self.assertEqual(pool.port, 80)
+
+    def test_pinned_adapter_sets_original_host_header(self):
+        from app.services.product_research import _PinnedAddressAdapter
+        from requests import Request
+
+        adapter = _PinnedAddressAdapter(
+            "vendor.example", "93.184.216.34", 443, "https"
+        )
+        prepared = requests.Session().prepare_request(
+            Request("GET", "https://vendor.example/pricing")
+        )
+        sentinel = Mock()
+        with patch.object(HTTPAdapter, "send", return_value=sentinel) as send:
+            result = adapter.send(
+                prepared, stream=True, timeout=1, verify=True, cert=None, proxies=None
+            )
+        self.assertIs(result, sentinel)
+        self.assertEqual(prepared.headers["Host"], "vendor.example")
+        send.assert_called_once()
+
+    def test_pinned_adapter_rejects_proxy_and_origin_mismatch(self):
+        from app.services.product_research import _PinnedAddressAdapter
+        import requests
+
+        adapter = _PinnedAddressAdapter(
+            "vendor.example", "93.184.216.34", 443, "https"
+        )
+        with self.assertRaises(requests.exceptions.ProxyError):
+            adapter.get_connection("https://vendor.example/", proxies={"https": "http://proxy"})
+        with self.assertRaises(requests.exceptions.InvalidURL):
+            adapter.get_connection("https://attacker.example/")
 
 
 class TestPublicDnsResolution(unittest.TestCase):
@@ -518,7 +575,7 @@ class TestPublicDnsResolution(unittest.TestCase):
         response.headers["Content-Length"] = ""
         session = _FakeSession(response)
         service = ProductResearchService(session=session, max_bytes=10)
-        with patch("app.services.product_research._resolve_public_host", return_value=True):
+        with patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"]):
             page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
         self.assertIsNone(page)
         self.assertIsNone(source)
