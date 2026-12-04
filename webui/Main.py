@@ -2215,6 +2215,40 @@ def _render_product_research_report(task_id):
                 if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
                     st.markdown(f"[Source]({source_url})")
 
+        official_sources = report.get("official_sources", [])
+        if isinstance(official_sources, list) and official_sources:
+            st.markdown("**Official product and pricing pages**")
+            for source in official_sources:
+                if not isinstance(source, Mapping):
+                    continue
+                title = html.escape(str(source.get("title") or "Official page"))
+                url = source.get("url")
+                source_type = html.escape(str(source.get("source_type") or "official_product_page"))
+                checked = html.escape(str(source.get("checked_at") or "unknown"))
+                if isinstance(url, str) and url.startswith(("https://", "http://")):
+                    st.markdown(f"- [{title}]({url})")
+                else:
+                    st.markdown(f"- {title}")
+                st.caption(f"{source_type} · Checked {checked}")
+
+        visual_assets = report.get("official_visual_assets", [])
+        if isinstance(visual_assets, list) and visual_assets:
+            st.markdown("**Official visual assets discovered**")
+            for asset in visual_assets:
+                if not isinstance(asset, Mapping):
+                    continue
+                asset_type = html.escape(str(asset.get("asset_type") or "official_product_visual"))
+                alt = html.escape(str(asset.get("alt") or "Official product visual"))
+                asset_url = asset.get("url")
+                source_page = asset.get("source_page_url")
+                checked = html.escape(str(asset.get("checked_at") or "unknown"))
+                if isinstance(asset_url, str) and asset_url.startswith(("https://", "http://")):
+                    st.markdown(f"- **{asset_type}** — [{alt}]({asset_url})")
+                else:
+                    st.markdown(f"- **{asset_type}** — {alt}")
+                if isinstance(source_page, str) and source_page.startswith(("https://", "http://")):
+                    st.caption(f"Source page: {source_page} · Checked {checked}")
+
         topic_sources = report.get("topic_sources", [])
         if isinstance(topic_sources, list) and topic_sources:
             st.markdown("**Topic research sources**")
