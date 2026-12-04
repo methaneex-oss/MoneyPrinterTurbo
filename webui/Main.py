@@ -6422,6 +6422,20 @@ def _render_video_settings(panel, params):
                         "I own these recordings or have permission to use all included material.",
                         key="local_material_rights_confirmed",
                     )
+                    params.local_video_zoom = st.checkbox(
+                        "Apply a slow zoom to uploaded screen recordings",
+                        value=params.local_video_zoom,
+                        key="local_video_zoom",
+                    )
+                    params.local_video_zoom_amount = st.slider(
+                        "Screen-recording zoom amount",
+                        min_value=0.0,
+                        max_value=0.2,
+                        value=float(params.local_video_zoom_amount),
+                        step=0.01,
+                        disabled=not params.local_video_zoom,
+                        key="local_video_zoom_amount",
+                    )
 
             # 文案顺序匹配会从关键词生成到最终合成全程保持叙事顺序，因此开启时
             # 顺序拼接是唯一符合实际执行逻辑的选项。同步控件值可避免界面仍显示
