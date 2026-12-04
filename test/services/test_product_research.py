@@ -191,6 +191,27 @@ class TestProductResearchEvidence(unittest.TestCase):
             self.service._currency_metadata("The Pro plan costs ₦5,000 per month."),
             ("NGN", "unambiguous_symbol", None),
         )
+        self.assertEqual(
+            self.service._currency_metadata("The Pro plan costs 5,000 CAD per month."),
+            ("CAD", "explicit_code", None),
+        )
+        source = ResearchSource(
+            title="Acme Pricing",
+            url="https://acme.com/pricing",
+            domain="acme.com",
+            source_type="official_pricing",
+            checked_at="2026-12-04T12:00:00Z",
+            http_status=200,
+            content_sha256="abc",
+        )
+        page = {
+            "text": "The Pro plan costs 5,000 CAD per month.",
+            "headings": [],
+            "list_items": [],
+        }
+        pricing, _limits, _features = self.service._extract_claims(page, source)
+        self.assertEqual(pricing[0].matched_values, ["5,000 CAD"])
+        self.assertEqual(pricing[0].currency_code, "CAD")
 
     def test_currency_variants_are_not_misreported_as_conflicting_prices(self):
         report = ProductResearchReport(
