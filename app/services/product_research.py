@@ -483,6 +483,7 @@ class ProductResearchService:
             status="resolved",
             confidence="provisional_high",
             candidates=candidates[:5],
+            warnings=warnings,
         )
 
     def fetch_page(self, url: str, official_domain: str) -> tuple[dict[str, Any] | None, ResearchSource | None, str | None]:
@@ -499,6 +500,9 @@ class ProductResearchService:
         final_url = _canonical_url(response.url)
         if not _safe_public_url(final_url) or not _same_site(_host(final_url), official_domain):
             return None, None, "Rejected redirect outside the resolved official domain."
+        content_length = response.headers.get("Content-Length", "")
+        if content_length.isdigit() and int(content_length) > self.max_bytes:
+            return None, None, "Skipped page exceeding the configured size limit."
         content_type = response.headers.get("Content-Type", "").lower()
         if "html" not in content_type and not response.text.lstrip().lower().startswith(("<!doctype html", "<html")):
             return None, None, "Skipped non-HTML page."
@@ -596,12 +600,27 @@ class ProductResearchService:
                     )
                     seen_claims.add(key)
 
-        for item in page["list_items"] + page["headings"]:
+        feature_verbs = re.compile(
+            r"\b(supports?|includes?|integrates?|automates?|offers?|allows?|"
+            r"provides?|enables?|generates?|transcribes?|summarizes?|creates?|"
+            r"exports?|connects?|searches?|analyzes?|edits?)\b",
+            re.IGNORECASE,
+        )
+        feature_texts = list(page["list_items"]) + list(page["headings"])
+        feature_texts.extend(
+            sentence for sentence in sentences
+            if feature_verbs.search(sentence)
+            and not _PRICE_PATTERN.search(sentence)
+            and not _LIMIT_PATTERN.search(sentence)
+        )
+        seen_features: set[str] = set()
+        for item in feature_texts:
             item = _clean_text(item)
-            if len(item) < 24 or len(item) > 300:
+            if len(item) < 24 or len(item) > 300 or item.lower() in seen_features:
                 continue
             if item.lower() in {"features", "pricing", "plans", "resources", "company"}:
                 continue
+            seen_features.add(item.lower())
             features.append(
                 EvidenceClaim(
                     "feature", item, [], None, source.url,
