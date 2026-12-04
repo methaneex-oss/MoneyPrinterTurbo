@@ -424,63 +424,56 @@ if __name__ == "__main__":
 
 
 class TestProductResearchNetworkBoundary(unittest.TestCase):
-    def test_private_dns_resolution_is_rejected_before_request(self):
-        session = _FakeSession(_FakeResponse(
-            "<html><title>Acme</title><body>Acme product page.</body></html>",
-            "https://acme.com/",
-        ))
-        service = ProductResearchService(session=session)
+    def test_private_dns_resolution_is_rejected_before_transport(self):
+        service = ProductResearchService()
         with patch("app.services.product_research._resolve_public_addresses", return_value=[]):
-            page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
+            with patch.object(service, "_get_pinned_response") as pinned:
+                page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
         self.assertIsNone(page)
         self.assertIsNone(source)
         self.assertIn("public addresses", warning)
-        self.assertFalse(session.calls)
+        pinned.assert_not_called()
 
-    def test_cross_domain_official_redirect_is_rejected_before_following(self):
+    @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
+    def test_cross_domain_official_redirect_is_rejected_before_following(self, _resolve):
         redirect = _FakeResponse("", "https://acme.com/")
         redirect.status_code = 302
         redirect.headers["Location"] = "https://evil.example/collect"
-        session = _FakeSession(redirect)
-        service = ProductResearchService(session=session)
-        with patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"]):
+        service = ProductResearchService()
+        with patch.object(service, "_get_pinned_response", return_value=redirect) as pinned:
             page, source, warning = service.fetch_page(
                 "https://acme.com/pricing", "acme.com"
             )
         self.assertIsNone(page)
         self.assertIsNone(source)
         self.assertIn("outside the resolved official domain", warning)
-        self.assertEqual(len(session.calls), 1)
-        self.assertFalse(session.calls[0][1]["allow_redirects"])
+        pinned.assert_called_once()
 
-    def test_redirect_to_private_ip_is_rejected_before_following(self):
+    @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
+    def test_redirect_to_private_ip_is_rejected_before_following(self, _resolve):
         redirect = _FakeResponse("", "https://review.example/")
         redirect.status_code = 302
         redirect.headers["Location"] = "http://127.0.0.1/admin"
-        session = _FakeSession(redirect)
-        service = ProductResearchService(session=session)
-        with patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"]):
-            page, source, warning = service.fetch_public_page(
-                "https://review.example/"
-            )
+        service = ProductResearchService()
+        with patch.object(service, "_get_pinned_response", return_value=redirect) as pinned:
+            page, source, warning = service.fetch_public_page("https://review.example/")
         self.assertIsNone(page)
         self.assertIsNone(source)
         self.assertIn("non-public or unsafe URL", warning)
-        self.assertEqual(len(session.calls), 1)
+        pinned.assert_called_once()
 
-    def test_declared_oversized_response_is_rejected(self):
+    @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
+    def test_declared_oversized_response_is_rejected(self, _resolve):
         response = _FakeResponse(
             "<html><body>this body is larger than ten bytes</body></html>",
             "https://acme.com/",
         )
-        session = _FakeSession(response)
-        service = ProductResearchService(session=session, max_bytes=10)
-        with patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"]):
+        service = ProductResearchService(max_bytes=10)
+        with patch.object(service, "_get_pinned_response", return_value=response):
             page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
         self.assertIsNone(page)
         self.assertIsNone(source)
         self.assertIn("size limit", warning)
-
 
 
 class TestPinnedAddressTransport(unittest.TestCase):
