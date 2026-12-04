@@ -931,17 +931,26 @@ class ProductResearchService:
 
     @staticmethod
     def _flag_conflicts(report: ProductResearchReport) -> None:
-        grouped: dict[tuple[str, str, str], list[EvidenceClaim]] = {}
+        grouped: dict[tuple[str, str, str, str, str], list[EvidenceClaim]] = {}
         for claim in report.pricing_claims:
             if claim.plan:
-                key = ("pricing", claim.plan.lower(), claim.billing_cadence or "unspecified")
+                key = (
+                    "pricing",
+                    claim.plan.lower(),
+                    claim.billing_cadence or "unspecified",
+                    claim.currency_code or claim.currency_status,
+                    claim.region_context or "region_not_stated",
+                )
                 grouped.setdefault(key, []).append(claim)
         for claim in report.plan_limit_claims:
             if claim.plan:
                 for value in claim.matched_values:
                     unit_match = re.search(r"[A-Za-z]+$", value)
                     unit = unit_match.group(0).lower() if unit_match else "unspecified"
-                    key = ("plan_limit", claim.plan.lower(), unit)
+                    key = (
+                        "plan_limit", claim.plan.lower(), unit,
+                        "not_applicable", claim.region_context or "region_not_stated",
+                    )
                     grouped.setdefault(key, []).append(claim)
 
         for key, claims in grouped.items():
@@ -961,7 +970,8 @@ class ProductResearchService:
                     claim.status = "conflicting_official_sources"
                 report.warnings.append(
                     f"Conflicting official values found for {key[0]} on plan "
-                    f"{key[1]} ({key[2]}). Do not state a single value until reviewed."
+                    f"{key[1]} ({key[2]}, currency={key[3]}, region={key[4]}). "
+                    "Do not state a single value until reviewed."
                 )
                 if key[0] == "pricing" and "pricing_conflict" not in report.unverified_fields:
                     report.unverified_fields.append("pricing_conflict")
