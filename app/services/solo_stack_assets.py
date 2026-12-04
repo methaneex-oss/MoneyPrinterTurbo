@@ -403,10 +403,12 @@ def record_media_rights(
         or _CONTROL.search(license_name)
     ):
         raise SoloStackAssetError("license_name must be plain text of at most 160 characters.")
-    if license_url is not None:
+    if license_url not in (None, ""):
         license_url = validate_source_url(license_url)
-        if urlsplit(license_url).scheme != "https":
+        if license_url is None or urlsplit(license_url).scheme != "https":
             raise SoloStackAssetError("Licence URL must use HTTPS.")
+    else:
+        license_url = None
     for field_name, field_value in (
         ("attribution", attribution), ("restrictions", restrictions)
     ):
