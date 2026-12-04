@@ -1,0 +1,50 @@
+from types import SimpleNamespace
+
+from app.services.video import _select_presenter_scene_indices
+
+
+def test_presenter_is_limited_to_hook_verdict_and_cta_scene_beats():
+    items = [
+        SimpleNamespace(source_file_path=f"/media/scene-{index}.mp4")
+        for index in range(5)
+    ]
+    source_groups = {
+        item.source_file_path: f"scene {index}"
+        for index, item in enumerate(items)
+    }
+
+    assert _select_presenter_scene_indices(items, source_groups) == {0, 3, 4}
+
+
+def test_presenter_scene_selection_deduplicates_reused_source_clips():
+    items = [
+        SimpleNamespace(source_file_path="/media/hook.mp4"),
+        SimpleNamespace(source_file_path="/media/hook.mp4"),
+        SimpleNamespace(source_file_path="/media/body.mp4"),
+        SimpleNamespace(source_file_path="/media/verdict.mp4"),
+        SimpleNamespace(source_file_path="/media/cta.mp4"),
+        SimpleNamespace(source_file_path="/media/cta.mp4"),
+    ]
+    source_groups = {
+        "/media/hook.mp4": "Hook",
+        "/media/body.mp4": "Evidence",
+        "/media/verdict.mp4": "Verdict",
+        "/media/cta.mp4": "Call to action",
+    }
+
+    assert _select_presenter_scene_indices(items, source_groups) == {0, 3, 4}
+
+
+def test_presenter_scene_selection_handles_one_or_two_available_scenes():
+    one = [SimpleNamespace(source_file_path="/media/one.mp4")]
+    two = [
+        SimpleNamespace(source_file_path="/media/one.mp4"),
+        SimpleNamespace(source_file_path="/media/two.mp4"),
+    ]
+
+    assert _select_presenter_scene_indices(one, {"/media/one.mp4": "Hook"}) == {0}
+    assert _select_presenter_scene_indices(
+        two,
+        {"/media/one.mp4": "Hook", "/media/two.mp4": "CTA"},
+    ) == {0, 1}
+    assert _select_presenter_scene_indices(two, {}) == set()
