@@ -186,6 +186,8 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
         record["third_party_rights_review_required"] = source[
             "third_party_rights_review_required"
         ]
+    if isinstance(source.get("rights_eligible_for_auto_use"), bool):
+        record["rights_eligible_for_auto_use"] = source["rights_eligible_for_auto_use"]
     source_retrieved_at = source.get("source_retrieved_at")
     if isinstance(source_retrieved_at, str) and source_retrieved_at.strip():
         record["source_retrieved_at"] = source_retrieved_at.strip()[:80]
