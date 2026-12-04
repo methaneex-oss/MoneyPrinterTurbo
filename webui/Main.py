@@ -2158,10 +2158,10 @@ def _render_material_source_provenance(task_id):
                 continue
             local_file = str(record.get("local_file") or f"Media asset {index}")
             provider = str(record.get("provider") or "Unknown provider")
-            st.markdown(f"**{local_file}** · {provider}")
+            st.markdown(f"**{html.escape(local_file)}** · {html.escape(provider)}")
             search_term = record.get("search_term")
             if isinstance(search_term, str) and search_term.strip():
-                st.caption(f"Matched scene: {search_term.strip()}")
+                st.caption(f"Matched scene: {html.escape(search_term.strip())}")
 
             source_page = record.get("source_page")
             if isinstance(source_page, str) and source_page.startswith(("https://", "http://")):
@@ -2172,13 +2172,13 @@ def _render_material_source_provenance(task_id):
             license_name = str(record.get("license_name") or "License not verified")
             license_url = record.get("license_url")
             if isinstance(license_url, str) and license_url.startswith(("https://", "http://")):
-                st.markdown(f"License reference: **{license_name}** · [Terms]({license_url})")
+                st.markdown(f"License reference: **{html.escape(license_name)}** · [Terms]({license_url})")
             else:
-                st.caption(f"License reference: {license_name}")
+                st.caption(f"License reference: {html.escape(license_name)}")
 
             if record.get("attribution_required") is True:
                 credit = str(record.get("attribution_text") or "Attribution required; creator details unavailable.")
-                st.info(f"Required credit: {credit}")
+                st.info(f"Required credit: {html.escape(credit)}")
             elif record.get("attribution_required") is False:
                 st.caption("Provider terms do not require creator attribution; source is still shown.")
 
@@ -2199,7 +2199,7 @@ def _render_material_source_provenance(task_id):
 
             retrieved_at = record.get("source_retrieved_at")
             if isinstance(retrieved_at, str) and retrieved_at.strip():
-                st.caption(f"Source retrieved: {retrieved_at}")
+                st.caption(f"Source retrieved: {html.escape(retrieved_at)}")
             st.divider()
 
 
