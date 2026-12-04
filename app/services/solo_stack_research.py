@@ -43,10 +43,10 @@ _PRICE_PATTERN = re.compile(
     re.I,
 )
 _NUMERIC_CLAIM_PATTERN = re.compile(
-    r"(?:[$€£]\\s?\\d[\\d,.]*|\\b\\d[\\d,.]*\\s?"
+    r"(?:[$€£]\s?\d[\d,.]*|\b\d[\d,.]*\s?"
     r"(?:%|credits?|minutes?|hours?|users?|seats?|GB|TB|tokens?|"
     r"requests?|images?|videos?|projects?|workspaces?|plans?|"
-    r"/\\s?(?:month|year|user)|per\\s+(?:month|year|user))\\b)",
+    r"/\s?(?:month|year|user)|per\s+(?:month|year|user))\b)",
     re.I,
 )
 _LIMIT_PATTERN = re.compile(
@@ -471,9 +471,9 @@ def build_research_prompt_context(research: dict, *, max_chars: int = 12000) -> 
             for item in candidates[:5] if isinstance(item, dict)
         )
         return (
-            "\\n\\nSOLO STACK RESEARCH STATUS: PRODUCT IDENTITY IS NOT VERIFIED.\\n"
-            f"Query: {research.get('query', '')}\\n"
-            f"Unverified candidates: {candidate_text or 'none'}\\n"
+            "\n\nSOLO STACK RESEARCH STATUS: PRODUCT IDENTITY IS NOT VERIFIED.\n"
+            f"Query: {research.get('query', '')}\n"
+            f"Unverified candidates: {candidate_text or 'none'}\n"
             "Do not select or assert a product identity from these candidates. "
             "Do not state current prices, plan limits, or product-specific feature "
             "claims. Discuss the general topic only, or explain that product "
@@ -483,7 +483,7 @@ def build_research_prompt_context(research: dict, *, max_chars: int = 12000) -> 
 
     selected = identity.get("selected", {})
     sections = [
-        "\\n\\nSOLO STACK OFFICIAL RESEARCH EVIDENCE (retrieved source excerpts):",
+        "\n\nSOLO STACK OFFICIAL RESEARCH EVIDENCE (retrieved source excerpts):",
         f"Resolved product: {selected.get('name', research.get('query', ''))}",
         f"Official website: {selected.get('official_url', '')}",
         "Use only claims supported by the source excerpts below. Every price or "
@@ -499,7 +499,7 @@ def build_research_prompt_context(research: dict, *, max_chars: int = 12000) -> 
         if not excerpt:
             continue
         sections.append(
-            "\\nSOURCE [{kind}] {title}\\nURL: {url}\\nChecked: {checked}\\n"
+            "\nSOURCE [{kind}] {title}\nURL: {url}\nChecked: {checked}\n"
             "Evidence: {excerpt}".format(
                 kind=source.get("page_type", "official_page"),
                 title=source.get("title", ""),
@@ -512,16 +512,16 @@ def build_research_prompt_context(research: dict, *, max_chars: int = 12000) -> 
         if not isinstance(item, dict):
             continue
         sections.append(
-            "\\nPRICING/LIMIT REFERENCE: {match} | {url} | checked {checked} | {snippet}".format(
+            "\nPRICING/LIMIT REFERENCE: {match} | {url} | checked {checked} | {snippet}".format(
                 match=item.get("matched_text", ""),
                 url=item.get("source_url", ""),
                 checked=item.get("checked_at", ""),
                 snippet=item.get("snippet", ""),
             )
         )
-    context = "\\n".join(sections)
+    context = "\n".join(sections)
     if len(context) > max_chars:
-        context = context[:max_chars] + "\\n[Research context truncated; use only visible evidence.]"
+        context = context[:max_chars] + "\n[Research context truncated; use only visible evidence.]"
     return context
 
 
@@ -539,7 +539,7 @@ def audit_numeric_claims(script: str, research: dict) -> list[str]:
     unsupported = []
     seen = set()
     for match in _NUMERIC_CLAIM_PATTERN.finditer(str(script or "")):
-        token = re.sub(r"\\s+", "", match.group(0)).casefold()
+        token = re.sub(r"\s+", "", match.group(0)).casefold()
         if token not in source_text and token not in seen:
             seen.add(token)
             unsupported.append(match.group(0))
