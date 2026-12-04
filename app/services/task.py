@@ -734,6 +734,33 @@ def generate_subtitle(task_id, params, video_script, sub_maker, audio_file):
         return final_subtitle_path
 
 
+def _append_local_material_source_records(task_id, local_materials):
+    """Merge user-supplied material provenance with remote provider records."""
+    manifest_path = path.join(utils.task_dir(task_id), "script.json")
+    try:
+        with open(manifest_path, encoding="utf-8") as manifest_file:
+            payload = json.load(manifest_file)
+        existing = payload.get("material_sources", []) if isinstance(payload, dict) else []
+        if not isinstance(existing, list):
+            existing = []
+    except (OSError, ValueError, TypeError):
+        existing = []
+
+    merged = list(existing)
+    known = {
+        (record.get("provider"), record.get("local_file"))
+        for record in merged
+        if isinstance(record, dict)
+    }
+    for item in local_materials:
+        record = material._material_source_record(item, item.url)
+        identity = (record.get("provider"), record.get("local_file"))
+        if identity not in known:
+            merged.append(record)
+            known.add(identity)
+    material._persist_material_sources(task_id, merged)
+
+
 def get_video_materials(
     task_id,
     params,
@@ -743,21 +770,25 @@ def get_video_materials(
     jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
     codex_image_context: codex_image.CodexImageContext | None = None,
 ):
-    if params.video_source == "local":
-        logger.info("\n\n## preprocess local materials")
-        materials = video.preprocess_video(
+    local_materials = []
+    if params.video_source in {"local", "free_multi"} and params.video_materials:
+        logger.info("\n\n## preprocess user-supplied local materials")
+        local_materials = video.preprocess_video(
             materials=params.video_materials,
             clip_duration=params.video_clip_duration,
             image_motion=params.image_motion,
         )
-        if not materials:
+
+    if params.video_source == "local":
+        if not local_materials:
             _mark_task_failed(
                 task_id,
                 "materials",
                 "no valid local video materials were found",
             )
             return None
-        return [material_info.url for material_info in materials]
+        _append_local_material_source_records(task_id, local_materials)
+        return [material_info.url for material_info in local_materials]
     elif params.video_source == "loomloom":
         if not isinstance(
             loomloom_video_request, loomloom.LoomLoomConfirmedVideoRequest
@@ -959,13 +990,18 @@ def get_video_materials(
                 details=details,
             )
             return None
-        if not downloaded_videos:
+        if not downloaded_videos and not local_materials:
             _mark_task_failed(
                 task_id,
                 "materials",
                 f"failed to download video materials from {params.video_source}",
             )
             return None
+        if local_materials:
+            _append_local_material_source_records(task_id, local_materials)
+            downloaded_videos = [
+                material_info.url for material_info in local_materials
+            ] + (downloaded_videos or [])
         return downloaded_videos
 
 
