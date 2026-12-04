@@ -115,6 +115,90 @@ def search_videos_wikimedia_commons(
     return results
 
 
+def search_videos_internet_archive(
+    search_term: str,
+    minimum_duration: int,
+    video_aspect: VideoAspect = VideoAspect.portrait,
+) -> list[MaterialInfo]:
+    """Search the Internet Archive public metadata API for dimensioned MP4 videos."""
+    response = requests.get(
+        "https://archive.org/advancedsearch.php",
+        params={
+            "q": f"({search_term}) AND mediatype:movies",
+            "fl[]": ["identifier", "title", "creator", "description"],
+            "rows": 20,
+            "output": "json",
+        },
+        headers={"User-Agent": "SoloStackMediaDiscovery/1.0"},
+        timeout=(10, 30),
+        verify=_get_tls_verify(),
+    )
+    response.raise_for_status()
+    payload = response.json()
+    documents = payload.get("response", {}).get("docs", [])
+    if not isinstance(documents, list):
+        return []
+    aspect = VideoAspect(video_aspect)
+    results = []
+    for document in documents:
+        if not isinstance(document, dict):
+            continue
+        identifier = document.get("identifier")
+        if not isinstance(identifier, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", identifier):
+            continue
+        try:
+            metadata_response = requests.get(
+                f"https://archive.org/metadata/{quote(identifier, safe='')}",
+                headers={"User-Agent": "SoloStackMediaDiscovery/1.0"},
+                timeout=(10, 30),
+                verify=_get_tls_verify(),
+            )
+            metadata_response.raise_for_status()
+            metadata_payload = metadata_response.json()
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning(
+                "Internet Archive item metadata skipped: "
+                f"identifier={identifier}, error={type(exc).__name__}"
+            )
+            continue
+        metadata = metadata_payload.get("metadata", {})
+        creator = metadata.get("creator") or document.get("creator")
+        if isinstance(creator, list):
+            creator = ", ".join(str(item) for item in creator[:5])
+        files = metadata_payload.get("files", [])
+        if not isinstance(files, list):
+            continue
+        for item in files:
+            if not isinstance(item, dict):
+                continue
+            filename = str(item.get("name", ""))
+            if not filename.lower().endswith(".mp4") or item.get("private") == "true":
+                continue
+            duration = _duration_seconds(str(item.get("length") or item.get("duration") or ""))
+            width = _positive_int(item.get("width"))
+            height = _positive_int(item.get("height"))
+            if (
+                duration is None
+                or duration < minimum_duration
+                or not _matches_video_aspect(width, height, aspect)
+            ):
+                continue
+            results.append(MaterialInfo(
+                provider="internet_archive",
+                url=f"https://archive.org/download/{quote(identifier, safe='')}/{quote(filename, safe='/')}",
+                duration=int(duration),
+                source_info={
+                    "provider": "internet_archive",
+                    "search_term": search_term,
+                    "asset_id": identifier,
+                    "source_page": f"https://archive.org/details/{quote(identifier, safe='')}",
+                    "creator": creator if isinstance(creator, str) else "",
+                    "rendition": {"width": width, "height": height},
+                },
+            ))
+    return results
+
+
 class _OfficialPageParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -272,7 +356,11 @@ def search_authorized_web_videos(
 ) -> list[MaterialInfo]:
     """Combine API-discovered Commons videos and explicitly allowlisted official media."""
     results = []
-    for provider in (search_videos_wikimedia_commons, search_videos_official_pages):
+    for provider in (
+        search_videos_wikimedia_commons,
+        search_videos_internet_archive,
+        search_videos_official_pages,
+    ):
         try:
             results.extend(provider(search_term, minimum_duration, video_aspect))
         except Exception as exc:
