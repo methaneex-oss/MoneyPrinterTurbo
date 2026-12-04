@@ -411,7 +411,7 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
 
     @patch("app.services.upload_post.config.app", {
         **_CONFIG_BASE,
-        "upload_post_platforms": ["tiktok"],
+        "upload_post_platforms": ["youtube"],
     })
     @patch("app.services.upload_post.os.path.exists", return_value=True)
     @patch("app.services.upload_post.requests.post")
@@ -464,7 +464,7 @@ class TestUploadPostServiceDynamicConfig(unittest.TestCase):
             test_app_config["upload_post_auto_upload"] = True
             test_app_config["upload_post_api_key"] = "test-key"
             test_app_config["upload_post_username"] = "test-user"
-            test_app_config["upload_post_platforms"] = ["tiktok", "instagram"]
+            test_app_config["upload_post_platforms"] = ["youtube", "instagram"]
             
             self.assertTrue(service.enabled)
             self.assertTrue(service.auto_upload)
