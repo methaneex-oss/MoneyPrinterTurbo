@@ -9,7 +9,9 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import warnings
 from decimal import Decimal, InvalidOperation
+from io import BytesIO
 import re
 import socket
 from dataclasses import asdict, dataclass, field
@@ -22,6 +24,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3 import HTTPConnectionPool, HTTPSConnectionPool
+from PIL import Image
 
 
 SEARCH_URL = "https://html.duckduckgo.com/html/"
@@ -30,6 +33,8 @@ REQUEST_TIMEOUT_SECONDS = 15
 MAX_SEARCH_RESULTS = 8
 MAX_OFFICIAL_PAGES = 8
 MAX_PAGE_BYTES = 3 * 1024 * 1024
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_IMAGE_PIXELS = 40_000_000
 
 _GENERIC_QUERY_TOKENS = {
     "ai", "app", "apps", "software", "tool", "tools", "platform",
@@ -947,10 +952,13 @@ class ProductResearchService:
 
         return None, None, "Rejected URL after exceeding the redirect limit."
 
-    def _read_bounded_content(self, response: Any) -> tuple[bytes | None, str | None]:
+    def _read_bounded_content(
+        self, response: Any, max_bytes: int | None = None
+    ) -> tuple[bytes | None, str | None]:
+        limit = self.max_bytes if max_bytes is None else max_bytes
         content_length = str(response.headers.get("Content-Length", "") or "")
-        if content_length.isdigit() and int(content_length) > self.max_bytes:
-            return None, "Skipped page exceeding the configured size limit."
+        if content_length.isdigit() and int(content_length) > limit:
+            return None, "Skipped response exceeding the configured size limit."
         chunks: list[bytes] = []
         total = 0
         iterator = getattr(response, "iter_content", None)
@@ -959,13 +967,13 @@ class ProductResearchService:
                 if not chunk:
                     continue
                 total += len(chunk)
-                if total > self.max_bytes:
-                    return None, "Skipped page exceeding the configured size limit."
+                if total > limit:
+                    return None, "Skipped response exceeding the configured size limit."
                 chunks.append(chunk)
         else:
             content = response.content or b""
-            if len(content) > self.max_bytes:
-                return None, "Skipped page exceeding the configured size limit."
+            if len(content) > limit:
+                return None, "Skipped response exceeding the configured size limit."
             chunks.append(content)
         return b"".join(chunks), None
 
@@ -1028,6 +1036,103 @@ class ProductResearchService:
             "freshness_status": freshness_status,
             "source_role": source_role,
         }
+
+    def download_official_visuals(
+        self, report: ProductResearchReport, destination_dir: str | Path, max_assets: int = 8
+    ) -> list[str]:
+        """Download small raster candidates for operator inspection; never grant usage rights."""
+        warnings_out: list[str] = []
+        target_dir = Path(destination_dir) / "solo_stack_assets"
+        candidates = report.official_visual_assets[: max(0, min(max_assets, 12))]
+        if not candidates:
+            return warnings_out
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        for asset in candidates:
+            if not isinstance(asset, dict):
+                continue
+            url = asset.get("url")
+            if not isinstance(url, str) or not _safe_public_url(url):
+                asset["download_status"] = "rejected_unsafe_url"
+                continue
+            response, final_url, warning = self._get_safe_response(url)
+            if warning or response is None or final_url is None:
+                message = warning or "No response returned."
+                asset["download_status"] = "download_failed"
+                asset["download_warning"] = message
+                warnings_out.append(f"{url}: {message}")
+                continue
+            try:
+                response.raise_for_status()
+                content_type = str(response.headers.get("Content-Type", "")).split(";", 1)[0].strip().lower()
+                if content_type not in {"image/png", "image/jpeg", "image/jpg", "image/webp"}:
+                    asset["download_status"] = "blocked_unsupported_media_type"
+                    asset["download_warning"] = f"Unsupported image media type: {content_type or 'unknown'}."
+                    warnings_out.append(f"{url}: unsupported image media type.")
+                    continue
+                content, size_warning = self._read_bounded_content(
+                    response, max_bytes=MAX_IMAGE_BYTES
+                )
+                if size_warning or content is None:
+                    asset["download_status"] = "blocked_size_limit"
+                    asset["download_warning"] = size_warning or "Image body was unavailable."
+                    warnings_out.append(f"{url}: image exceeded the size limit.")
+                    continue
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("error", Image.DecompressionBombWarning)
+                        with Image.open(BytesIO(content)) as image:
+                            image.verify()
+                        with Image.open(BytesIO(content)) as image:
+                            image.load()
+                            image_format = str(image.format or "").upper()
+                            width, height = image.size
+                except (
+                    Image.DecompressionBombError,
+                    Image.DecompressionBombWarning,
+                    OSError,
+                    ValueError,
+                ):
+                    asset["download_status"] = "blocked_invalid_image"
+                    asset["download_warning"] = "Image could not be decoded safely."
+                    warnings_out.append(f"{url}: image failed safe decoding.")
+                    continue
+                if (
+                    image_format not in {"PNG", "JPEG", "WEBP"}
+                    or width < 32
+                    or height < 32
+                    or width * height > MAX_IMAGE_PIXELS
+                ):
+                    asset["download_status"] = "blocked_image_dimensions_or_format"
+                    asset["download_warning"] = "Image format or dimensions are outside the review limits."
+                    warnings_out.append(f"{url}: image format or dimensions were rejected.")
+                    continue
+                extension = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}[image_format]
+                filename = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24] + extension
+                output_path = target_dir / filename
+                output_path.write_bytes(content)
+                asset.update({
+                    "download_status": "downloaded_for_review",
+                    "local_path": str(Path("solo_stack_assets") / filename),
+                    "final_url": final_url,
+                    "mime_type": content_type,
+                    "image_format": image_format,
+                    "width": width,
+                    "height": height,
+                    "content_sha256": hashlib.sha256(content).hexdigest(),
+                    "rights_status": "unverified",
+                    "rights_eligible_for_auto_use": False,
+                    "visual_authenticity_status": "unverified_candidate",
+                })
+            except requests.RequestException as exc:
+                asset["download_status"] = "download_failed"
+                asset["download_warning"] = f"Image fetch failed ({type(exc).__name__})."
+                warnings_out.append(f"{url}: image fetch failed ({type(exc).__name__}).")
+            finally:
+                self._close_response(response)
+
+        report.warnings.extend(warnings_out)
+        return warnings_out
 
     def fetch_page(
         self, url: str, official_domain: str
