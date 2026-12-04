@@ -58,11 +58,11 @@ def _source_retrieved_at() -> str:
 def _license_restrictions(license_name: str, license_url: str = "") -> list[str]:
     normalized = f"{license_name or ''} {license_url or ''}".casefold()
     restrictions = []
-    if "noncommercial" in normalized or re.search(r"\\b(?:nc)\\b", normalized):
+    if "noncommercial" in normalized or re.search(r"\b(?:nc)\b", normalized):
         restrictions.append("noncommercial")
-    if "no derivatives" in normalized or re.search(r"\\bnd\\b", normalized):
+    if "no derivatives" in normalized or re.search(r"\bnd\b", normalized):
         restrictions.append("no_derivatives")
-    if "share alike" in normalized or re.search(r"\\bsa\\b", normalized):
+    if "share alike" in normalized or re.search(r"\bsa\b", normalized):
         restrictions.append("share_alike")
     return restrictions
 
