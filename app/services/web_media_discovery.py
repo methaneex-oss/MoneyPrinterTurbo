@@ -170,9 +170,6 @@ def search_videos_internet_archive(
                 f"identifier={identifier}, error={type(exc).__name__}"
             )
             continue
-        metadata = metadata_payload.get("metadata", {})
-        if not isinstance(metadata, dict):
-            metadata = {}
         files = metadata_payload.get("files", [])
         if not isinstance(files, list):
             continue
