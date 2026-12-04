@@ -152,6 +152,27 @@ class TestVideoQA(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertLess(report["text_coverage"], 0.75)
 
+
+    def test_rejects_non_mp4_container_even_when_streams_exist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mp4 = Path(directory) / "final.mp4"
+            mp4.write_bytes(b"not-really-mp4")
+            metadata = {
+                "format": {"duration": "5.0", "format_name": "matroska,webm"},
+                "streams": [
+                    {"codec_type": "video", "codec_name": "vp9", "width": 1080, "height": 1920},
+                    {"codec_type": "audio", "codec_name": "opus"},
+                ],
+            }
+            with patch.object(video_qa, "_probe", return_value=metadata), patch.object(
+                video_qa, "_decode_video", return_value=True
+            ):
+                report = video_qa.inspect_rendered_video(
+                    str(mp4), expected_duration=5.0, expected_resolution=(1080, 1920)
+                )
+        self.assertFalse(report.passed)
+        self.assertTrue(any("not an MP4-compatible container" in error for error in report.errors))
+
     def test_rendered_mp4_rejects_wrong_aspect_and_missing_audio(self):
         with tempfile.TemporaryDirectory() as directory:
             mp4 = Path(directory) / "final.mp4"
