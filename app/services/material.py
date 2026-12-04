@@ -1,6 +1,7 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from datetime import datetime, timezone
 from functools import partial
 import io
 import math
@@ -162,6 +163,21 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
         "local_file": Path(local_path).name,
         "duration": int(item.duration),
     }
+
+    # Persist a strict allowlist of source/licensing metadata. Cached or
+    # externally constructed MaterialInfo objects are not trusted wholesale.
+    for field in ("license_name", "attribution_text", "rights_status"):
+        value = source.get(field)
+        if isinstance(value, str) and value.strip():
+            record[field] = value.strip()[:2000]
+    license_url = _safe_public_url(source.get("license_url"))
+    if license_url:
+        record["license_url"] = license_url
+    if isinstance(source.get("attribution_required"), bool):
+        record["attribution_required"] = source["attribution_required"]
+    source_retrieved_at = source.get("source_retrieved_at")
+    if isinstance(source_retrieved_at, str) and source_retrieved_at.strip():
+        record["source_retrieved_at"] = source_retrieved_at.strip()[:80]
 
     search_term = source.get("search_term")
     asset_id = source.get("asset_id")
@@ -530,6 +546,14 @@ def search_videos_pexels(
                         str(v.get("id")) if v.get("id") is not None else None
                     ),
                     "source_page": _safe_public_url(v.get("url")),
+                    "license_name": "Pexels License",
+                    "license_url": "https://www.pexels.com/license/",
+                    "attribution_required": False,
+                    "attribution_text": (
+                        f"Video by {str((v.get('user') or {}).get('name') or 'Pexels contributor')} via Pexels"
+                    ),
+                    "rights_status": "provider_license_reference",
+                    "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     "creator": _creator_info(v.get("user")),
                     "rendition": {
                         "id": (
@@ -683,6 +707,14 @@ def search_videos_pixabay(
                             str(v.get("id")) if v.get("id") is not None else None
                         ),
                         "source_page": _safe_public_url(v.get("pageURL")),
+                        "license_name": "Pixabay Content License",
+                        "license_url": "https://pixabay.com/service/license-summary/",
+                        "attribution_required": False,
+                        "attribution_text": (
+                            f"Video by {str(v.get('user') or 'Pixabay contributor')} via Pixabay"
+                        ),
+                        "rights_status": "provider_license_reference",
+                        "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                         # Preserve Pixabay's descriptive tags as evidence for
                         # narration-scene matching; untagged providers are not
                         # assigned fabricated relevance metadata.
@@ -743,13 +775,16 @@ def search_videos_coverr(
         "page_size": 20,
         "urls": "true",
         "sort": "popular",
+        # Solo Stack only accepts free stock assets; exclude premium and AI-generated
+        # library items rather than relying on API-key tier defaults.
+        "filter": "is_premium:false,is_ai_generated:false",
     }
     # 服务端方向筛选可以直接从完整搜索结果中返回目标素材，避免先取热门结果再
     # 本地过滤导致竖屏候选为空。方形素材没有对应布尔条件，继续依赖本地宽高校验。
     if aspect == VideoAspect.portrait:
-        params["filter"] = "is_vertical:true"
+        params["filter"] += ",is_vertical:true"
     elif aspect == VideoAspect.landscape:
-        params["filter"] = "is_vertical:false"
+        params["filter"] += ",is_vertical:false"
     query_url = f"https://api.coverr.co/videos?{urlencode(params)}"
     logger.info(f"searching videos on coverr: term={search_term!r}")
 
@@ -806,6 +841,15 @@ def search_videos_coverr(
                 "search_term": search_term,
                 "asset_id": str(video_id),
                 "source_page": _safe_public_url(v.get("canonical_url") or v.get("url")),
+                "license_name": "Coverr Stock Library License",
+                "license_url": "https://coverr.co/license",
+                # Coverr's free API Demo tier requires crediting Coverr and the creator.
+                "attribution_required": True,
+                "attribution_text": (
+                    f"Video by {str(((v.get('creator') or v.get('author') or {}).get('name') if isinstance(v.get('creator') or v.get('author'), dict) else v.get('creator') or v.get('author') or 'Coverr contributor'))} on Coverr"
+                ),
+                "rights_status": "provider_license_reference_attribution_required",
+                "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "creator": _creator_info(v.get("creator") or v.get("author")),
                 "rendition": {
                     "id": "mp4_download",
