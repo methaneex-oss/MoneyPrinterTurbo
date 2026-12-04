@@ -317,6 +317,7 @@ class ProductResearchReport:
                     f"- [{claim.status}; corroboration={claim.corroboration_count}] "
                     f"{claim.claim_text} | role={claim.source_role} | "
                     f"freshness={claim.source_freshness_status} | "
+                    f"domains={','.join(claim.corroborating_domains) or 'none'} | "
                     f"source={claim.source_url} | checked={claim.checked_at}"
                 )
         if self.unverified_fields:
