@@ -2246,6 +2246,7 @@ def _render_generation_task_snapshot(task_id, task):
         if activity.get("remote_id"):
             st.warning(tr("Generation Existing Task Hint").format(task_id=activity["remote_id"]))
         if not video_files:
+            _render_material_source_provenance(task_id)
             _render_generation_logs(task_id)
             return
     elif state != const.TASK_STATE_COMPLETE or not video_files:
