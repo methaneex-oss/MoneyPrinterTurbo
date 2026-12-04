@@ -342,6 +342,51 @@ def _duckduckgo_candidates(product: str) -> list[dict]:
     return list(unique.values())[:5]
 
 
+def _secondary_candidates(product: str, official_domain: str) -> list[dict]:
+    """Discover independent coverage; candidates remain unverified until fetched."""
+    query = quote_plus(f"{product} independent review comparison software")
+    response = requests.get(
+        f"https://html.duckduckgo.com/html/?q={query}",
+        headers={"User-Agent": _USER_AGENT},
+        timeout=_TIMEOUT,
+    )
+    response.raise_for_status()
+    parser = _DuckDuckGoParser()
+    parser.feed(response.text)
+    tokens = {token.casefold() for token in re.findall(r"[a-z0-9]+", product) if len(token) > 1}
+    candidates = []
+    seen_domains = {_domain_root(official_domain)}
+    for item in parser.results:
+        href = unquote(str(item.get("href") or ""))
+        parsed = urlsplit(href)
+        if "duckduckgo.com" in (parsed.hostname or ""):
+            href = parse_qs(parsed.query).get("uddg", [""])[0]
+        safe = _safe_https_url(href)
+        if not safe:
+            continue
+        host = urlsplit(safe).hostname or ""
+        root = _domain_root(host)
+        if not root or root in seen_domains:
+            continue
+        if any(host == blocked or host.endswith("." + blocked) for blocked in _BLOCKED_HOSTS):
+            continue
+        title = str(item.get("title") or "").strip()
+        host_label = root.split(".")[0].replace("-", " ")
+        haystack = {token.casefold() for token in re.findall(r"[a-z0-9]+", title + " " + host_label)}
+        score = len(tokens & haystack) / len(tokens) if tokens else 0.0
+        if score < 0.5:
+            continue
+        seen_domains.add(root)
+        candidates.append({
+            "title": title[:160], "url": safe, "domain": host,
+            "match_score": round(score, 3), "source_type": "secondary",
+            "verification": "search_candidate_not_independently_verified",
+        })
+        if len(candidates) >= 3:
+            break
+    return candidates
+
+
 def normalize_product_query(value: str) -> str:
     """Remove common video-intent suffixes without guessing a product name."""
     query = re.sub(r"\s+", " ", str(value or "").strip())
@@ -502,7 +547,7 @@ def build_research_prompt_context(research: dict, *, max_chars: int = 12000) -> 
         "\n\nSOLO STACK OFFICIAL RESEARCH EVIDENCE (retrieved source excerpts):",
         f"Resolved product: {selected.get('name', research.get('query', ''))}",
         f"Official website: {selected.get('official_url', '')}",
-        "Use only claims supported by the source excerpts below. Every price or "
+        "Use official source excerpts for current product facts and all prices/plan limits. Secondary sources are context and corroboration only; identify them as independent coverage, do not treat them as vendor statements, and never use them alone to assert current pricing or numeric limits. Every price or "
         "numeric plan limit must match an excerpt and be attributed to its source "
         "and checked date. If a value is missing, conflicting, region-dependent, "
         "or ambiguous, say it could not be verified. Never claim personal testing "
@@ -518,7 +563,7 @@ def build_research_prompt_context(research: dict, *, max_chars: int = 12000) -> 
         sections.append(
             "\nSOURCE [{kind}] {title}\nURL: {url}\nChecked: {checked}\n"
             "Evidence: {excerpt}".format(
-                kind=source.get("page_type", "official_page"),
+                kind=("secondary independent coverage" if source.get("source_type") == "secondary" else source.get("page_type", "official_page")),
                 title=source.get("title", ""),
                 url=source.get("url", ""),
                 checked=source.get("checked_at", ""),
@@ -555,6 +600,7 @@ def audit_numeric_claims(script: str, research: dict) -> list[str]:
                 str(source.get("text_excerpt") or "")
                 for source in research.get("sources", [])
                 if isinstance(source, dict)
+                and source.get("source_type", "official") == "official"
             ),
         ).casefold()
     unsupported = []
@@ -630,6 +676,46 @@ def research_product(product: str, output_dir: str | Path | None = None) -> dict
             except (requests.RequestException, ResearchError, ValueError, TypeError) as exc:
                 result["warnings"].append(
                     f"{page['page_type']} source could not be retrieved: {type(exc).__name__}."
+                )
+
+        # Independent coverage broadens the brief but never authorizes pricing
+        # or numeric plan-limit claims; those remain gated by official sources.
+        try:
+            candidates = _secondary_candidates(product, domain)
+        except (requests.RequestException, ValueError, TypeError):
+            candidates = []
+            result["warnings"].append("Independent-source discovery was unavailable.")
+        for candidate in candidates:
+            checked_at = _checked_at()
+            try:
+                secondary_html, final_url = _fetch_html(
+                    candidate["url"], official_domain=candidate["domain"]
+                )
+                parser = _PageParser()
+                parser.feed(secondary_html)
+                secondary_text = re.sub(r"\s+", " ", " ".join(parser.text)).strip()
+                if len(secondary_text) < 160:
+                    result["warnings"].append(
+                        f"Independent source {candidate['domain']} returned too little readable text."
+                    )
+                    continue
+                result["sources"].append({
+                    "source_type": "secondary",
+                    "page_type": "independent_review",
+                    "label": "Independent coverage — corroboration only",
+                    "url": final_url,
+                    "publisher": candidate["domain"],
+                    "title": " ".join(parser.title)[:240] or candidate["title"],
+                    "description": parser.description[:500],
+                    "checked_at": checked_at,
+                    "sha256": hashlib.sha256(secondary_text.encode("utf-8")).hexdigest(),
+                    "text_excerpt": secondary_text[:6000],
+                    "truncated": len(secondary_text) > 6000,
+                    "verification": candidate["verification"],
+                })
+            except (requests.RequestException, ResearchError, ValueError, TypeError) as exc:
+                result["warnings"].append(
+                    f"Independent source {candidate['domain']} could not be retrieved: {type(exc).__name__}."
                 )
 
     if identity.get("status") == "resolved" and not result["sources"]:
