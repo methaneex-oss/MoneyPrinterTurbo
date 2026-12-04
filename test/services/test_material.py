@@ -3064,6 +3064,16 @@ class TestFreeMultiStockProvider(unittest.TestCase):
         coverr.assert_called_once()
 
 
+
+    def test_local_image_fallback_rejects_remote_generation_endpoint(self):
+        with patch.dict(
+            config.app,
+            {"openai_image_base_url": "https://api.openai.com/v1"},
+        ), patch("app.services.material._openai_image_endpoint") as endpoint:
+            with self.assertRaisesRegex(ValueError, "loopback"):
+                material._validate_local_image_fallback_endpoint()
+        endpoint.assert_not_called()
+
     def test_free_multi_uses_local_sdxl_for_missing_scene_when_explicitly_enabled(self):
         with (
             patch.dict(config.app, {
