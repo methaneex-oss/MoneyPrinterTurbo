@@ -1501,6 +1501,10 @@ def _run_cross_post(
                 first = (platforms[0] or "").strip().lower()
                 # llm.py resolves unknown ids to its default platform.
                 social_platform = _CROSS_POST_SOCIAL_PLATFORMS.get(first, first)
+            if solo_stack_policy.enabled():
+                policy_error = solo_stack_policy.llm_error()
+                if policy_error:
+                    raise RuntimeError(policy_error)
             metadata = llm.generate_social_metadata(
                 video_subject=video_subject,
                 video_script=video_script,
