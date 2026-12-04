@@ -68,13 +68,9 @@ def plan_performance(script: str, subject: str = "") -> dict[str, str | float]:
     # Micro-variation is stable per episode, while the semantic action is
     # determined by the narration. This prevents random, unreviewable acting.
     intensity = round(0.72 + (digest[0] / 255.0) * 0.22, 2)
+    # Keep the presenter's wardrobe and silhouette identical across episodes.
+    # Acting direction may vary with the narration; the recurring host identity may not.
     wardrobe = "base"
-    if _WARDROBE_CUES["smart"].search(topic):
-        wardrobe = "smart"
-    elif _WARDROBE_CUES["creative"].search(topic):
-        wardrobe = "creative"
-    elif _WARDROBE_CUES["studio"].search(topic) and digest[1] > 190:
-        wardrobe = "studio"
 
     return {
         "emotion": emotion,
