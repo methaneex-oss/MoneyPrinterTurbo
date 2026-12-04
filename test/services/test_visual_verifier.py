@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import MagicMock
 from unittest.mock import patch
 
 from app.services import visual_verifier
@@ -160,6 +161,58 @@ class TestVisualVerifier(unittest.TestCase):
         self.assertTrue(result.accepted)
         request.assert_called_once()
         self.assertEqual(request.call_args.args[1], "robotic arm assembly")
+
+    def test_review_context_is_included_in_the_vision_prompt(self):
+        client = MagicMock()
+        client.chat.completions.create.return_value.choices[0].message.content = json.dumps({
+            "matches_scene": True,
+            "match_score": 0.9,
+            "rationale": "Relevant footage.",
+        })
+        with patch.dict("os.environ", {
+            "SOLO_STACK_VISION_VERIFY": "1",
+            "SOLO_STACK_VISION_MODEL": "local-vision",
+        }, clear=True), patch.object(
+            visual_verifier, "OpenAI", return_value=client
+        ):
+            result = visual_verifier._request_scene_verdict(
+                ["encoded-frame"],
+                "robot assembling a device",
+                min_score=0.65,
+                review_context="Check that the transition does not obscure the subject.",
+            )
+
+        self.assertTrue(result.accepted)
+        prompt = client.chat.completions.create.call_args.kwargs["messages"][0]["content"][0]["text"]
+        self.assertIn(
+            "ADDITIONAL REVIEW CONTEXT: Check that the transition does not obscure the subject.",
+            prompt,
+        )
+
+    def test_video_segment_rejects_non_finite_bounds_before_opening_video(self):
+        invalid_bounds = (
+            (float("nan"), 1.0),
+            (0.0, float("nan")),
+            (float("inf"), 2.0),
+            (0.0, float("inf")),
+            (float("-inf"), 1.0),
+        )
+        with patch.dict("os.environ", {
+            "SOLO_STACK_VISION_VERIFY": "1",
+            "SOLO_STACK_VISION_MODEL": "local-vision",
+        }, clear=True), patch.object(
+            visual_verifier, "VideoFileClip"
+        ) as video_clip:
+            for start, end in invalid_bounds:
+                with self.subTest(start=start, end=end):
+                    with self.assertRaisesRegex(ValueError, "positive increasing range"):
+                        visual_verifier.verify_video_segment(
+                            "/does/not/matter.mp4",
+                            "robot assembling a device",
+                            start,
+                            end,
+                        )
+        video_clip.assert_not_called()
 
     def test_image_scene_rejects_unreadable_image(self):
         import tempfile
