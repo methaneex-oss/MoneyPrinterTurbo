@@ -35,6 +35,42 @@ class TestTaskService(unittest.TestCase):
         with tm._cross_post_registry_lock:
             tm._cross_post_futures.clear()
 
+    def test_pipeline_blocks_paid_video_source_before_script_generation(self):
+        params = VideoParams(
+            video_subject="AI software",
+            video_source="wavespeed",
+            voice_name="en-US-AriaNeural-Female",
+        )
+        with (
+            patch.object(tm.sm.state, "update_task"),
+            patch.object(tm.generation_progress, "stage"),
+            patch.object(tm, "_mark_task_failed", return_value={"failed_stage": "preflight"}) as fail,
+            patch.object(tm, "generate_script") as generate_script,
+        ):
+            result = tm._run_pipeline("blocked-paid-video-source", params)
+
+        self.assertEqual(result["failed_stage"], "preflight")
+        self.assertIn("free-only policy", fail.call_args.args[2])
+        generate_script.assert_not_called()
+
+    def test_pipeline_blocks_paid_tts_voice_before_synthesis(self):
+        params = VideoParams(
+            video_subject="AI software",
+            video_source="free_multi",
+            voice_name="elevenlabs:Rachel",
+        )
+        with (
+            patch.object(tm.sm.state, "update_task"),
+            patch.object(tm.generation_progress, "stage"),
+            patch.object(tm, "_mark_task_failed", return_value={"failed_stage": "preflight"}) as fail,
+            patch.object(tm, "generate_script") as generate_script,
+        ):
+            result = tm._run_pipeline("blocked-paid-tts", params)
+
+        self.assertEqual(result["failed_stage"], "preflight")
+        self.assertIn("free-only policy", fail.call_args.args[2])
+        generate_script.assert_not_called()
+
     def test_solo_stack_defaults_to_script_matched_visuals_and_english_voice(self):
         params = VideoParams(video_subject="Solo Stack")
         self.assertTrue(params.match_materials_to_script)
