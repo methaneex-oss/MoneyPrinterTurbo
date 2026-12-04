@@ -636,6 +636,8 @@ evolink_model_name = ""
 openrouter_api_key = ""
 openrouter_base_url = ""
 openrouter_model_name = ""
+# Free vision model used for final scene QA; must remain on OpenRouter's :free tier.
+openrouter_vision_model = "nvidia/nemotron-3.5-super-vl:free"
 
 # API Route, an OpenAI-compatible multi-model routing platform.
 # API key: https://www.api-route.com
