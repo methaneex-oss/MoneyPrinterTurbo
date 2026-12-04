@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import parse_qs, quote_plus, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 
 import requests
 
@@ -37,20 +37,20 @@ _AGGREGATOR_HOSTS = {
     "www.wikipedia.org", "crunchbase.com", "www.crunchbase.com",
 }
 _PRICE_PATTERN = re.compile(
-    r"(?:US\\$|USD\\s*|[$€£¥])\\s*\\d[\\d,]*(?:\\.\\d{1,2})?"
-    r"(?:\\s*(?:/|per)\\s*(?:month|mo|year|yr|user|seat))?",
+    r"(?:US\$|USD\s*|[$€£¥])\s*\d[\d,]*(?:\.\d{1,2})?"
+    r"(?:\s*(?:/|per)\s*(?:month|mo|year|yr|user|seat))?",
     re.IGNORECASE,
 )
 _LIMIT_PATTERN = re.compile(
-    r"\\b\\d[\\d,]*(?:\\.\\d+)?\\s*"
+    r"\b\d[\d,]*(?:\.\d+)?\s*"
     r"(?:credits?|tokens?|minutes?|hours?|days?|users?|seats?|projects?|"
     r"workspaces?|GB|TB|MB|messages?|requests?|generations?|exports?|"
-    r"videos?|images?|characters?|words?|records?)\\b",
+    r"videos?|images?|characters?|words?|records?)\b",
     re.IGNORECASE,
 )
 _PLAN_PATTERN = re.compile(
-    r"\\b(free|starter|basic|plus|pro|team|business|enterprise|premium|"
-    r"creator|personal|standard|advanced|ultimate)\\b",
+    r"\b(free|starter|basic|plus|pro|team|business|enterprise|premium|"
+    r"creator|personal|standard|advanced|ultimate)\b",
     re.IGNORECASE,
 )
 
@@ -60,7 +60,7 @@ def _now() -> str:
 
 
 def _clean_text(value: str) -> str:
-    return re.sub(r"\\s+", " ", unescape(value or "")).strip()
+    return re.sub(r"\s+", " ", unescape(value or "")).strip()
 
 
 def _tokens(value: str) -> set[str]:
@@ -229,7 +229,7 @@ class ProductResearchReport:
             "Do not add prices, limits, features or first-person testing claims that "
             "are not supported by the evidence above."
         )
-        return "\\n".join(lines)
+        return "\n".join(lines)
 
 
 class _SearchResultsParser(HTMLParser):
@@ -560,7 +560,7 @@ class ProductResearchService:
         features: list[EvidenceClaim] = []
         sentences = [
             _clean_text(item)
-            for item in re.split(r"(?<=[.!?])\\s+|[\\n•]+", page["text"])
+            for item in re.split(r"(?<=[.!?])\s+|[\n•]+", page["text"])
         ]
         seen_claims: set[tuple[str, str]] = set()
         for sentence in sentences:
