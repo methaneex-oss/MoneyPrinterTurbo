@@ -173,7 +173,7 @@ class TestTaskService(unittest.TestCase):
             video_subject="咖啡",
             video_script="",
             video_language="zh-CN",
-            paragraph_number=2,
+            paragraph_number=4,
             video_script_prompt="语气轻松",
             custom_system_prompt="Only write short narration.",
         )
