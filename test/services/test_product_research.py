@@ -225,6 +225,48 @@ class TestProductResearchEvidence(unittest.TestCase):
         self.assertIn("Do not attach pricing", report.warnings[0])
 
 
+class TestBroadTopicResearch(unittest.TestCase):
+    def test_topic_research_uses_multiple_sources_and_marks_product_prices_unverified(self):
+        service = ProductResearchService()
+        results = [
+            SearchResult("Source One", "https://one.example.com/overview", "Context one", "one.example.com"),
+            SearchResult("Source Two", "https://two.example.net/report", "Context two", "two.example.net"),
+            SearchResult("Source Three", "https://three.example.org/guide", "Context three", "three.example.org"),
+        ]
+        service.search_web = Mock(side_effect=[results, []])
+
+        def fake_fetch(url):
+            domain = url.split("/")[2]
+            page = {
+                "title": f"{domain} overview",
+                "text": "This technology supports teams and helps automate routine work across common business processes.",
+                "headings": ["Overview"],
+                "list_items": ["Supports common business workflows and reporting."],
+            }
+            source = ResearchSource(
+                title=page["title"],
+                url=url,
+                domain=domain,
+                source_type="secondary_research",
+                checked_at="2026-12-04T12:00:00Z",
+                http_status=200,
+                content_sha256="a" * 64,
+                excerpt=page["text"],
+            )
+            return page, source, None
+
+        service.fetch_public_page = Mock(side_effect=fake_fetch)
+        report = service.research_topic("AI tools for freelancers")
+
+        self.assertEqual(report.identity.status, "topic")
+        self.assertEqual(report.status, "topic_research_ready")
+        self.assertEqual(len(report.topic_sources), 3)
+        self.assertTrue(report.topic_claims)
+        self.assertIn("product_pricing", report.unverified_fields)
+        self.assertIn("TOPIC RESEARCH SOURCES", report.to_prompt_context())
+        self.assertIn("Do not add prices", report.to_prompt_context())
+
+
 class TestSafeResearchUrls(unittest.TestCase):
     def test_rejects_private_and_local_addresses(self):
         for url in (
