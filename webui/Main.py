@@ -3490,7 +3490,7 @@ def _initialize_material_navigation(target, settings):
     groups = {
         group: providers
         for group, providers in VIDEO_SOURCE_GROUPS.items()
-        if group != "local"
+        if group != "local" and providers
     }
     source = settings.get("video_source", "free_multi")
     source_group = next(
@@ -3611,8 +3611,6 @@ def _render_general_settings(settings):
         st.warning(tr("Provider Configuration Changed"))
     cards = (
         ("llm", "LLM Provider", "psychology", "llm"),
-        ("ai_video", "AI Video", "movie", "video"),
-        ("ai_image", "AI Image", "image", "image"),
         ("stock_video", "Stock Video", "video_library", "stock"),
     )
     for section, title, icon, target in cards:
@@ -5149,16 +5147,6 @@ def _render_settings_dialog():
                 if "settings_material_group" not in st.session_state:
                     _initialize_material_navigation("material", app_settings)
                 sections = (
-                    (
-                        "ai_video",
-                        "AI Video Generation APIs",
-                        "AI Video Generation APIs Help",
-                    ),
-                    (
-                        "ai_image",
-                        "AI Image Generation APIs",
-                        "AI Image Generation APIs Help",
-                    ),
                     ("stock_video", "Stock Video APIs", "Stock Video APIs Help"),
                 )
                 remembered = dict(
