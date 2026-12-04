@@ -47,6 +47,12 @@ _LIMIT_PATTERN = re.compile(
     r"GB|TB|tokens?|requests?|images?|videos?|projects?|workspaces?)\b",
     re.I,
 )
+_SOFTWARE_DESCRIPTION_MARKERS = (
+    "software", "application", "app", "platform", "productivity",
+    "artificial intelligence", "ai assistant", "chatbot", "language model",
+    "web service", "online service", "developer tool", "business tool",
+)
+
 
 
 class ResearchError(RuntimeError):
@@ -258,10 +264,16 @@ def _wikidata_identity_candidates(product: str) -> list[dict]:
             safe = _safe_https_url(value) if isinstance(value, str) else None
             if safe:
                 official_urls.append(safe)
+        description = str(result.get("description") or "")[:300]
+        is_software_candidate = any(
+            marker in description.casefold()
+            for marker in _SOFTWARE_DESCRIPTION_MARKERS
+        )
         for official_url in dict.fromkeys(official_urls):
             candidates.append({
                 "name": label,
-                "description": str(result.get("description") or "")[:300],
+                "description": description,
+                "is_software_candidate": is_software_candidate,
                 "wikidata_id": entity_id,
                 "official_url": official_url,
                 "domain": urlsplit(official_url).hostname or "",
@@ -328,7 +340,7 @@ def resolve_product_identity(product: str) -> dict:
         candidates = _wikidata_identity_candidates(query)
     except (requests.RequestException, ValueError, TypeError, KeyError, ResearchError):
         candidates = []
-    if len(candidates) == 1:
+    if len(candidates) == 1 and candidates[0].get("is_software_candidate"):
         return {
             "status": "resolved",
             "query": query,
@@ -336,14 +348,18 @@ def resolve_product_identity(product: str) -> dict:
             "candidates": candidates,
             "checked_at": _checked_at(),
         }
-    if len(candidates) > 1:
+    if candidates:
         return {
             "status": "needs_confirmation",
             "query": query,
             "selected": None,
             "candidates": candidates,
             "checked_at": _checked_at(),
-            "warning": "More than one exact product identity has an official-site record.",
+            "warning": (
+                "More than one exact product identity has an official-site record."
+                if len(candidates) > 1
+                else "An exact name match was found, but its description does not establish that it is software."
+            ),
         }
     try:
         fallback = _duckduckgo_candidates(query)
@@ -412,23 +428,24 @@ def _discover_official_pages(homepage: str, domain: str) -> list[dict]:
 
 def _pricing_evidence(text: str, *, url: str, page_type: str, checked_at: str) -> list[dict]:
     evidence = []
+    patterns = []
     if page_type == "pricing":
-        pattern = _PRICE_PATTERN
-    else:
-        pattern = _LIMIT_PATTERN
-    for match in pattern.finditer(text):
-        start = max(0, match.start() - 110)
-        end = min(len(text), match.end() + 150)
-        snippet = re.sub(r"\s+", " ", text[start:end]).strip()
-        evidence.append({
-            "kind": "pricing_or_limit_reference",
-            "matched_text": match.group(0)[:100],
-            "snippet": snippet[:320],
-            "source_url": url,
-            "checked_at": checked_at,
-        })
-        if len(evidence) >= 80:
-            break
+        patterns.append(("price", _PRICE_PATTERN))
+    patterns.append(("limit", _LIMIT_PATTERN))
+    for kind, pattern in patterns:
+        for match in pattern.finditer(text):
+            start = max(0, match.start() - 110)
+            end = min(len(text), match.end() + 150)
+            snippet = re.sub(r"\s+", " ", text[start:end]).strip()
+            evidence.append({
+                "kind": kind,
+                "matched_text": match.group(0)[:100],
+                "snippet": snippet[:320],
+                "source_url": url,
+                "checked_at": checked_at,
+            })
+            if len(evidence) >= 80:
+                return evidence
     return evidence
 
 
