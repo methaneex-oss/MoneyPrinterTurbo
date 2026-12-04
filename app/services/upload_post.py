@@ -188,12 +188,13 @@ class UploadPostService:
         if platforms is None:
             platforms = self.platforms
 
-        from app.services.solo_stack_policy import validate_publish_platforms
-        try:
-            validate_publish_platforms(platforms)
-        except ValueError as exc:
-            logger.warning(str(exc))
-            return {"success": False, "error": str(exc)}
+        if bool(config.app.get("solo_stack_mode", False)):
+            from app.services.solo_stack_policy import validate_publish_platforms
+            try:
+                validate_publish_platforms(platforms)
+            except ValueError as exc:
+                logger.warning(str(exc))
+                return {"success": False, "error": str(exc)}
 
         if not os.path.exists(video_path):
             logger.error(f"Video file not found: {video_path}")
