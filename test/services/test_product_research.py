@@ -607,7 +607,6 @@ class TestPinnedAddressTransport(unittest.TestCase):
 
     def test_pinned_adapter_rejects_proxy_and_origin_mismatch(self):
         from app.services.product_research import _PinnedAddressAdapter
-        import requests
 
         adapter = _PinnedAddressAdapter(
             "vendor.example", "93.184.216.34", 443, "https"
@@ -651,15 +650,15 @@ class TestPublicDnsResolution(unittest.TestCase):
 
 
 
-    def test_streamed_body_without_content_length_is_still_bounded(self):
+    @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
+    def test_streamed_body_without_content_length_is_still_bounded(self, _resolve):
         response = _FakeResponse(
             "<html><body>this body is larger than ten bytes</body></html>",
             "https://acme.com/",
         )
         response.headers["Content-Length"] = ""
-        session = _FakeSession(response)
-        service = ProductResearchService(session=session, max_bytes=10)
-        with patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"]):
+        service = ProductResearchService(max_bytes=10)
+        with patch.object(service, "_get_pinned_response", return_value=response):
             page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
         self.assertIsNone(page)
         self.assertIsNone(source)
