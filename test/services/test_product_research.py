@@ -14,6 +14,7 @@ from app.services.product_research import (
     ResearchSource,
     SearchResult,
     _PageParser,
+    build_script_traceability,
     _SearchResultsParser,
     _safe_public_url,
 )
@@ -327,6 +328,52 @@ class TestProductResearchEvidence(unittest.TestCase):
         self.assertEqual(metadata["published_at"], "2020-01-01T00:00:00+00:00")
         self.assertEqual(metadata["modified_at"], "2020-02-01T00:00:00+00:00")
         self.assertEqual(metadata["freshness_status"], "older_than_365_days")
+
+    def test_claim_ids_are_stable_and_script_traceability_is_candidate_only(self):
+        claim = EvidenceClaim(
+            "pricing",
+            "The Pro plan includes 10 projects and collaboration tools.",
+            ["10 projects"],
+            "Pro",
+            "https://acme.com/pricing",
+            "2026-12-04T00:00:00Z",
+            "official_pricing",
+            source_role="vendor_primary",
+            source_freshness_status="within_90_days",
+        )
+        same_claim = EvidenceClaim(
+            "pricing",
+            "The Pro plan includes 10 projects and collaboration tools.",
+            ["10 projects"],
+            "Pro",
+            "https://acme.com/pricing",
+            "2026-12-04T00:00:00Z",
+            "official_pricing",
+            status="reviewed",
+        )
+        self.assertEqual(claim.claim_id, same_claim.claim_id)
+
+        report = ProductResearchReport(
+            query="Acme",
+            status="research_ready",
+            identity=ProductIdentity(
+                "Acme", "Acme", "https://acme.com", "acme.com", "resolved", "high"
+            ),
+            pricing_claims=[claim],
+        )
+        trace = build_script_traceability(
+            "Acme Pro includes 10 projects and collaboration tools.\n\n"
+            "Today we compare three products for independent operators.",
+            report,
+        )
+        self.assertEqual(trace["method"], "case_insensitive_token_overlap")
+        self.assertEqual(trace["candidate_count"], 1)
+        self.assertEqual(trace["unmatched_paragraph_count"], 1)
+        candidate = trace["paragraphs"][0]["candidate_claims"][0]
+        self.assertEqual(candidate["claim_id"], claim.claim_id)
+        self.assertEqual(candidate["review_status"], "requires_manual_review")
+        self.assertEqual(trace["paragraphs"][0]["trace_status"], "lexical_candidates_only")
+        self.assertIn("do not prove", trace["interpretation"])
 
     def test_prompt_context_preserves_source_freshness_and_corroboration(self):
         claim = EvidenceClaim(
