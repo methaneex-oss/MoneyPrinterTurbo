@@ -219,6 +219,11 @@ class ResearchSource:
     http_status: int
     content_sha256: str
     excerpt: str = ""
+    published_at: str | None = None
+    modified_at: str | None = None
+    source_age_days: int | None = None
+    freshness_status: str = "unknown"
+    source_role: str = "unclassified"
 
 
 @dataclass
@@ -236,6 +241,11 @@ class EvidenceClaim:
     currency_status: str = "not_stated"
     region_context: str | None = None
     evidence_method: str = "visible_text"
+    source_role: str = "unclassified"
+    source_freshness_status: str = "unknown"
+    source_published_at: str | None = None
+    corroboration_count: int = 1
+    corroborating_domains: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -852,6 +862,58 @@ class ProductResearchService:
             return content.decode(encoding, errors="replace")
         except LookupError:
             return content.decode("utf-8", errors="replace")
+
+    @staticmethod
+    def _source_date_metadata(
+        page: dict[str, Any], source_type: str
+    ) -> dict[str, Any]:
+        published_value = page.get("date_metadata", {}).get("published_at")
+        modified_value = page.get("date_metadata", {}).get("modified_at")
+        for document in page.get("structured_data", []):
+            for node in ProductResearchService._walk_structured_data(document):
+                if not published_value and node.get("datePublished"):
+                    published_value = node.get("datePublished")
+                if not modified_value and node.get("dateModified"):
+                    modified_value = node.get("dateModified")
+
+        def normalize(value: Any) -> str | None:
+            if not isinstance(value, str) or not value.strip():
+                return None
+            try:
+                parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            except ValueError:
+                return None
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc).isoformat()
+
+        published_at = normalize(published_value)
+        modified_at = normalize(modified_value)
+        effective_date = modified_at or published_at
+        age_days = None
+        freshness_status = "unknown"
+        if effective_date:
+            effective = datetime.fromisoformat(effective_date)
+            age_days = (datetime.now(timezone.utc) - effective).days
+            if age_days < -1:
+                freshness_status = "future_dated"
+            elif age_days <= 90:
+                freshness_status = "within_90_days"
+            elif age_days <= 365:
+                freshness_status = "within_365_days"
+            else:
+                freshness_status = "older_than_365_days"
+        source_role = (
+            "vendor_primary" if source_type.startswith("official_")
+            else "independent_secondary"
+        )
+        return {
+            "published_at": published_at,
+            "modified_at": modified_at,
+            "source_age_days": age_days,
+            "freshness_status": freshness_status,
+            "source_role": source_role,
+        }
 
     def fetch_page(
         self, url: str, official_domain: str
