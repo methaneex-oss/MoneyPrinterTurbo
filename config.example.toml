@@ -107,6 +107,11 @@ tls_verify = true
 # or cloud relays) and renders it into a video clip.
 video_source = "free_multi"
 
+# Solo Stack workflow is opt-in for ordinary MoneyPrinterTurbo installations.
+# The Solo Stack Colab initializer enables this in its private config.toml.
+solo_stack_mode = false
+solo_stack_presenter_enabled = true
+
 # Optional authorized public-web media discovery for the free_multi source.
 # Queries Wikimedia Commons and Internet Archive public APIs. Official pages
 # must be explicitly configured; arbitrary crawling and embedded-player
