@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import math
 import os
 import re
 import subprocess
@@ -234,6 +235,32 @@ def _decode_video(path: str, ffmpeg: str = "ffmpeg") -> bool:
     return True
 
 
+def _measure_audio_levels(path: str, ffmpeg: str = "ffmpeg") -> dict[str, float]:
+    """Measure rendered audio mean and peak levels with FFmpeg volumedetect."""
+    result = subprocess.run(
+        [
+            ffmpeg, "-hide_banner", "-nostats", "-i", path, "-vn",
+            "-af", "volumedetect", "-f", "null", "-",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    output = result.stderr or ""
+    mean_match = re.search(r"mean_volume:\s*(-?inf|-?\\d+(?:\\.\\d+)?) dB", output)
+    peak_match = re.search(r"max_volume:\s*(-?inf|-?\\d+(?:\\.\\d+)?) dB", output)
+    if not mean_match or not peak_match:
+        raise ValueError("FFmpeg did not return audio mean/peak measurements")
+    mean_value = float(mean_match.group(1))
+    peak_value = float(peak_match.group(1))
+    return {
+        "mean_volume_db": mean_value,
+        "peak_volume_db": peak_value,
+        "measurements_finite": math.isfinite(mean_value) and math.isfinite(peak_value),
+    }
+
+
 def inspect_rendered_video(
     video_path: str,
     *,
@@ -274,6 +301,17 @@ def inspect_rendered_video(
         errors.append("MP4 has no video stream")
     if not audio_streams:
         errors.append("MP4 has no audio stream")
+    else:
+        try:
+            levels = _measure_audio_levels(str(path))
+            checks["audio_levels"] = levels
+            if not math.isfinite(levels["mean_volume_db"]) or levels["mean_volume_db"] <= -50.0:
+                errors.append("rendered audio is silent or below the minimum audible level")
+            if not math.isfinite(levels["peak_volume_db"]) or levels["peak_volume_db"] >= -0.1:
+                errors.append("rendered audio peak is clipped or lacks headroom")
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            checks["audio_levels"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+            errors.append(f"audio level analysis failed: {type(exc).__name__}: {exc}")
 
     video = video_streams[0] if video_streams else {}
     width, height = video.get("width"), video.get("height")
