@@ -254,10 +254,12 @@ def _measure_audio_levels(path: str, ffmpeg: str = "ffmpeg") -> dict[str, float]
         raise ValueError("FFmpeg did not return audio mean/peak measurements")
     mean_value = float(mean_match.group(1))
     peak_value = float(peak_match.group(1))
+    mean_finite = math.isfinite(mean_value)
+    peak_finite = math.isfinite(peak_value)
     return {
-        "mean_volume_db": mean_value,
-        "peak_volume_db": peak_value,
-        "measurements_finite": math.isfinite(mean_value) and math.isfinite(peak_value),
+        "mean_volume_db": mean_value if mean_finite else None,
+        "peak_volume_db": peak_value if peak_finite else None,
+        "measurements_finite": mean_finite and peak_finite,
     }
 
 
@@ -305,9 +307,19 @@ def inspect_rendered_video(
         try:
             levels = _measure_audio_levels(str(path))
             checks["audio_levels"] = levels
-            if not math.isfinite(levels["mean_volume_db"]) or levels["mean_volume_db"] <= -50.0:
+            mean_level = levels.get("mean_volume_db")
+            peak_level = levels.get("peak_volume_db")
+            if (
+                not isinstance(mean_level, (int, float))
+                or not math.isfinite(mean_level)
+                or mean_level <= -50.0
+            ):
                 errors.append("rendered audio is silent or below the minimum audible level")
-            if not math.isfinite(levels["peak_volume_db"]) or levels["peak_volume_db"] >= -0.1:
+            if (
+                not isinstance(peak_level, (int, float))
+                or not math.isfinite(peak_level)
+                or peak_level >= -0.1
+            ):
                 errors.append("rendered audio peak is clipped or lacks headroom")
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             checks["audio_levels"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
