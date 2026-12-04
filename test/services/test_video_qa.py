@@ -72,8 +72,8 @@ class TestVideoQA(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             subtitle = Path(directory) / "captions.srt"
             subtitle.write_text(
-                "1\\n00:00:00,000 --> 00:00:01,000\\nHello world\\n\\n"
-                "2\\n00:00:01,100 --> 00:00:02,000\\nAgain today\\n",
+                "1\n00:00:00,000 --> 00:00:01,000\nHello world\n\n"
+                "2\n00:00:01,100 --> 00:00:02,000\nAgain today\n",
                 encoding="utf-8",
             )
             self.assertEqual(
@@ -106,8 +106,8 @@ class TestVideoQA(unittest.TestCase):
             audio.write_bytes(b"audio")
             subtitle = Path(directory) / "captions.srt"
             subtitle.write_text(
-                "1\\n00:00:00,000 --> 00:00:01,000\\nHello world\\n\\n"
-                "2\\n00:00:01,100 --> 00:00:02,000\\nAgain today\\n",
+                "1\n00:00:00,000 --> 00:00:01,000\nHello world\n\n"
+                "2\n00:00:01,100 --> 00:00:02,000\nAgain today\n",
                 encoding="utf-8",
             )
             fake_module = SimpleNamespace(WhisperModel=FakeWhisperModel)
@@ -141,7 +141,7 @@ class TestVideoQA(unittest.TestCase):
             audio.write_bytes(b"audio")
             subtitle = Path(directory) / "captions.srt"
             subtitle.write_text(
-                "1\\n00:00:00,000 --> 00:00:01,000\\nA completely different caption\\n",
+                "1\n00:00:00,000 --> 00:00:01,000\nA completely different caption\n",
                 encoding="utf-8",
             )
             fake_module = SimpleNamespace(WhisperModel=FakeWhisperModel)
