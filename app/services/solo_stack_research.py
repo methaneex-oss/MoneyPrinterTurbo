@@ -23,6 +23,7 @@ _USER_AGENT = "SoloStackResearch/1.0 (+https://github.com/methaneex-oss/MoneyPri
 _TIMEOUT = (8, 18)
 _MAX_PAGES = 8
 _MAX_TEXT_CHARS = 24000
+_MAX_HTML_BYTES = 6 * 1024 * 1024
 _BLOCKED_HOSTS = {
     "facebook.com", "instagram.com", "linkedin.com", "pinterest.com",
     "reddit.com", "tiktok.com", "wikipedia.org", "x.com", "youtube.com",
@@ -182,21 +183,41 @@ def _fetch_html(url: str, *, official_domain: str) -> tuple[str, str]:
             raise ResearchError("Redirect left the resolved official product domain.")
         _assert_public_host(parsed.hostname)
         response = requests.get(
-            current, headers=headers, timeout=_TIMEOUT, allow_redirects=False
+            current,
+            headers=headers,
+            timeout=_TIMEOUT,
+            allow_redirects=False,
+            stream=True,
         )
-        if response.status_code in {301, 302, 303, 307, 308}:
-            location = response.headers.get("Location")
-            if not location:
-                raise ResearchError("Official source returned a redirect without a location.")
-            current = _safe_https_url(urljoin(current, location))
-            if not current:
-                raise ResearchError("Official source redirected to a non-HTTPS URL.")
-            continue
-        response.raise_for_status()
-        content_type = str(response.headers.get("Content-Type") or "").casefold()
-        if content_type and "html" not in content_type and "xhtml" not in content_type:
-            raise ResearchError("Official source did not return an HTML page.")
-        return response.text, current
+        try:
+            if response.status_code in {301, 302, 303, 307, 308}:
+                location = response.headers.get("Location")
+                if not location:
+                    raise ResearchError("Official source returned a redirect without a location.")
+                current = _safe_https_url(urljoin(current, location))
+                if not current:
+                    raise ResearchError("Official source redirected to a non-HTTPS URL.")
+                continue
+            response.raise_for_status()
+            content_type = str(response.headers.get("Content-Type") or "").casefold()
+            if content_type and "html" not in content_type and "xhtml" not in content_type:
+                raise ResearchError("Official source did not return an HTML page.")
+            content_length = response.headers.get("Content-Length")
+            if content_length and int(content_length) > _MAX_HTML_BYTES:
+                raise ResearchError("Official source page exceeds the size limit.")
+            chunks = []
+            total_bytes = 0
+            for chunk in response.iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                total_bytes += len(chunk)
+                if total_bytes > _MAX_HTML_BYTES:
+                    raise ResearchError("Official source page exceeds the size limit.")
+                chunks.append(chunk)
+            encoding = response.encoding or "utf-8"
+            return b"".join(chunks).decode(encoding, errors="replace"), current
+        finally:
+            response.close()
     raise ResearchError("Official source exceeded the redirect limit.")
 
 
