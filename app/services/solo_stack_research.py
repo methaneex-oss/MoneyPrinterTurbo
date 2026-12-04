@@ -366,7 +366,13 @@ def _secondary_candidates(product: str, official_domain: str) -> list[dict]:
             continue
         host = urlsplit(safe).hostname or ""
         root = _domain_root(host)
-        if not root or root in seen_domains:
+        official_root = _domain_root(official_domain)
+        if (
+            not root
+            or root in seen_domains
+            or root.endswith("." + official_root)
+            or official_root.endswith("." + root)
+        ):
             continue
         if any(host == blocked or host.endswith("." + blocked) for blocked in _BLOCKED_HOSTS):
             continue
