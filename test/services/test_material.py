@@ -64,6 +64,33 @@ class TestMaterialTlsVerification(unittest.TestCase):
         config.proxy.clear()
         config.proxy.update(self.original_proxy_config)
 
+    def test_material_tag_relevance_scores_and_rejects_unrelated_stock(self):
+        relevant = SimpleNamespace(
+            source_info={"tags": "software developer coding laptop"}
+        )
+        unrelated = SimpleNamespace(
+            source_info={"tags": "water dam river landscape"}
+        )
+        untagged = SimpleNamespace(source_info={})
+
+        self.assertGreater(
+            material._material_tag_relevance(
+                "software developer coding assistant", relevant
+            ),
+            0,
+        )
+        self.assertEqual(
+            material._material_tag_relevance(
+                "software developer coding assistant", unrelated
+            ),
+            0,
+        )
+        self.assertIsNone(
+            material._material_tag_relevance(
+                "software developer coding assistant", untagged
+            )
+        )
+
     def test_search_pexels_uses_tls_verification_by_default(self):
         """
         默认路径必须开启 TLS 校验，避免素材 API key 和返回的素材 URL
