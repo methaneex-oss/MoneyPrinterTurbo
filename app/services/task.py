@@ -1141,6 +1141,8 @@ def generate_final_videos(
             audio_file=audio_file,
             video_aspect=params.video_aspect,
             video_fit_mode=params.video_fit_mode,
+            local_video_zoom=params.local_video_zoom,
+            local_video_zoom_amount=params.local_video_zoom_amount,
             video_concat_mode=video_concat_mode,
             video_transition_mode=video_transition_mode,
             max_clip_duration=params.video_clip_duration,
