@@ -546,7 +546,6 @@ class ProductResearchService:
         self.timeout = timeout
         self.max_pages = max(1, min(int(max_pages), MAX_OFFICIAL_PAGES))
         self.max_bytes = max_bytes
-        self._injected_session = session is not None and not isinstance(session, requests.Session)
         self.session = session or requests.Session()
         self.session.headers.update(
             {
@@ -742,34 +741,21 @@ class ProductResearchService:
             addresses = _resolve_public_addresses(host, port)
             if not addresses:
                 return None, None, "Rejected hostname that does not resolve exclusively to public addresses."
-            if self._injected_session:
-                # Explicitly injected sessions are a deterministic test seam.
-                # Production sessions always use the IP-pinned adapter below.
+            response = None
+            last_error: requests.RequestException | OSError | None = None
+            # Every network request uses only addresses returned by this one
+            # validated DNS lookup. Never fall back to hostname resolution.
+            for address in addresses:
                 try:
-                    response = self.session.get(
-                        current,
-                        timeout=self.timeout,
-                        allow_redirects=False,
-                        stream=True,
+                    response = self._get_pinned_response(
+                        current, host, address, port, parsed.scheme
                     )
+                    break
                 except (requests.RequestException, OSError) as exc:
-                    return None, None, f"Page fetch failed ({type(exc).__name__})."
-            else:
-                response = None
-                last_error: requests.RequestException | OSError | None = None
-                # Try only addresses returned by this one validated DNS lookup.
-                # Never fall back to the hostname or permit a second DNS lookup.
-                for address in addresses:
-                    try:
-                        response = self._get_pinned_response(
-                            current, host, address, port, parsed.scheme
-                        )
-                        break
-                    except (requests.RequestException, OSError) as exc:
-                        last_error = exc
-                if response is None:
-                    error_name = type(last_error).__name__ if last_error else "ConnectionError"
-                    return None, None, f"Page fetch failed ({error_name})."
+                    last_error = exc
+            if response is None:
+                error_name = type(last_error).__name__ if last_error else "ConnectionError"
+                return None, None, f"Page fetch failed ({error_name})."
 
             if response.status_code not in redirect_codes:
                 return response, current, None
