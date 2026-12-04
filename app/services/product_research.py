@@ -111,20 +111,16 @@ def _safe_public_url(url: str) -> bool:
         return False
     if parsed.username or parsed.password:
         return False
-    if host in {"localhost", "metadata.google.internal"} or host.endswith(".localhost"):
+    if (
+        host in {"localhost", "metadata.google.internal"}
+        or host.endswith((".localhost", ".local", ".internal", ".test"))
+    ):
         return False
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
         return True
-    return not (
-        address.is_private
-        or address.is_loopback
-        or address.is_link_local
-        or address.is_multicast
-        or address.is_reserved
-        or address.is_unspecified
-    )
+    return address.is_global
 
 
 def _resolve_public_host(host: str, port: int) -> bool:
@@ -595,7 +591,10 @@ class ProductResearchService:
             if official_domain and not _same_site(host, official_domain):
                 return None, None, "Rejected URL outside the resolved official domain."
             parsed = urlsplit(current)
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            try:
+                port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            except ValueError:
+                return None, None, "Rejected URL with an invalid network port."
             if not _resolve_public_host(host, port):
                 return None, None, "Rejected hostname that does not resolve exclusively to public addresses."
             try:
