@@ -60,6 +60,8 @@ jobs:
               "drive.mount",
               '["uv", "sync"',
               "free_only_preflight_passed",
+              'app_settings["solo_stack_mode"] = True',
+              'app_settings["solo_stack_presenter_enabled"] = True',
               "faster-whisper-base",
               "handoff_manifest.json",
               "docker-compose.solo-stack.yml",
