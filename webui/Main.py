@@ -3557,8 +3557,13 @@ def _general_provider_readiness(settings):
             oauth[provider] = bool(read_status())
         except (ValueError, OSError):
             oauth[provider] = False
+    configured_llm = configured_llm_providers(settings, oauth)
+    free_llm = tuple(
+        provider for provider in configured_llm
+        if provider in solo_stack_policy.ALLOWED_LLM_PROVIDERS
+    )
     return {
-        "llm": configured_llm_providers(settings, oauth),
+        "llm": free_llm,
         **configured_material_providers(
             settings, VIDEO_SOURCE_GROUPS, oauth["openai_codex"]
         ),
