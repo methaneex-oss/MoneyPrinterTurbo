@@ -629,8 +629,6 @@ class ProductResearchService:
                 next_url = _canonical_url(next_url)
             except ValueError:
                 return None, None, "Rejected malformed redirect URL."
-            if not _safe_public_url(next_url):
-                return None, None, "Rejected redirect to a non-public or unsafe URL."
             if official_domain and not _same_site(_host(next_url), official_domain):
                 return None, None, "Rejected redirect outside the resolved official domain."
             current = next_url
