@@ -178,10 +178,15 @@ def verify_video_scene(
         max_retries=0,
     )
     try:
+        request_options = {}
+        if "openrouter.ai" in base_url:
+            request_options["extra_body"] = {"reasoning": {"enabled": False}}
+            request_options["response_format"] = {"type": "json_object"}
         response = client.chat.completions.create(
             model=model,
             temperature=0,
             messages=[{"role": "user", "content": content}],
+            **request_options,
         )
         answer = response.choices[0].message.content or ""
         if isinstance(answer, list):
@@ -238,8 +243,15 @@ def _request_scene_verdict(
     )
     client = OpenAI(base_url=base_url, api_key=api_key, timeout=45.0, max_retries=0)
     try:
+        request_options = {}
+        if "openrouter.ai" in base_url:
+            request_options["extra_body"] = {"reasoning": {"enabled": False}}
+            request_options["response_format"] = {"type": "json_object"}
         response = client.chat.completions.create(
-            model=model, temperature=0, messages=[{"role": "user", "content": content}]
+            model=model,
+            temperature=0,
+            messages=[{"role": "user", "content": content}],
+            **request_options,
         )
         answer = response.choices[0].message.content or ""
         if isinstance(answer, list):
