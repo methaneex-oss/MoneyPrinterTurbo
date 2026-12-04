@@ -1220,12 +1220,32 @@ def generate_final_videos(
                     and isinstance(segment.get("scene"), str)
                     and segment.get("scene", "").strip()
                 ]
+                script_manifest_path = path.join(utils.task_dir(task_id), "script.json")
+                with open(script_manifest_path, encoding="utf-8") as script_file:
+                    script_manifest = json.load(script_file)
+                expected_scenes = script_manifest.get("expected_visual_scenes", [])
+                if not isinstance(expected_scenes, list):
+                    expected_scenes = []
+                expected_scenes = list(dict.fromkeys(
+                    scene.strip()
+                    for scene in expected_scenes
+                    if isinstance(scene, str) and scene.strip()
+                ))
+                present_scenes = {
+                    segment["scene"].strip() for segment in labelled_segments
+                }
+                missing_scenes = [
+                    scene for scene in expected_scenes if scene not in present_scenes
+                ]
+                scene_timeline = {
+                    "status": "not_configured",
+                    "checked_segments": 0,
+                    "expected_scenes": expected_scenes,
+                    "missing_scenes": missing_scenes,
+                    "rejected_segments": [],
+                }
                 if visual_verifier.verifier_configured():
-                    scene_timeline = {
-                        "status": "checked",
-                        "checked_segments": 0,
-                        "rejected_segments": [],
-                    }
+                    scene_timeline["status"] = "checked"
                     for segment in labelled_segments:
                         verdict = visual_verifier.verify_video_segment(
                             final_video_path,
@@ -1247,6 +1267,8 @@ def generate_final_videos(
                     scene_timeline["status"] = "not_configured"
                 if not labelled_segments:
                     scene_timeline["status"] = "no_scene_labels"
+                elif missing_scenes:
+                    scene_timeline["status"] = "failed"
             except Exception as exc:
                 scene_timeline = {
                     "status": "error",
@@ -1262,6 +1284,11 @@ def generate_final_videos(
         if scene_timeline["rejected_segments"]:
             scene_errors.append(
                 f"{len(scene_timeline['rejected_segments'])} final timeline scene(s) failed visual relevance"
+            )
+        if scene_timeline.get("missing_scenes"):
+            scene_errors.append(
+                "final timeline is missing footage for narration scene(s): "
+                + ", ".join(scene_timeline["missing_scenes"])
             )
         qa_report = video_qa.VideoQAReport(
             passed=qa_report.passed and not scene_errors,
