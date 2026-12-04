@@ -724,7 +724,11 @@ def research_product(product: str, output_dir: str | Path | None = None) -> dict
                     f"Independent source {candidate['domain']} could not be retrieved: {type(exc).__name__}."
                 )
 
-    if identity.get("status") == "resolved" and not result["sources"]:
+    if identity.get("status") == "resolved" and not any(
+        source.get("source_type", "official") == "official"
+        for source in result["sources"]
+        if isinstance(source, dict)
+    ):
         result["warnings"].append(
             "No official source content was retrieved; do not state current prices or plan limits."
         )
