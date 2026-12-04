@@ -28,6 +28,19 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
             discovery._license_rights_status("", ""),
             "rights_review_required",
         )
+        self.assertTrue(
+            discovery._attribution_required(
+                "license metadata",
+                "https://creativecommons.org/licenses/by/4.0/",
+            )
+        )
+        self.assertEqual(
+            discovery._license_restrictions(
+                "unknown license",
+                "https://creativecommons.org/licenses/by-nc/4.0/",
+            ),
+            ["noncommercial"],
+        )
 
     def test_duration_parser(self):
         self.assertEqual(discovery._duration_seconds("0:00:12.500"), 12.5)
