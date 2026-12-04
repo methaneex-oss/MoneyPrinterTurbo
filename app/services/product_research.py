@@ -373,6 +373,7 @@ class _PageParser(HTMLParser):
         self.text_parts: list[str] = []
         self.links: list[str] = []
         self.images: list[dict[str, str]] = []
+        self.date_metadata: dict[str, str] = {}
         self.structured_data: list[Any] = []
         self.structured_data_errors = 0
         self.in_json_ld = False
@@ -419,6 +420,17 @@ class _PageParser(HTMLParser):
             property_name = str(
                 values.get("property") or values.get("name") or ""
             ).strip().lower()
+            date_fields = {
+                "article:published_time": "published_at",
+                "datepublished": "published_at",
+                "dc.date.issued": "published_at",
+                "article:modified_time": "modified_at",
+                "og:updated_time": "modified_at",
+                "datemodified": "modified_at",
+                "dc.date.modified": "modified_at",
+            }
+            if property_name in date_fields and values.get("content"):
+                self.date_metadata[date_fields[property_name]] = str(values["content"]).strip()
             if property_name in {"og:image", "og:image:secure_url", "twitter:image"}:
                 raw_src = str(values.get("content") or "").strip()
                 image_url = _canonical_url(urljoin(self.base_url, raw_src)) if raw_src else ""
@@ -491,6 +503,7 @@ class _PageParser(HTMLParser):
             "images": list(
                 {image["url"]: image for image in self.images}.values()
             ),
+            "date_metadata": dict(self.date_metadata),
             "structured_data": list(self.structured_data),
             "structured_data_errors": self.structured_data_errors,
         }
