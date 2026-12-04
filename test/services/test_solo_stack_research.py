@@ -288,7 +288,7 @@ def test_secondary_sources_are_context_only_and_cannot_authorize_numeric_claims(
     assert len(secondary) == 1
     assert secondary[0]["publisher"] == "reviewer.example"
     assert "$99" in secondary[0]["text_excerpt"]
-    assert research.audit_numeric_claims("Acme AI costs $99 per month.", result) == []
+    assert research.audit_numeric_claims("Acme AI costs $99 per month.", result) == ["$99"]
     prompt = research.build_research_prompt_context(result)
     assert "Secondary sources are context and corroboration only" in prompt
     assert "secondary independent coverage" in prompt
