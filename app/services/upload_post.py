@@ -152,7 +152,7 @@ class UploadPostService:
 
     @property
     def platforms(self) -> list:
-        return config.app.get("upload_post_platforms", ["tiktok", "instagram"])
+        return config.app.get("upload_post_platforms", ["youtube", "instagram"])
 
     @property
     def auto_upload(self) -> bool:
@@ -187,6 +187,13 @@ class UploadPostService:
 
         if platforms is None:
             platforms = self.platforms
+
+        from app.services.solo_stack_policy import validate_publish_platforms
+        try:
+            validate_publish_platforms(platforms)
+        except ValueError as exc:
+            logger.warning(str(exc))
+            return {"success": False, "error": str(exc)}
 
         if not os.path.exists(video_path):
             logger.error(f"Video file not found: {video_path}")
