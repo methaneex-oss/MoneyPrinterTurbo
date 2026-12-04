@@ -1097,7 +1097,7 @@ class ProductResearchService:
                     else raw_type if isinstance(raw_type, list) else []
                 )
                 node_types = {
-                    str(item).rstrip("/").rsplit("/", 1)[-1].lower()
+                    str(item).rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1].lower()
                     for item in raw_types
                 }
                 if node_types.intersection({
@@ -1127,10 +1127,10 @@ class ProductResearchService:
                             plan_text = str(node.get("name") or "")
                             plan_match = _PLAN_PATTERN.search(plan_text)
                             plan = plan_match.group(0) if plan_match else None
-                            currency_valid = bool(_CURRENCY_CODE_PATTERN.fullmatch(currency))
+                            currency_valid = bool(re.fullmatch(r"[A-Z]{3}", currency))
                             currency_code = currency if currency_valid else None
                             currency_status = (
-                                "explicit_code" if currency_valid
+                                "explicit_code_unverified" if currency_valid
                                 else "invalid_explicit_code" if currency else "not_stated"
                             )
                             cadence_text = " ".join(
