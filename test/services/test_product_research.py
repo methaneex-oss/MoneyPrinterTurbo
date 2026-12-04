@@ -1,0 +1,179 @@
+import unittest
+
+from app.services.product_research import (
+    EvidenceClaim,
+    ProductIdentity,
+    ProductResearchReport,
+    ProductResearchService,
+    ResearchSource,
+    SearchResult,
+    _PageParser,
+    _SearchResultsParser,
+    _safe_public_url,
+)
+
+
+class TestSearchResultsParser(unittest.TestCase):
+    def test_extracts_result_title_url_and_snippet(self):
+        html = """
+        <div class="result">
+          <a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Facme.com%2F">
+            Acme Official Website
+          </a>
+          <a class="result__snippet">The official Acme software platform.</a>
+        </div>
+        """
+        parser = _SearchResultsParser()
+        parser.feed(html)
+        parser.close()
+        self.assertEqual(len(parser.results), 1)
+        self.assertEqual(parser.results[0]["url"], "https://acme.com/")
+        self.assertIn("Acme Official Website", parser.results[0]["title"])
+        self.assertIn("official Acme", parser.results[0]["snippet"])
+
+
+class TestPageParser(unittest.TestCase):
+    def test_extracts_visible_text_and_ignores_scripts(self):
+        html = """
+        <html>
+          <head><title>Acme Pricing</title><script>FAKE_PRICE = '$999';</script></head>
+          <body>
+            <h1>Plans and pricing</h1>
+            <p>The Pro plan costs $20 per month.</p>
+            <ul><li>Includes 10 projects and 100 credits.</li></ul>
+          </body>
+        </html>
+        """
+        parser = _PageParser("https://acme.com/pricing")
+        parser.feed(html)
+        parser.close()
+        page = parser.parsed()
+        self.assertEqual(page["title"], "Acme Pricing")
+        self.assertIn("The Pro plan costs $20 per month", page["text"])
+        self.assertNotIn("FAKE_PRICE", page["text"])
+        self.assertIn("Plans and pricing", page["headings"])
+        self.assertIn("Includes 10 projects and 100 credits.", page["list_items"])
+
+
+class TestProductResearchEvidence(unittest.TestCase):
+    def setUp(self):
+        self.service = ProductResearchService()
+
+    def test_numeric_claims_keep_official_source_and_check_date(self):
+        source = ResearchSource(
+            title="Acme Pricing",
+            url="https://acme.com/pricing",
+            domain="acme.com",
+            source_type="official_pricing",
+            checked_at="2026-12-04T12:00:00+00:00",
+            http_status=200,
+            content_sha256="abc",
+        )
+        page = {
+            "text": (
+                "The Pro plan costs $20 per month and includes 10 projects "
+                "and 100 credits."
+            ),
+            "headings": ["Plans and pricing"],
+            "list_items": ["Includes advanced automation and reporting."],
+        }
+        pricing, limits, features = self.service._extract_claims(page, source)
+        self.assertTrue(pricing)
+        self.assertTrue(limits)
+        self.assertTrue(features)
+        self.assertEqual(pricing[0].source_url, source.url)
+        self.assertEqual(pricing[0].checked_at, source.checked_at)
+        self.assertEqual(pricing[0].plan.lower(), "pro")
+        self.assertEqual(pricing[0].billing_cadence, "monthly")
+        self.assertIn("$20", pricing[0].matched_values)
+        self.assertTrue(any("10 projects" in claim.matched_values for claim in limits))
+
+    def test_conflicting_official_prices_are_flagged(self):
+        report = ProductResearchReport(
+            query="Acme",
+            status="research_partial",
+            identity=ProductIdentity(
+                "Acme", "Acme", "https://acme.com", "acme.com", "resolved", "high"
+            ),
+        )
+        report.pricing_claims = [
+            EvidenceClaim(
+                "pricing", "The Pro plan costs $20 per month.", ["$20"],
+                "Pro", "https://acme.com/pricing", "2026-12-04T10:00:00Z",
+                "official_pricing", billing_cadence="monthly",
+            ),
+            EvidenceClaim(
+                "pricing", "The Pro plan costs $25 per month.", ["$25"],
+                "Pro", "https://acme.com/plans", "2026-12-04T10:00:00Z",
+                "official_pricing", billing_cadence="monthly",
+            ),
+        ]
+        self.service._flag_conflicts(report)
+        self.assertTrue(
+            all(claim.status == "conflicting_official_sources" for claim in report.pricing_claims)
+        )
+        self.assertIn("pricing_conflict", report.unverified_fields)
+        self.assertTrue(report.warnings)
+
+    def test_identity_requires_a_clear_domain_winner(self):
+        results = [
+            SearchResult(
+                "Acme Official Website",
+                "https://acme.com/",
+                "Official Acme platform",
+                "acme.com",
+            ),
+            SearchResult(
+                "Acme Official Website",
+                "https://acme.io/",
+                "Official Acme platform",
+                "acme.io",
+            ),
+        ]
+        self.service.search_web = unittest.mock.Mock(side_effect=[results, results])
+        identity = self.service.resolve_product_identity("Acme")
+        self.assertEqual(identity.status, "ambiguous")
+        self.assertIsNone(identity.official_domain)
+
+    def test_identity_resolves_a_single_strong_candidate(self):
+        result = SearchResult(
+            "Acme Official Website",
+            "https://acme.com/",
+            "Official Acme software platform",
+            "acme.com",
+        )
+        self.service.search_web = unittest.mock.Mock(side_effect=[[result], [result]])
+        identity = self.service.resolve_product_identity("Acme")
+        self.assertEqual(identity.status, "resolved")
+        self.assertEqual(identity.official_domain, "acme.com")
+
+    def test_ambiguous_identity_does_not_collect_guessed_pricing(self):
+        identity = ProductIdentity(
+            "Acme", "Acme", None, None, "ambiguous", "low",
+            [{"domain": "acme.com"}, {"domain": "acme.io"}],
+        )
+        self.service.resolve_product_identity = unittest.mock.Mock(return_value=identity)
+        report = self.service.research_product("Acme")
+        self.assertEqual(report.status, "identity_unresolved")
+        self.assertFalse(report.pricing_claims)
+        self.assertIn("Do not attach pricing", report.warnings[0])
+
+
+class TestSafeResearchUrls(unittest.TestCase):
+    def test_rejects_private_and_local_addresses(self):
+        for url in (
+            "http://127.0.0.1/admin",
+            "http://192.168.1.10/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://localhost/",
+        ):
+            with self.subTest(url=url):
+                self.assertFalse(_safe_public_url(url))
+
+    def test_accepts_public_http_and_https(self):
+        self.assertTrue(_safe_public_url("https://acme.com/pricing"))
+        self.assertTrue(_safe_public_url("http://example.org/"))
+
+
+if __name__ == "__main__":
+    unittest.main()
