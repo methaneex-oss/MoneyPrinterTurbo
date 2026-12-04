@@ -642,7 +642,7 @@ def _build_uploaded_file_path(uploaded_file, target_dir, allowed_extensions, pre
     return file_path
 
 
-def _save_uploaded_local_materials(uploaded_files):
+def _save_uploaded_local_materials(uploaded_files, *, rights_confirmed=False):
     """Validate a WebUI material batch and undo earlier files on failure."""
     local_videos_dir = utils.storage_dir("local_videos", create=True)
     materials = []
@@ -658,12 +658,27 @@ def _save_uploaded_local_materials(uploaded_files):
             material_info = MaterialInfo()
             material_info.provider = "local"
             material_info.url = file_path
+            material_info.source_info = {
+                "provider": "local",
+                "license_name": (
+                    "User-owned or permission-confirmed material"
+                    if rights_confirmed
+                    else "User rights confirmation required"
+                ),
+                "rights_status": (
+                    "user_confirmed" if rights_confirmed else "user_confirmation_required"
+                ),
+                "rights_eligible_for_auto_use": bool(rights_confirmed),
+                "attribution_required": False if rights_confirmed else None,
+                "third_party_rights_review_required": True,
+            }
             materials.append(material_info)
             persisted.append(
                 {
                     "provider": material_info.provider,
                     "url": material_info.url,
                     "duration": material_info.duration,
+                    "source_info": material_info.source_info,
                 }
             )
     except Exception:
@@ -6389,8 +6404,8 @@ def _render_video_settings(panel, params):
                 st.caption(tr("useapi.net AI Video Help"))
             if params.video_source == "useapi_image":
                 st.caption(tr("useapi.net Nano Banana Images Help"))
-            if params.video_source == "local":
-                # Streamlit 的文件类型校验对扩展名大小写敏感，这里同时放行大小写两种形式。
+            if params.video_source in {"local", "free_multi"}:
+                # Local screen recordings can be combined with free stock B-roll.
                 local_file_types = sorted(
                     extension.removeprefix(".")
                     for extension in LOCAL_MATERIAL_EXTENSIONS
@@ -6402,6 +6417,11 @@ def _render_video_settings(panel, params):
                     accept_multiple_files=True,
                     key="local_video_materials_uploader",
                 )
+                if uploaded_files or st.session_state.get("local_video_materials"):
+                    st.checkbox(
+                        "I own these recordings or have permission to use all included material.",
+                        key="local_material_rights_confirmed",
+                    )
 
             # 文案顺序匹配会从关键词生成到最终合成全程保持叙事顺序，因此开启时
             # 顺序拼接是唯一符合实际执行逻辑的选项。同步控件值可避免界面仍显示
@@ -9806,11 +9826,28 @@ def _render_generation_controls(
                 st.stop()
             params.custom_audio_file = custom_audio_path
 
+        has_reusable_local_materials = bool(
+            params.video_source in {"local", "free_multi"}
+            and st.session_state.get("local_video_materials")
+        )
+        if (uploaded_files or has_reusable_local_materials) and not st.session_state.get(
+            "local_material_rights_confirmed", False
+        ):
+            _remove_active_generation_task(task_id)
+            st.error(
+                "Confirm that you own the uploaded recordings or have permission "
+                "to use all material shown in them before generating."
+            )
+            st.stop()
+
         if uploaded_files:
             # 每次重新上传时都以本次选择的素材为准，避免旧素材不断重复追加。
             try:
                 params.video_materials, persisted_local_materials = (
-                    _save_uploaded_local_materials(uploaded_files)
+                    _save_uploaded_local_materials(
+                        uploaded_files,
+                        rights_confirmed=True,
+                    )
                 )
             except material_upload_service.MaterialUploadError as exc:
                 _remove_active_generation_task(task_id)
@@ -9825,7 +9862,8 @@ def _render_generation_controls(
             # 将已上传并保存到本地的视频素材写入会话，供后续只改文案时直接复用。
             st.session_state["local_video_materials"] = persisted_local_materials
         elif (
-            params.video_source == "local" and st.session_state["local_video_materials"]
+            params.video_source in {"local", "free_multi"}
+            and st.session_state.get("local_video_materials")
         ):
             # 当用户没有重新上传文件时，复用最近一次已经保存到磁盘的本地素材列表。
             params.video_materials = []
@@ -9834,6 +9872,7 @@ def _render_generation_controls(
                 m.provider = material_entry.get("provider", "local")
                 m.url = material_entry.get("url", "")
                 m.duration = material_entry.get("duration", 0)
+                m.source_info = material_entry.get("source_info") or {}
                 if m.url:
                     params.video_materials.append(m)
 
