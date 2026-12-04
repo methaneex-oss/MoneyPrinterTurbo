@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import re
+import socket
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from html import unescape
@@ -124,6 +125,29 @@ def _safe_public_url(url: str) -> bool:
         or address.is_reserved
         or address.is_unspecified
     )
+
+
+def _resolve_public_host(host: str, port: int) -> bool:
+    """Reject DNS names that resolve to any non-global address before connecting."""
+    host = str(host or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+        return address.is_global
+    except ValueError:
+        pass
+    try:
+        records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    addresses = set()
+    for record in records:
+        try:
+            addresses.add(ipaddress.ip_address(record[4][0]))
+        except (ValueError, IndexError, TypeError):
+            return False
+    return bool(addresses) and all(address.is_global for address in addresses)
 
 
 def _canonical_url(url: str) -> str:
@@ -552,97 +576,169 @@ class ProductResearchService:
             warnings=warnings,
         )
 
-    def fetch_page(self, url: str, official_domain: str) -> tuple[dict[str, Any] | None, ResearchSource | None, str | None]:
-        if not _safe_public_url(url):
-            return None, None, "Rejected non-public or unsafe URL."
-        if not _same_site(_host(url), official_domain):
-            return None, None, "Rejected URL outside the resolved official domain."
+    @staticmethod
+    def _close_response(response: Any) -> None:
+        close = getattr(response, "close", None)
+        if callable(close):
+            close()
+
+    def _get_safe_response(
+        self, url: str, *, official_domain: str | None = None
+    ) -> tuple[Any | None, str | None, str | None]:
+        """Fetch one public URL while validating every redirect before following it."""
+        current = _canonical_url(url)
+        redirect_codes = {301, 302, 303, 307, 308}
+        for _ in range(6):
+            if not _safe_public_url(current):
+                return None, None, "Rejected non-public or unsafe URL."
+            host = _host(current)
+            if official_domain and not _same_site(host, official_domain):
+                return None, None, "Rejected URL outside the resolved official domain."
+            parsed = urlsplit(current)
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            if not _resolve_public_host(host, port):
+                return None, None, "Rejected hostname that does not resolve exclusively to public addresses."
+            try:
+                response = self.session.get(
+                    current,
+                    timeout=self.timeout,
+                    allow_redirects=False,
+                    stream=True,
+                )
+            except requests.RequestException as exc:
+                return None, None, f"Page fetch failed ({type(exc).__name__})."
+
+            if response.status_code not in redirect_codes:
+                return response, current, None
+
+            location = response.headers.get("Location")
+            self._close_response(response)
+            if not location:
+                return None, None, "Rejected redirect without a Location header."
+            next_url = _canonical_url(urljoin(current, location))
+            if not _safe_public_url(next_url):
+                return None, None, "Rejected redirect to a non-public or unsafe URL."
+            if official_domain and not _same_site(_host(next_url), official_domain):
+                return None, None, "Rejected redirect outside the resolved official domain."
+            current = next_url
+
+        return None, None, "Rejected URL after exceeding the redirect limit."
+
+    def _read_bounded_content(self, response: Any) -> tuple[bytes | None, str | None]:
+        content_length = str(response.headers.get("Content-Length", "") or "")
+        if content_length.isdigit() and int(content_length) > self.max_bytes:
+            return None, "Skipped page exceeding the configured size limit."
+        chunks: list[bytes] = []
+        total = 0
+        iterator = getattr(response, "iter_content", None)
+        if callable(iterator):
+            for chunk in iterator(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > self.max_bytes:
+                    return None, "Skipped page exceeding the configured size limit."
+                chunks.append(chunk)
+        else:
+            content = response.content or b""
+            if len(content) > self.max_bytes:
+                return None, "Skipped page exceeding the configured size limit."
+            chunks.append(content)
+        return b"".join(chunks), None
+
+    @staticmethod
+    def _decode_content(content: bytes, response: Any) -> str:
+        encoding = str(getattr(response, "encoding", None) or "utf-8")
         try:
-            response = self.session.get(url, timeout=self.timeout, allow_redirects=True)
+            return content.decode(encoding, errors="replace")
+        except LookupError:
+            return content.decode("utf-8", errors="replace")
+
+    def fetch_page(
+        self, url: str, official_domain: str
+    ) -> tuple[dict[str, Any] | None, ResearchSource | None, str | None]:
+        response, final_url, warning = self._get_safe_response(
+            url, official_domain=official_domain
+        )
+        if warning:
+            return None, None, warning
+        try:
             response.raise_for_status()
+            content, warning = self._read_bounded_content(response)
+            if warning:
+                return None, None, warning
+            content_type = response.headers.get("Content-Type", "").lower()
+            html_text = self._decode_content(content or b"", response)
+            if "html" not in content_type and not html_text.lstrip().lower().startswith(
+                ("<!doctype html", "<html")
+            ):
+                return None, None, "Skipped non-HTML page."
+            parser = _PageParser(final_url)
+            parser.feed(html_text)
+            parser.close()
+            parsed = parser.parsed()
+            if not parsed["text"]:
+                return None, None, "Page contained no extractable visible text."
+            source_type = self._classify_source(final_url, parsed["title"])
+            checked_at = _now()
+            source = ResearchSource(
+                title=parsed["title"] or final_url,
+                url=final_url,
+                domain=official_domain,
+                source_type=source_type,
+                checked_at=checked_at,
+                http_status=response.status_code,
+                content_sha256=hashlib.sha256(content or b"").hexdigest(),
+                excerpt=parsed["text"][:700],
+            )
+            return parsed, source, None
         except requests.RequestException as exc:
             return None, None, f"Page fetch failed ({type(exc).__name__})."
-
-        final_url = _canonical_url(response.url)
-        if not _safe_public_url(final_url) or not _same_site(_host(final_url), official_domain):
-            return None, None, "Rejected redirect outside the resolved official domain."
-        content_length = response.headers.get("Content-Length", "")
-        if content_length.isdigit() and int(content_length) > self.max_bytes:
-            return None, None, "Skipped page exceeding the configured size limit."
-        content_type = response.headers.get("Content-Type", "").lower()
-        if "html" not in content_type and not response.text.lstrip().lower().startswith(("<!doctype html", "<html")):
-            return None, None, "Skipped non-HTML page."
-        content = response.content or b""
-        if len(content) > self.max_bytes:
-            return None, None, "Skipped page exceeding the configured size limit."
-
-        parser = _PageParser(final_url)
-        parser.feed(response.text)
-        parser.close()
-        parsed = parser.parsed()
-        if not parsed["text"]:
-            return None, None, "Page contained no extractable visible text."
-        source_type = self._classify_source(final_url, parsed["title"])
-        checked_at = _now()
-        source = ResearchSource(
-            title=parsed["title"] or final_url,
-            url=final_url,
-            domain=official_domain,
-            source_type=source_type,
-            checked_at=checked_at,
-            http_status=response.status_code,
-            content_sha256=hashlib.sha256(content).hexdigest(),
-            excerpt=parsed["text"][:700],
-        )
-        return parsed, source, None
+        finally:
+            self._close_response(response)
 
     def fetch_public_page(
         self, url: str
     ) -> tuple[dict[str, Any] | None, ResearchSource | None, str | None]:
         """Fetch a public secondary source without mislabelling it as official."""
-        if not _safe_public_url(url):
-            return None, None, "Rejected non-public or unsafe URL."
+        response, final_url, warning = self._get_safe_response(url)
+        if warning:
+            return None, None, warning
         try:
-            response = self.session.get(url, timeout=self.timeout, allow_redirects=True)
             response.raise_for_status()
+            content, warning = self._read_bounded_content(response)
+            if warning:
+                return None, None, warning
+            content_type = response.headers.get("Content-Type", "").lower()
+            html_text = self._decode_content(content or b"", response)
+            if "html" not in content_type and not html_text.lstrip().lower().startswith(
+                ("<!doctype html", "<html")
+            ):
+                return None, None, "Skipped non-HTML page."
+            parser = _PageParser(final_url)
+            parser.feed(html_text)
+            parser.close()
+            parsed = parser.parsed()
+            if not parsed["text"]:
+                return None, None, "Page contained no extractable visible text."
+            domain = _registrable_domain(_host(final_url))
+            if not domain:
+                return None, None, "Could not determine a public source domain."
+            source = ResearchSource(
+                title=parsed["title"] or final_url,
+                url=final_url,
+                domain=domain,
+                source_type="secondary_research",
+                checked_at=_now(),
+                http_status=response.status_code,
+                content_sha256=hashlib.sha256(content or b"").hexdigest(),
+                excerpt=parsed["text"][:700],
+            )
+            return parsed, source, None
         except requests.RequestException as exc:
             return None, None, f"Page fetch failed ({type(exc).__name__})."
-
-        final_url = _canonical_url(response.url)
-        if not _safe_public_url(final_url):
-            return None, None, "Rejected redirect to a non-public or unsafe URL."
-        content_length = response.headers.get("Content-Length", "")
-        if content_length.isdigit() and int(content_length) > self.max_bytes:
-            return None, None, "Skipped page exceeding the configured size limit."
-        content_type = response.headers.get("Content-Type", "").lower()
-        if "html" not in content_type and not response.text.lstrip().lower().startswith(
-            ("<!doctype html", "<html")
-        ):
-            return None, None, "Skipped non-HTML page."
-        content = response.content or b""
-        if len(content) > self.max_bytes:
-            return None, None, "Skipped page exceeding the configured size limit."
-
-        parser = _PageParser(final_url)
-        parser.feed(response.text)
-        parser.close()
-        parsed = parser.parsed()
-        if not parsed["text"]:
-            return None, None, "Page contained no extractable visible text."
-        domain = _registrable_domain(_host(final_url))
-        if not domain:
-            return None, None, "Could not determine a public source domain."
-        source = ResearchSource(
-            title=parsed["title"] or final_url,
-            url=final_url,
-            domain=domain,
-            source_type="secondary_research",
-            checked_at=_now(),
-            http_status=response.status_code,
-            content_sha256=hashlib.sha256(content).hexdigest(),
-            excerpt=parsed["text"][:700],
-        )
-        return parsed, source, None
+        finally:
+            self._close_response(response)
 
     @staticmethod
     def _classify_source(url: str, title: str) -> str:
