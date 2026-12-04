@@ -160,6 +160,17 @@ The established free-only operating constraint remains in force.
 - Keep credentials out of source control, notebook output, logs, and user-facing reports.
 - Free-tier quotas and endpoint availability are not guaranteed; failures must be explicit and must not bypass cost policy.
 
+### Implemented policy boundary in the current integration slice
+
+When Solo Stack mode is enabled, server-side checks now reject paid/unknown providers before the corresponding request stage:
+- LLM: OpenRouter models ending in `:free` through the official OpenRouter endpoint, or loopback-local Ollama.
+- Narration: Edge TTS, loopback-local Kokoro/Chatterbox/VoxCPM, or operator-supplied narration.
+- Video/media: local uploads, Pexels, Pixabay, Coverr, and the free multi-source retrieval path. Remote paid video/image providers are blocked; the OpenAI-compatible image path is allowed only when explicitly marked ready and bound to loopback.
+- Background music: local/random music is allowed; ElevenLabs and Sonilo cloud music generation is blocked.
+- Social metadata generation is subject to the same LLM provider check. Paid semantic reranking is skipped in Solo Stack mode.
+
+This policy is a server-side guard, not proof that a free provider has available quota or that a third-party service will never change its commercial terms. The Upload-Post publishing service's plan/cost status has not yet been verified; its existing configuration remains separate and must not be silently enabled.
+
 ## 9. Quality and release gates
 
 A completed episode must have evidence for:
