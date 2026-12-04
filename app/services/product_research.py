@@ -942,6 +942,7 @@ class ProductResearchService:
                 return None, None, "Page contained no extractable visible text."
             source_type = self._classify_source(final_url, parsed["title"])
             checked_at = _now()
+            source_metadata = self._source_date_metadata(parsed, source_type)
             source = ResearchSource(
                 title=parsed["title"] or final_url,
                 url=final_url,
@@ -951,6 +952,7 @@ class ProductResearchService:
                 http_status=response.status_code,
                 content_sha256=hashlib.sha256(content or b"").hexdigest(),
                 excerpt=parsed["text"][:700],
+                **source_metadata,
             )
             return parsed, source, None
         except requests.RequestException as exc:
@@ -985,15 +987,18 @@ class ProductResearchService:
             domain = _registrable_domain(_host(final_url))
             if not domain:
                 return None, None, "Could not determine a public source domain."
+            checked_at = _now()
+            source_metadata = self._source_date_metadata(parsed, "secondary_research")
             source = ResearchSource(
                 title=parsed["title"] or final_url,
                 url=final_url,
                 domain=domain,
                 source_type="secondary_research",
-                checked_at=_now(),
+                checked_at=checked_at,
                 http_status=response.status_code,
                 content_sha256=hashlib.sha256(content or b"").hexdigest(),
                 excerpt=parsed["text"][:700],
+                **source_metadata,
             )
             return parsed, source, None
         except requests.RequestException as exc:
