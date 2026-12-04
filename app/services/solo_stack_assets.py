@@ -57,7 +57,7 @@ def _manifest_path(project_dir: Path) -> Path:
 def _load_manifest(project_dir: Path) -> dict:
     path = _manifest_path(project_dir)
     if not path.exists():
-        return {"schema_version": 1, "assets": [], "evidence": []}
+        return {"schema_version": 1, "assets": [], "evidence": [], "rights": []}
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -376,6 +376,8 @@ def record_media_rights(
     attestation, not a legal opinion or independent rights verification.
     """
     asset_id = _safe_name(asset_id)
+    if not isinstance(operator_confirmed, bool):
+        raise SoloStackAssetError("operator_confirmed must be a boolean.")
     try:
         date.fromisoformat(checked_at)
     except (TypeError, ValueError) as exc:
@@ -489,14 +491,24 @@ def media_rights_for_asset(project_dir: str | Path, asset_id: str) -> dict | Non
     intact = verify_asset(project, asset_id)
     same_digest = record.get("asset_sha256") == asset.get("sha256")
     same_source = record.get("source_url") == asset.get("source_url")
+    try:
+        license_url = validate_source_url(record.get("license_url"))
+        license_is_https = bool(
+            license_url and urlsplit(license_url).scheme == "https"
+        )
+        date.fromisoformat(record.get("checked_at", ""))
+        date.fromisoformat(record.get("confirmed_at", ""))
+    except (TypeError, ValueError, SoloStackAssetError):
+        license_is_https = False
+    license_name = record.get("license_name")
     eligible = bool(
-        intact and same_digest and same_source
+        intact and same_digest and same_source and license_is_https
         and record.get("rights_state") == "operator_reviewed"
         and record.get("operator_confirmed") is True
-        and record.get("license_name")
-        and record.get("license_url")
-        and record.get("attribution")
-        and record.get("restrictions")
+        and isinstance(license_name, str)
+        and license_name.strip().casefold() not in {"", "unknown", "not identified", "unverified"}
+        and isinstance(record.get("attribution"), str) and record["attribution"].strip()
+        and isinstance(record.get("restrictions"), str) and record["restrictions"].strip()
     )
     return {**record, "eligible_for_publication": eligible}
 
