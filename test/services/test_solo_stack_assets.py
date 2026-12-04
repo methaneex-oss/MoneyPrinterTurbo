@@ -166,7 +166,7 @@ def test_evidence_requires_valid_source_publisher_and_checked_date(tmp_path):
         add_evidence(**{**common, "source_url": ""})
     with pytest.raises(SoloStackAssetError, match="checked_at"):
         add_evidence(**{**common, "checked_at": "yesterday"})
-    with pytest.raises(SoloStackAssetError, match="publisher"):
+    with pytest.raises(SoloStackAssetError, match="Publisher"):
         add_evidence(**{**common, "publisher": ""})
     with pytest.raises(SoloStackAssetError, match="plain text"):
         add_evidence(**{**common, "value": "bad\nvalue"})
