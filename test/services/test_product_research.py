@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 import requests
+from PIL import Image
 from requests.adapters import HTTPAdapter
 
 from app.services.product_research import (
@@ -117,6 +118,98 @@ class _FakeResponse:
     def iter_content(self, chunk_size=65536):
         for offset in range(0, len(self.content), chunk_size):
             yield self.content[offset:offset + chunk_size]
+
+
+class _FakeBinaryResponse:
+    def __init__(self, content, url, content_type="image/png"):
+        self.content = content
+        self.url = url
+        self.status_code = 200
+        self.encoding = "utf-8"
+        self.headers = {
+            "Content-Type": content_type,
+            "Content-Length": str(len(content)),
+        }
+
+    def raise_for_status(self):
+        return None
+
+    def close(self):
+        return None
+
+    def iter_content(self, chunk_size=65536):
+        for offset in range(0, len(self.content), chunk_size):
+            yield self.content[offset:offset + chunk_size]
+
+
+class TestProductResearchVisualDownloads(unittest.TestCase):
+    @staticmethod
+    def _png_bytes():
+        buffer = BytesIO()
+        Image.new("RGB", (64, 64), "white").save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    def _report(self, url):
+        return ProductResearchReport(
+            query="Acme",
+            status="research_ready",
+            identity=ProductIdentity(
+                "Acme", "Acme", "https://acme.com", "acme.com", "resolved", "high"
+            ),
+            official_visual_assets=[{
+                "asset_type": "official_product_visual",
+                "url": url,
+                "source_page_url": "https://acme.com/",
+                "verification_status": "unverified_candidate",
+            }],
+        )
+
+    def test_downloads_decodable_raster_candidate_for_review_only(self):
+        url = "https://acme.com/assets/dashboard.png"
+        response = _FakeBinaryResponse(self._png_bytes(), url)
+        report = self._report(url)
+        service = ProductResearchService()
+        with tempfile.TemporaryDirectory() as task_directory:
+            with patch.object(service, "_get_safe_response", return_value=(response, url, None)):
+                warnings_out = service.download_official_visuals(report, task_directory)
+            self.assertFalse(warnings_out)
+            asset = report.official_visual_assets[0]
+            self.assertEqual(asset["download_status"], "downloaded_for_review")
+            self.assertEqual(asset["rights_status"], "unverified")
+            self.assertFalse(asset["rights_eligible_for_auto_use"])
+            local_path = Path(task_directory) / asset["local_path"]
+            self.assertTrue(local_path.is_file())
+            with Image.open(local_path) as image:
+                self.assertEqual(image.size, (64, 64))
+
+    def test_rejects_svg_and_unsupported_media_types(self):
+        url = "https://acme.com/assets/logo.svg"
+        response = _FakeBinaryResponse(
+            b"<svg xmlns='http://www.w3.org/2000/svg'></svg>",
+            url,
+            content_type="image/svg+xml",
+        )
+        report = self._report(url)
+        service = ProductResearchService()
+        with tempfile.TemporaryDirectory() as task_directory:
+            with patch.object(service, "_get_safe_response", return_value=(response, url, None)):
+                warnings_out = service.download_official_visuals(report, task_directory)
+        self.assertTrue(warnings_out)
+        asset = report.official_visual_assets[0]
+        self.assertEqual(asset["download_status"], "blocked_unsupported_media_type")
+        self.assertNotIn("local_path", asset)
+
+    def test_rejects_private_image_url_before_fetch(self):
+        report = self._report("http://127.0.0.1/private.png")
+        service = ProductResearchService()
+        with tempfile.TemporaryDirectory() as task_directory:
+            with patch.object(service, "_get_safe_response") as fetch:
+                service.download_official_visuals(report, task_directory)
+        fetch.assert_not_called()
+        self.assertEqual(
+            report.official_visual_assets[0]["download_status"],
+            "rejected_unsafe_url",
+        )
 
 
 class TestProductResearchHttpBoundary(unittest.TestCase):
