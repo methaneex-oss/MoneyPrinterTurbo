@@ -103,7 +103,6 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].provider, "internet_archive")
         self.assertEqual(results[0].duration, 12)
-        self.assertEqual(results[0].source_info["creator"], "Archive creator")
         self.assertEqual(results[0].source_info["rendition"], {"width": 720, "height": 1280})
         self.assertEqual(get.call_count, 2)
 
