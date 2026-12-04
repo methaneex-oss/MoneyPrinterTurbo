@@ -26,7 +26,7 @@ closed rather than accepting unverified footage.
 
 When enabled, three frames are sampled from each downloaded stock candidate. The model returns a scene-match score and a conservative visual-type hint. Candidates are rejected unless the model explicitly marks the scene as matching and reaches the configured confidence threshold (0.65). If the endpoint is unavailable or returns malformed output, verification fails closed. Stock retrieval retains backwards-compatible opt-in verification; when verification is not configured, acquired stock footage is not vision-verified and must be reviewed before publication.
 
-Generated-image providers are different: because each request may consume credits, the pipeline refuses to make the first generated-image request unless scene verification is configured. The `free_multi` mode intentionally excludes paid generation providers.
+Hosted image-generation providers may consume credits. This local SDXL fallback makes no remote image-generation request, and it still refuses to generate unless scene verification is configured. The `free_multi` mode intentionally excludes paid generation providers.
 
 ## Authorized web-media discovery
 
@@ -79,7 +79,7 @@ Final MP4 QA checks subtitle cue ordering and timeline bounds. For speech-level 
 The ASR model must already be present on disk; the pipeline uses `local_files_only=True` and does not download a model or call a cloud transcription API during video generation. Configure:
 
 ```bash
-export SOLO_STACK_ASR_MODEL_PATH=/content/drive/MyDrive/models/faster-whisper-small
+export SOLO_STACK_ASR_MODEL_PATH=/content/drive/MyDrive/MoneyPrinterTurbo/models/faster-whisper-base
 export SOLO_STACK_REQUIRE_ASR_ALIGNMENT=1
 ```
 
@@ -95,5 +95,5 @@ Transition effects are included in the final-timeline frame samples, but this au
 
 - A vision model can assess visible scene relevance; it cannot prove copyright status, creator identity, date, or that a purported product demonstration is genuine.
 - `authenticity_hint` is a visual appearance label only. It is not proof of provenance.
-- The final visual and speech QA paths require locally configured models. Their presence and runtime behaviour must be tested in the target Colab session.
+- The speech QA path requires a local ASR model. Visual QA can use local LLaVA or the configured zero-priced OpenRouter multimodal route. Their availability and runtime behaviour must be tested in the target Colab session.
 - Licence and attribution validation remains excluded by explicit scope.
