@@ -211,6 +211,39 @@ class TestProductResearchVisualDownloads(unittest.TestCase):
         self.assertEqual(asset["download_status"], "blocked_mime_mismatch")
         self.assertNotIn("local_path", asset)
 
+    def test_rejects_declared_oversized_image_before_reading_body(self):
+        url = "https://acme.com/assets/large.png"
+        response = _FakeBinaryResponse(self._png_bytes(), url)
+        response.headers["Content-Length"] = str(9 * 1024 * 1024)
+        report = self._report(url)
+        service = ProductResearchService()
+        with tempfile.TemporaryDirectory() as task_directory:
+            with patch.object(service, "_get_safe_response", return_value=(response, url, None)):
+                with patch.object(service, "_read_bounded_content") as read:
+                    service.download_official_visuals(report, task_directory)
+        read.assert_not_called()
+        self.assertEqual(
+            report.official_visual_assets[0]["download_status"],
+            "blocked_size_limit",
+        )
+
+    def test_rejects_streamed_image_body_over_limit_without_content_length(self):
+        url = "https://acme.com/assets/chunked.png"
+        response = _FakeBinaryResponse(b"x" * 20, url)
+        response.headers["Content-Length"] = ""
+        report = self._report(url)
+        service = ProductResearchService()
+        with tempfile.TemporaryDirectory() as task_directory:
+            with patch("app.services.product_research.MAX_IMAGE_BYTES", 10):
+                with patch.object(service, "_get_safe_response", return_value=(response, url, None)):
+                    warnings_out = service.download_official_visuals(report, task_directory)
+        self.assertTrue(warnings_out)
+        self.assertEqual(
+            report.official_visual_assets[0]["download_status"],
+            "blocked_size_limit",
+        )
+        self.assertNotIn("local_path", report.official_visual_assets[0])
+
     def test_rejects_private_image_url_before_fetch(self):
         report = self._report("http://127.0.0.1/private.png")
         service = ProductResearchService()
