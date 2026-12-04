@@ -167,6 +167,7 @@ class TestMaterialTlsVerification(unittest.TestCase):
         self.assertEqual(results[0].source_info["license_url"], "https://www.pexels.com/license/")
         self.assertFalse(results[0].source_info["attribution_required"])
         self.assertTrue(results[0].source_info["third_party_rights_review_required"])
+        self.assertTrue(results[0].source_info["rights_eligible_for_auto_use"])
         self.assertEqual(results[0].source_info["license_name"], "Pexels License")
         self.assertEqual(
             results[0].source_info["license_url"],
@@ -252,6 +253,9 @@ class TestMaterialTlsVerification(unittest.TestCase):
                     {
                         "id": 2,
                         "duration": 8,
+                        "pageURL": "https://pixabay.com/videos/example-2/",
+                        "user": "Pixabay Creator",
+                        "tags": "cat pet animal",
                         "videos": {
                             "large": {
                                 "width": 1080,
@@ -271,6 +275,10 @@ class TestMaterialTlsVerification(unittest.TestCase):
             [item.url for item in results],
             ["https://example.com/pixabay-good.mp4"],
         )
+        self.assertEqual(results[0].source_info["tags"], "cat pet animal")
+        self.assertEqual(results[0].source_info["license_name"], "Pixabay Content License")
+        self.assertTrue(results[0].source_info["rights_eligible_for_auto_use"])
+        self.assertTrue(results[0].source_info["third_party_rights_review_required"])
 
     def test_search_coverr_skips_malformed_hit_without_losing_good_video(self):
         config.app["coverr_api_keys"] = ["coverr-key"]
