@@ -198,7 +198,7 @@ class TestProductResearchEvidence(unittest.TestCase):
 
         self.assertEqual(
             {asset["asset_type"] for asset in report.official_visual_assets},
-            {"official_logo", "official_product_screenshot"},
+            {"official_logo_candidate", "official_product_screenshot_candidate"},
         )
         self.assertEqual(len(report.official_visual_assets), 2)
         self.assertTrue(
