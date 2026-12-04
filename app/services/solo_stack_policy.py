@@ -43,10 +43,23 @@ def llm_error(settings: dict | None = None) -> str | None:
     model_key = provider.config_key("model_name")
     configured_model = str(settings.get(model_key) or "").strip()
     model_name = str(provider.resolve_model_name(configured_model) or "").strip()
-    if provider_id == "openrouter" and model_name.lower().endswith(":free"):
-        return None
     base_url_key = provider.config_key("base_url")
     base_url = settings.get(base_url_key) or provider.default_base_url
+    if provider_id == "openrouter" and model_name.lower().endswith(":free"):
+        try:
+            parsed = urlsplit(str(base_url or "").strip())
+            official_openrouter_endpoint = (
+                parsed.scheme == "https"
+                and parsed.hostname == "openrouter.ai"
+                and parsed.path.rstrip("/") == "/api/v1"
+                and parsed.username is None
+                and parsed.password is None
+                and parsed.port in (None, 443)
+            )
+        except ValueError:
+            official_openrouter_endpoint = False
+        if official_openrouter_endpoint:
+            return None
     if provider_id == "ollama" and is_loopback_http_url(base_url):
         return None
     return (
