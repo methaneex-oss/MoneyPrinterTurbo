@@ -531,10 +531,14 @@ def audit_numeric_claims(script: str, research: dict) -> list[str]:
     if identity.get("status") != "resolved":
         source_text = ""
     else:
-        source_text = " ".join(
-            str(source.get("text_excerpt") or "")
-            for source in research.get("sources", [])
-            if isinstance(source, dict)
+        source_text = re.sub(
+            r"\\s+",
+            "",
+            " ".join(
+                str(source.get("text_excerpt") or "")
+                for source in research.get("sources", [])
+                if isinstance(source, dict)
+            ),
         ).casefold()
     unsupported = []
     seen = set()
