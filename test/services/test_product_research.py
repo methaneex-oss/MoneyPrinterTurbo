@@ -554,7 +554,7 @@ class TestPinnedAddressTransport(unittest.TestCase):
 
     @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
     @patch("requests.Session.get", autospec=True)
-    def test_default_service_uses_pinned_adapter_and_disables_environment_proxies(
+    def test_default_and_injected_real_sessions_use_pinned_transport(
         self, get, _resolve
     ):
         from app.services.product_research import _PinnedAddressAdapter
@@ -563,25 +563,33 @@ class TestPinnedAddressTransport(unittest.TestCase):
             "<html><title>Acme</title><body>Acme product page.</body></html>",
             "https://acme.com/",
         )
-        captured = {}
+        captured = []
 
         def fake_get(session, url, **kwargs):
-            captured["trust_env"] = session.trust_env
-            captured["adapter"] = session.get_adapter(url)
-            captured["url"] = url
+            captured.append({
+                "trust_env": session.trust_env,
+                "adapter": session.get_adapter(url),
+                "url": url,
+            })
             return response
 
         get.side_effect = fake_get
-        service = ProductResearchService()
-        page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
-        self.assertIsNone(warning)
-        self.assertIsNotNone(page)
-        self.assertIsNotNone(source)
-        self.assertFalse(captured["trust_env"])
-        self.assertIsInstance(captured["adapter"], _PinnedAddressAdapter)
-        self.assertEqual(captured["adapter"].address, "93.184.216.34")
-        self.assertEqual(captured["adapter"].hostname, "acme.com")
-        self.assertEqual(captured["url"], "https://acme.com/")
+        for supplied_session in (None, requests.Session()):
+            service = ProductResearchService(session=supplied_session)
+            page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
+            self.assertIsNone(warning)
+            self.assertIsNotNone(page)
+            self.assertIsNotNone(source)
+            if supplied_session is not None:
+                supplied_session.close()
+
+        self.assertEqual(len(captured), 2)
+        for request in captured:
+            self.assertFalse(request["trust_env"])
+            self.assertIsInstance(request["adapter"], _PinnedAddressAdapter)
+            self.assertEqual(request["adapter"].address, "93.184.216.34")
+            self.assertEqual(request["adapter"].hostname, "acme.com")
+            self.assertEqual(request["url"], "https://acme.com/")
 
     @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34", "1.1.1.1"])
     def test_default_service_retries_only_other_prevalidated_ips(self, _resolve):
