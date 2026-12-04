@@ -1210,10 +1210,16 @@ def combine_videos(
         _select_presenter_scene_indices(subclipped_items, source_groups)
         if solo_stack_presenter_enabled else set()
     )
-    logger.info(
-        "Solo Stack presenter scene selection: "
-        f"{sorted(presenter_scene_indices)} (hook, verdict, CTA only)"
-    )
+    if solo_stack_presenter_enabled and not presenter_scene_indices:
+        logger.warning(
+            "Solo Stack presenter was requested but no narration-derived scene labels "
+            "were available; presenter overlays are skipped rather than placed arbitrarily."
+        )
+    elif solo_stack_presenter_enabled:
+        logger.info(
+            "Solo Stack presenter scene selection: "
+            f"{sorted(presenter_scene_indices)} (hook, verdict, CTA only)"
+        )
     logger.debug(f"total subclipped items: {len(subclipped_items)}")
     
     # Add downloaded clips over and over until the duration of the audio (max_duration) has been reached
@@ -1271,15 +1277,13 @@ def combine_videos(
                     fit_mode=fit_mode,
                 )
 
-            # Presenter-free motion design: a compact, animated chapter card
-            # identifies each scene without obscuring the footage for its full duration.
+            # Downloaded filenames are often opaque cache hashes. Prefer
+            # the original narration-derived search term recorded in the
+            # task manifest so overlays describe the actual scene.
+            scene_label = (source_groups or {}).get(
+                subclipped_item.source_file_path, ""
+            )
             try:
-                # Downloaded filenames are often opaque cache hashes. Prefer
-                # the original narration-derived search term recorded in the
-                # task manifest so the overlay describes the actual scene.
-                scene_label = (source_groups or {}).get(
-                    subclipped_item.source_file_path, ""
-                )
                 # Only use a real narration-derived scene label from the task
                 # manifest. A cache filename is not editorial evidence.
                 if scene_label:
