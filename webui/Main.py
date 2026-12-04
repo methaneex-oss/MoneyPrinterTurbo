@@ -3601,6 +3601,37 @@ def _activate_general_provider(section):
 
 
 def _render_general_settings(settings):
+    with st.container(border=True):
+        st.subheader("Solo Stack")
+        st.checkbox(
+            "Enable Solo Stack mode",
+            value=bool(settings.get("solo_stack_mode", False)),
+            key="solo_stack_mode_checkbox",
+            help=(
+                "Enables the Solo Stack workflow and its server-side free-only "
+                "provider guard. Paid LLM, TTS, image/video and cloud-music "
+                "requests are blocked before they are sent."
+            ),
+            on_change=_save_settings_change,
+            args=(
+                "app",
+                "solo_stack_mode",
+                "solo_stack_mode_checkbox",
+                lambda value: value,
+            ),
+        )
+        if settings.get("solo_stack_mode", False):
+            st.warning(
+                "Free-only protection is active. Use an OpenRouter model marked "
+                ":free or local Ollama, free stock/local media, Edge TTS or "
+                "loopback-local TTS, and local/random background music."
+            )
+        else:
+            st.caption(
+                "Optional channel mode. Standard MoneyPrinterTurbo workflows "
+                "remain unchanged while this is disabled."
+            )
+
     configured = _general_provider_readiness(settings)
     material_labels = _material_provider_labels()
     llm_labels = {
