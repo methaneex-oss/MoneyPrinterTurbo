@@ -1084,28 +1084,30 @@ class ProductResearchService:
                         with Image.open(BytesIO(content)) as image:
                             image.verify()
                         with Image.open(BytesIO(content)) as image:
-                            image.load()
                             image_format = str(image.format or "").upper()
                             width, height = image.size
+                            if (
+                                image_format not in {"PNG", "JPEG", "WEBP"}
+                                or width < 32
+                                or height < 32
+                                or width * height > MAX_IMAGE_PIXELS
+                            ):
+                                asset["download_status"] = "blocked_image_dimensions_or_format"
+                                asset["download_warning"] = "Image format or dimensions are outside the review limits."
+                                warnings_out.append(f"{url}: image format or dimensions were rejected.")
+                                continue
+                            image.load()
                 except (
                     Image.DecompressionBombError,
                     Image.DecompressionBombWarning,
                     OSError,
                     ValueError,
+                    SyntaxError,
+                    EOFError,
                 ):
                     asset["download_status"] = "blocked_invalid_image"
                     asset["download_warning"] = "Image could not be decoded safely."
                     warnings_out.append(f"{url}: image failed safe decoding.")
-                    continue
-                if (
-                    image_format not in {"PNG", "JPEG", "WEBP"}
-                    or width < 32
-                    or height < 32
-                    or width * height > MAX_IMAGE_PIXELS
-                ):
-                    asset["download_status"] = "blocked_image_dimensions_or_format"
-                    asset["download_warning"] = "Image format or dimensions are outside the review limits."
-                    warnings_out.append(f"{url}: image format or dimensions were rejected.")
                     continue
                 extension = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}[image_format]
                 filename = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24] + extension
