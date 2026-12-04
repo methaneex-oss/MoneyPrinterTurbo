@@ -1046,7 +1046,12 @@ class ProductResearchService:
         candidates = report.official_visual_assets[: max(0, min(max_assets, 12))]
         if not candidates:
             return warnings_out
-        target_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            message = f"Could not create the local visual review directory ({type(exc).__name__})."
+            report.warnings.append(message)
+            return [message]
 
         for asset in candidates:
             if not isinstance(asset, dict):
@@ -1057,6 +1062,8 @@ class ProductResearchService:
                 continue
             response, final_url, warning = self._get_safe_response(url)
             if warning or response is None or final_url is None:
+                if response is not None:
+                    self._close_response(response)
                 message = warning or "No response returned."
                 asset["download_status"] = "download_failed"
                 asset["download_warning"] = message
@@ -1126,7 +1133,7 @@ class ProductResearchService:
                     "rights_eligible_for_auto_use": False,
                     "visual_authenticity_status": "unverified_candidate",
                 })
-            except requests.RequestException as exc:
+            except (requests.RequestException, OSError) as exc:
                 asset["download_status"] = "download_failed"
                 asset["download_warning"] = f"Image fetch failed ({type(exc).__name__})."
                 warnings_out.append(f"{url}: image fetch failed ({type(exc).__name__}).")
