@@ -2139,6 +2139,60 @@ def _render_generation_activity(task):
         st.caption(tr("Generation Remote Task").format(task_id=activity["remote_id"]))
 
 
+def _render_material_source_provenance(task_id):
+    """Show the source, license reference and attribution for downloaded media."""
+    manifest_path = Path(utils.task_dir(task_id)) / "script.json"
+    try:
+        with manifest_path.open("r", encoding="utf-8") as manifest_file:
+            manifest = json.load(manifest_file)
+    except (OSError, ValueError, TypeError):
+        return
+
+    records = manifest.get("material_sources", []) if isinstance(manifest, dict) else []
+    if not isinstance(records, list) or not records:
+        return
+
+    with st.expander("Media sources and licensing", expanded=False):
+        for index, record in enumerate(records, start=1):
+            if not isinstance(record, Mapping):
+                continue
+            local_file = str(record.get("local_file") or f"Media asset {index}")
+            provider = str(record.get("provider") or "Unknown provider")
+            st.markdown(f"**{local_file}** · {provider}")
+            search_term = record.get("search_term")
+            if isinstance(search_term, str) and search_term.strip():
+                st.caption(f"Matched scene: {search_term.strip()}")
+
+            source_page = record.get("source_page")
+            if isinstance(source_page, str) and source_page.startswith(("https://", "http://")):
+                st.markdown(f"[Original source]({source_page})")
+            else:
+                st.warning("Original source URL was not recorded.")
+
+            license_name = str(record.get("license_name") or "License not verified")
+            license_url = record.get("license_url")
+            if isinstance(license_url, str) and license_url.startswith(("https://", "http://")):
+                st.markdown(f"License reference: **{license_name}** · [Terms]({license_url})")
+            else:
+                st.caption(f"License reference: {license_name}")
+
+            if record.get("attribution_required") is True:
+                credit = str(record.get("attribution_text") or "Attribution required; creator details unavailable.")
+                st.info(f"Required credit: {credit}")
+            elif record.get("attribution_required") is False:
+                st.caption("Provider terms do not require creator attribution; source is still shown.")
+
+            if record.get("rights_status") == "rights_review_required":
+                st.warning("Rights are not verified. Do not treat this asset as cleared for publishing.")
+            if record.get("third_party_rights_review_required") is True:
+                st.warning("Check any people, trademarks, logos or other third-party rights shown in this asset.")
+
+            retrieved_at = record.get("source_retrieved_at")
+            if isinstance(retrieved_at, str) and retrieved_at.strip():
+                st.caption(f"Source retrieved: {retrieved_at}")
+            st.divider()
+
+
 def _render_generation_task_snapshot(task_id, task):
     """根据状态存储中的快照渲染进度、失败原因或最终成片。"""
     if not task:
@@ -2262,6 +2316,7 @@ def _render_generation_task_snapshot(task_id, task):
             f"video_files={video_files}, error={exc}"
         )
 
+    _render_material_source_provenance(task_id)
     _render_generation_logs(task_id)
     if (
         state == const.TASK_STATE_COMPLETE
