@@ -369,6 +369,7 @@ class TestSoloStackLLMFreeOnlyGuard(unittest.TestCase):
             "openai_api_key": "test-key",
             "openai_model_name": "gpt-5.5",
             "openai_base_url": "https://api.openai.com/v1",
+            "solo_stack_mode": True,
         }
         with patch("app.services.llm.OpenAI") as client:
             result = llm._generate_response("hello", app_config=app_config)
@@ -381,6 +382,7 @@ class TestSoloStackLLMFreeOnlyGuard(unittest.TestCase):
             "openrouter_api_key": "test-key",
             "openrouter_model_name": "openai/gpt-5.5",
             "openrouter_base_url": "https://openrouter.ai/api/v1",
+            "solo_stack_mode": True,
         }
         with patch("app.services.llm.OpenAI") as client:
             result = llm._generate_response("hello", app_config=app_config)
