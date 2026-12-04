@@ -14,7 +14,9 @@ _LOCAL_TTS_PROVIDERS = ("kokoro", "chatterbox", "voxcpm")
 
 def enabled(settings: dict | None = None) -> bool:
     settings = settings if isinstance(settings, dict) else config.snapshot_config_with_pending(config.app)
-    return bool(settings.get("solo_stack_free_only", settings.get("solo_stack_mode", False)))
+    # Solo Stack mode itself activates the non-negotiable free-only guard.
+    # An optional explicit free-only flag can also protect other workflows.
+    return bool(settings.get("solo_stack_mode", False) or settings.get("solo_stack_free_only", False))
 
 
 def is_loopback_http_url(value: str) -> bool:
