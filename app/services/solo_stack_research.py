@@ -344,16 +344,16 @@ def _duckduckgo_candidates(product: str) -> list[dict]:
 
 def normalize_product_query(value: str) -> str:
     """Remove common video-intent suffixes without guessing a product name."""
-    query = re.sub(r"\\s+", " ", str(value or "").strip())
+    query = re.sub(r"\s+", " ", str(value or "").strip())
     query = re.sub(
-        r"\\s+(?:review|pricing|price|features?|plans?|plan limits?|"
+        r"\s+(?:review|pricing|price|features?|plans?|plan limits?|"
         r"usage limits?|worth it|alternatives?|comparison|compare)"
-        r"(?:\\s+20\\d{2})?$",
+        r"(?:\s+20\d{2})?$",
         "",
         query,
         flags=re.I,
     )
-    query = re.sub(r"^(?:review|pricing|price)\\s+(?:of\\s+)?", "", query, flags=re.I)
+    query = re.sub(r"^(?:review|pricing|price)\s+(?:of\s+)?", "", query, flags=re.I)
     return query.strip() or str(value or "").strip()
 
 
