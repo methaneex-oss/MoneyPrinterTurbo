@@ -553,7 +553,7 @@ class TestPinnedAddressTransport(unittest.TestCase):
         send.assert_called_once()
 
     @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
-    @patch("requests.Session.get")
+    @patch("requests.Session.get", autospec=True)
     def test_default_service_uses_pinned_adapter_and_disables_environment_proxies(
         self, get, _resolve
     ):
