@@ -130,7 +130,7 @@ def search_videos_internet_archive(
         params={
             "q": f"({search_term}) AND mediatype:movies",
             "fl[]": ["identifier", "title", "creator", "description"],
-            "rows": 20,
+            "rows": 10,
             "output": "json",
         },
         headers={"User-Agent": "SoloStackMediaDiscovery/1.0"},
@@ -147,7 +147,7 @@ def search_videos_internet_archive(
         return []
     aspect = VideoAspect(video_aspect)
     results = []
-    for document in documents:
+    for document in documents[:10]:
         if not isinstance(document, dict):
             continue
         identifier = document.get("identifier")
@@ -205,6 +205,8 @@ def search_videos_internet_archive(
                     "rendition": {"width": width, "height": height},
                 },
             ))
+            if len(results) >= 5:
+                break
     return results
 
 
@@ -301,7 +303,7 @@ def search_videos_official_pages(
     aspect = VideoAspect(video_aspect)
     results = []
     terms = {token.lower() for token in re.findall(r"[a-z0-9]{3,}", search_term)}
-    for page_url in pages[:30]:
+    for page_url in pages[:10]:
         if not isinstance(page_url, str):
             continue
         parsed = urlsplit(page_url)
