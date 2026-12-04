@@ -1191,6 +1191,12 @@ def generate_final_videos(
                 if params.subtitle_enabled and subtitle_path and os.path.isfile(subtitle_path)
                 else None
             ),
+            audio_path=audio_file,
+            require_subtitle_alignment=(
+                params.subtitle_enabled
+                and os.getenv("SOLO_STACK_REQUIRE_ASR_ALIGNMENT", "").strip().lower()
+                in {"1", "true", "yes"}
+            ),
         )
         qa_reports.append({
             **qa_report.to_dict(),
