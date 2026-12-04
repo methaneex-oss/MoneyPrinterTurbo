@@ -874,6 +874,12 @@ def _render_task_source_provenance(task_path):
     """Show research sources, checked dates, and media rights metadata."""
     payload = _safe_load_task_script(task_path)
     research = payload.get("solo_stack_research")
+    if not isinstance(research, dict):
+        try:
+            with (Path(task_path) / "solo_stack_research.json").open("r", encoding="utf-8") as research_file:
+                research = json.load(research_file)
+        except (OSError, ValueError, TypeError):
+            research = None
     if isinstance(research, dict):
         identity = research.get("identity", {})
         with st.expander("Product research & evidence", expanded=False):
