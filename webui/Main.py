@@ -850,6 +850,76 @@ def _safe_load_task_script(task_path):
         return {}
 
 
+def _safe_task_source_url(value, *, https_only=False):
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    try:
+        parsed = urlparse(value.strip())
+    except ValueError:
+        return ""
+    if (
+        parsed.scheme not in ({"https"} if https_only else {"http", "https"})
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return ""
+    return value.strip()
+
+
+def _render_task_source_provenance(task_path):
+    """Show source and rights metadata recorded for a completed task."""
+    payload = _safe_load_task_script(task_path)
+    sources = payload.get("material_sources")
+    if not isinstance(sources, list) or not sources:
+        return
+
+    with st.expander("Sources & licensing", expanded=False):
+        for index, source in enumerate(sources, start=1):
+            if not isinstance(source, dict):
+                continue
+            provider = str(source.get("provider") or "Unknown source")[:80]
+            search_term = str(source.get("search_term") or "").strip()[:160]
+            title = f"{index}. {provider}"
+            if search_term:
+                title += f" — {search_term}"
+            st.markdown(f"**{title}**")
+
+            source_page = _safe_task_source_url(source.get("source_page"))
+            if source_page:
+                st.markdown(f"[Open source page]({source_page})")
+            else:
+                st.caption("Source page was not recorded.")
+
+            license_name = str(source.get("license_name") or "").strip()[:160]
+            license_url = _safe_task_source_url(source.get("license_url"), https_only=True)
+            if license_name:
+                st.write(f"Licence: {license_name}")
+            else:
+                st.write("Licence: not identified")
+            if license_url:
+                st.markdown(f"[Review licence terms]({license_url})")
+            attribution = str(source.get("attribution") or "").strip()[:300]
+            if attribution:
+                st.caption(f"Attribution: {attribution}")
+            if source.get("attribution_required") is True:
+                st.caption("Attribution is required by the recorded provider metadata.")
+            restrictions = str(source.get("restrictions") or "").strip()[:500]
+            if restrictions:
+                st.caption(f"Restrictions: {restrictions}")
+
+            if source.get("provider") in {
+                "pexels", "pixabay", "coverr", "wikimedia_commons",
+                "internet_archive", "official_product_page",
+            }:
+                st.warning(
+                    "Publication rights have not been cleared by this display. "
+                    "Review the source and licence terms before publishing."
+                )
+            if index < len(sources):
+                st.divider()
+
+
 def _find_final_task_video(task_path: str) -> str:
     """
     返回任务目录中序号最小的最终成片。
@@ -1400,6 +1470,8 @@ def _render_task_table(filtered_tasks, key_prefix):
                             st.rerun()
                         else:
                             st.error(tr("Task Delete Failed"))
+
+            _render_task_source_provenance(task["task_path"])
 
 
 def _render_task_manager_panel(tasks=None):
