@@ -1007,6 +1007,11 @@ prices, plan limits, product features, benchmarks, test results, or first-person
 experience. If a value is marked unverified or conflicting, do not state it as fact.
 Build a strong but accurate hook within the first 20 seconds, establish an open loop,
 and resolve it in the conclusion. Include an evidence-based verdict and useful CTA.
+For Solo Stack, structure the narration into at least four distinct paragraphs:
+the opening paragraph is the hook/open loop; middle paragraphs contain evidence and
+demonstrations; the penultimate paragraph is the verdict; the final paragraph is the
+call to action. Do not speak section headings aloud. The presenter appears only on
+the hook, verdict and CTA scenes; keep those beats distinct in the narration.
 
 {research_context}
 """.rstrip()
