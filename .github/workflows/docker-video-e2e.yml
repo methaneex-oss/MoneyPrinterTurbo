@@ -39,6 +39,30 @@ jobs:
       - name: Check out exact commit
         uses: actions/checkout@v4
 
+      - name: Validate Colab notebook code and provider configuration
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          notebook = json.loads(Path("docs/MoneyPrinterTurbo.ipynb").read_text(encoding="utf-8"))
+          code_cells = [
+              (index, "".join(cell.get("source", [])))
+              for index, cell in enumerate(notebook.get("cells", []))
+              if cell.get("cell_type") == "code"
+          ]
+          for index, source in code_cells:
+              compile(source, f"MoneyPrinterTurbo.ipynb:cell-{index}", "exec")
+          cell_sources = {
+              index: source for index, source in code_cells
+          }
+          if 'saved_app_config = saved_config.get("app", {})' not in cell_sources.get(4, ""):
+              raise SystemExit("Colab preflight must read provider credentials from [app]")
+          if 'app_config.get("openrouter_api_key", "")' not in cell_sources.get(8, ""):
+              raise SystemExit("Colab generation must read the OpenRouter key from [app]")
+          print(f"Validated {len(code_cells)} executable Colab code cells and provider config paths.")
+          PY
+
       - name: Build production Docker image
         run: |
           docker build \
@@ -53,6 +77,7 @@ jobs:
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m compileall -q app cli.py main.py webui scripts
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_task_source_registry.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_material.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_material_openai_image.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_visual_verifier.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_video_qa.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_web_media_discovery.py' -v
