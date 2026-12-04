@@ -60,6 +60,10 @@ jobs:
               raise SystemExit("Colab preflight must read provider credentials from [app]")
           if 'app_config.get("openrouter_api_key", "")' not in cell_sources.get(8, ""):
               raise SystemExit("Colab generation must read the OpenRouter key from [app]")
+          if '"--match-materials-to-script"' not in cell_sources.get(8, ""):
+              raise SystemExit("Colab generation must enable script-matched materials for final scene QA")
+          if 'scene_qa = qa_checks.get("final_scene_timeline", {})' not in cell_sources.get(10, ""):
+              raise SystemExit("Colab artifact inspection must require the final scene QA report")
           print(f"Validated {len(code_cells)} executable Colab code cells and provider config paths.")
           PY
 
