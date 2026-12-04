@@ -8,6 +8,7 @@ from app.services.product_research import (
     ProductResearchService,
     ResearchSource,
     SearchResult,
+    SearchResult,
     _PageParser,
     _SearchResultsParser,
     _safe_public_url,
