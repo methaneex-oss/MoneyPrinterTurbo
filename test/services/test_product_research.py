@@ -56,6 +56,71 @@ class TestPageParser(unittest.TestCase):
         self.assertIn("Includes 10 projects and 100 credits.", page["list_items"])
 
 
+class _FakeResponse:
+    def __init__(self, text, url, content_type="text/html; charset=utf-8"):
+        self.text = text
+        self.url = url
+        self.content = text.encode("utf-8")
+        self.status_code = 200
+        self.headers = {
+            "Content-Type": content_type,
+            "Content-Length": str(len(self.content)),
+        }
+
+    def raise_for_status(self):
+        return None
+
+
+class _FakeSession:
+    def __init__(self, response):
+        self.response = response
+        self.headers = {}
+        self.calls = []
+
+    def get(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        return self.response
+
+
+class TestProductResearchHttpBoundary(unittest.TestCase):
+    def test_search_web_parses_and_filters_search_results(self):
+        html = """
+        <a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Facme.com%2Fpricing">
+          Acme Pricing
+        </a>
+        <a class="result__snippet">Official Acme pricing information.</a>
+        """
+        session = _FakeSession(_FakeResponse(html, "https://html.duckduckgo.com/html/"))
+        service = ProductResearchService(session=session)
+        results = service.search_web("Acme pricing")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].url, "https://acme.com/pricing")
+        self.assertEqual(results[0].domain, "acme.com")
+
+    def test_fetch_page_only_accepts_the_resolved_official_domain(self):
+        session = _FakeSession(
+            _FakeResponse("<html><title>Acme</title><p>Acme product page.</p></html>",
+                          "https://acme.com/")
+        )
+        service = ProductResearchService(session=session)
+        page, source, warning = service.fetch_page("https://evil.example/", "acme.com")
+        self.assertIsNone(page)
+        self.assertIsNone(source)
+        self.assertIn("outside the resolved official domain", warning)
+        self.assertFalse(session.calls)
+
+    def test_fetch_page_records_source_hash_and_checked_time(self):
+        html = "<html><head><title>Acme Pricing</title></head><body><p>Pro costs $20 per month.</p></body></html>"
+        session = _FakeSession(_FakeResponse(html, "https://acme.com/pricing"))
+        service = ProductResearchService(session=session)
+        page, source, warning = service.fetch_page("https://acme.com/pricing", "acme.com")
+        self.assertIsNone(warning)
+        self.assertIn("Pro costs $20 per month", page["text"])
+        self.assertEqual(source.source_type, "official_pricing")
+        self.assertEqual(len(source.content_sha256), 64)
+        self.assertTrue(source.checked_at)
+
+
 class TestProductResearchEvidence(unittest.TestCase):
     def setUp(self):
         self.service = ProductResearchService()
