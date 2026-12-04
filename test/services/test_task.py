@@ -149,6 +149,23 @@ class TestTaskService(unittest.TestCase):
         mark_failed.assert_called_once()
         self.assertIn("$99", mark_failed.call_args.args[2])
 
+    def test_save_script_data_embeds_research_evidence_in_task_manifest(self):
+        research = {
+            "identity": {"status": "resolved"},
+            "sources": [{"url": "https://example.com/pricing", "checked_at": "2026-12-04"}],
+        }
+        params = VideoParams(video_subject="Example")
+
+        with (
+            patch.object(tm.task_artifacts, "read_solo_stack_research", return_value=research),
+            patch.object(tm.task_artifacts, "write_script_data") as write_script,
+        ):
+            tm.save_script_data("research-task", "script", ["term"], params)
+
+        payload = write_script.call_args.args[1]
+        self.assertEqual(payload["solo_stack_research"], research)
+        self.assertEqual(payload["script"], "script")
+
     def test_generate_final_videos_forwards_clip_speed_and_fit_mode(self):
         """任务编排层必须把画面速度和适配模式传给视频合成服务。"""
         params = VideoParams(
