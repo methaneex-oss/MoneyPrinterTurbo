@@ -1091,11 +1091,14 @@ class ProductResearchService:
         for document in page.get("structured_data", []):
             for node in ProductResearchService._walk_structured_data(document):
                 raw_type = node.get("@type", [])
-                node_types = (
-                    {raw_type.lower()} if isinstance(raw_type, str)
-                    else {str(item).lower() for item in raw_type}
-                    if isinstance(raw_type, list) else set()
+                raw_types = (
+                    [raw_type] if isinstance(raw_type, str)
+                    else raw_type if isinstance(raw_type, list) else []
                 )
+                node_types = {
+                    str(item).rstrip("/").rsplit("/", 1)[-1].lower()
+                    for item in raw_types
+                }
                 if node_types.intersection({"offer", "aggregateoffer", "unitpricespecification", "pricespecification"}):
                     raw_price = node.get("price")
                     if raw_price is None:
@@ -1110,9 +1113,12 @@ class ProductResearchService:
                             plan_text = str(node.get("name") or "")
                             plan_match = _PLAN_PATTERN.search(plan_text)
                             plan = plan_match.group(0) if plan_match else None
-                            currency_valid = bool(re.fullmatch(r"[A-Z]{3}", currency))
+                            currency_valid = bool(_CURRENCY_CODE_PATTERN.fullmatch(currency))
                             currency_code = currency if currency_valid else None
-                            currency_status = "explicit_code" if currency_valid else "not_stated"
+                            currency_status = (
+                                "explicit_code" if currency_valid
+                                else "invalid_explicit_code" if currency else "not_stated"
+                            )
                             cadence_text = " ".join(
                                 str(node.get(key) or "")
                                 for key in ("billingDuration", "billingPeriod", "unitText")
