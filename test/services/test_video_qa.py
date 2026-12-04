@@ -207,7 +207,14 @@ class TestVideoQA(unittest.TestCase):
             }
             with patch.dict("os.environ", {}, clear=True), patch.object(
                 video_qa, "_probe", return_value=metadata
-            ), patch.object(video_qa, "_decode_video", return_value=True):
+            ), patch.object(video_qa, "_decode_video", return_value=True), patch.object(
+                video_qa, "_measure_audio_levels",
+                return_value={
+                    "mean_volume_db": -20.0,
+                    "peak_volume_db": -1.0,
+                    "measurements_finite": True,
+                },
+            ):
                 report = video_qa.inspect_rendered_video(
                     str(mp4),
                     expected_duration=5.0,
@@ -247,6 +254,35 @@ class TestVideoQA(unittest.TestCase):
                 )
         self.assertFalse(report.passed)
         self.assertTrue(any("not an MP4-compatible container" in error for error in report.errors))
+
+
+    def test_audio_level_qa_rejects_silent_and_clipped_rendered_audio(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mp4 = Path(directory) / "final.mp4"
+            mp4.write_bytes(b"fake-mp4")
+            metadata = {
+                "format": {"duration": "5.0", "format_name": "mov,mp4"},
+                "streams": [
+                    {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920},
+                    {"codec_type": "audio", "codec_name": "aac"},
+                ],
+            }
+            with patch.object(video_qa, "_probe", return_value=metadata), patch.object(
+                video_qa, "_decode_video", return_value=True
+            ), patch.object(
+                video_qa, "_measure_audio_levels",
+                return_value={
+                    "mean_volume_db": -60.0,
+                    "peak_volume_db": 0.0,
+                    "measurements_finite": True,
+                },
+            ):
+                report = video_qa.inspect_rendered_video(
+                    str(mp4), expected_duration=5.0, expected_resolution=(1080, 1920)
+                )
+        self.assertFalse(report.passed)
+        self.assertTrue(any("silent" in error for error in report.errors))
+        self.assertTrue(any("clipped" in error for error in report.errors))
 
     def test_rendered_mp4_rejects_wrong_aspect_and_missing_audio(self):
         with tempfile.TemporaryDirectory() as directory:
