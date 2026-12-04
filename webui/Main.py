@@ -2178,6 +2178,7 @@ def _render_product_research_report(task_id):
         status = html.escape(str(report.get("status") or "unknown"))
         checked_at = html.escape(str(report.get("checked_at") or "unknown"))
         st.caption(f"Research status: {status} · Checked: {checked_at}")
+        st.caption("Vendor and external-source claims are evidence, not proof of independent testing or endorsement.")
         official_url = identity.get("official_url")
         if isinstance(official_url, str) and official_url.startswith(("https://", "http://")):
             product_name = html.escape(str(identity.get("canonical_name") or report.get("query") or "Unknown"))
@@ -2200,7 +2201,7 @@ def _render_product_research_report(task_id):
                 continue
             st.markdown(f"**{label}**")
             if not claims:
-                st.caption("No verified claims were extracted.")
+                st.caption("No claims were extracted from the available pages.")
                 continue
             for claim in claims:
                 if not isinstance(claim, Mapping):
@@ -2210,7 +2211,26 @@ def _render_product_research_report(task_id):
                 checked = html.escape(str(claim.get("checked_at") or "unknown"))
                 plan = html.escape(str(claim.get("plan") or "Plan not identified"))
                 st.markdown(f"- **{plan}** — {claim_text}")
-                st.caption(f"{claim_status} · Checked {checked}")
+                method = html.escape(str(claim.get("evidence_method") or "visible_text"))
+                source_role = html.escape(str(claim.get("source_role") or "unclassified"))
+                freshness = html.escape(str(claim.get("source_freshness_status") or "unknown"))
+                published = html.escape(str(claim.get("source_published_at") or "unknown"))
+                corroboration = int(claim.get("corroboration_count") or 1)
+                domains = claim.get("corroborating_domains") or []
+                domains_text = ", ".join(
+                    html.escape(str(domain)) for domain in domains if isinstance(domain, str)
+                )
+                currency = html.escape(str(claim.get("currency_code") or claim.get("currency_status") or "not stated"))
+                region = html.escape(str(claim.get("region_context") or "not stated"))
+                claim_metadata = (
+                    f"{claim_status} · method {method} · role {source_role} · "
+                    f"freshness {freshness} · published {published} · checked {checked}"
+                )
+                if label == "Pricing":
+                    claim_metadata += f" · currency {currency} · region {region}"
+                if corroboration > 1:
+                    claim_metadata += f" · exact repeat on {corroboration} domains: {domains_text}"
+                st.caption(claim_metadata)
                 source_url = claim.get("source_url")
                 if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
                     st.markdown(f"[Source]({source_url})")
@@ -2229,7 +2249,15 @@ def _render_product_research_report(task_id):
                     st.markdown(f"- [{title}]({url})")
                 else:
                     st.markdown(f"- {title}")
-                st.caption(f"{source_type} · Checked {checked}")
+                role = html.escape(str(source.get("source_role") or "unclassified"))
+                freshness = html.escape(str(source.get("freshness_status") or "unknown"))
+                published = html.escape(str(source.get("modified_at") or source.get("published_at") or "unknown"))
+                age_days = source.get("source_age_days")
+                age_label = f" · Age {age_days} days" if isinstance(age_days, int) else ""
+                st.caption(
+                    f"{source_type} · {role} · freshness {freshness} · "
+                    f"published {published}{age_label} · Checked {checked}"
+                )
 
         visual_assets = report.get("official_visual_assets", [])
         if isinstance(visual_assets, list) and visual_assets:
@@ -2267,7 +2295,13 @@ def _render_product_research_report(task_id):
                     st.markdown(f"- [{title}]({url})")
                 else:
                     st.markdown(f"- {title}")
-                st.caption(f"{source.get('source_type') or 'secondary_research'} · Checked {checked}")
+                role = html.escape(str(source.get("source_role") or "unclassified"))
+                freshness = html.escape(str(source.get("freshness_status") or "unknown"))
+                published = html.escape(str(source.get("modified_at") or source.get("published_at") or "unknown"))
+                st.caption(
+                    f"{source.get('source_type') or 'secondary_research'} · {role} · "
+                    f"freshness {freshness} · published {published} · Checked {checked}"
+                )
                 excerpt = str(source.get("excerpt") or "").strip()
                 if excerpt:
                     st.caption(html.escape(excerpt[:500]))
@@ -2280,7 +2314,21 @@ def _render_product_research_report(task_id):
                     continue
                 claim_text = html.escape(str(claim.get("claim_text") or ""))
                 source_url = claim.get("source_url")
+                claim_status = html.escape(str(claim.get("status") or "unreviewed"))
+                source_role = html.escape(str(claim.get("source_role") or "unclassified"))
+                freshness = html.escape(str(claim.get("source_freshness_status") or "unknown"))
+                published = html.escape(str(claim.get("source_published_at") or "unknown"))
+                corroboration = int(claim.get("corroboration_count") or 1)
+                domains = claim.get("corroborating_domains") or []
+                domains_text = ", ".join(
+                    html.escape(str(domain)) for domain in domains if isinstance(domain, str)
+                )
                 st.markdown(f"- {claim_text}")
+                st.caption(
+                    f"{claim_status} · {source_role} · freshness {freshness} · "
+                    f"published {published} · exact-repeat count {corroboration}"
+                    + (f" · domains {domains_text}" if domains_text else "")
+                )
                 if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
                     st.markdown(f"[Source]({source_url})")
 
