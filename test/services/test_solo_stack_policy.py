@@ -60,6 +60,18 @@ class TestSoloStackPolicy(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "blocked this video source"):
                     policy.validate_video_source(source)
 
+    def test_paid_music_generation_is_blocked(self):
+        for source in ("", "random", "preset", "custom"):
+            with self.subTest(source=source):
+                policy.validate_bgm_source(source)
+        with self.assertRaisesRegex(ValueError, "blocks paid AI music"):
+            policy.validate_bgm_source("elevenlabs")
+
+    def test_free_publishing_destinations_are_limited_to_youtube_and_instagram(self):
+        policy.validate_publish_platforms(["youtube", "instagram"])
+        with self.assertRaisesRegex(ValueError, "YouTube and Instagram only"):
+            policy.validate_publish_platforms(["tiktok", "instagram"])
+
     def test_only_edge_tts_presets_are_allowed(self):
         self.assertTrue(policy.is_free_edge_voice("en-US-AriaNeural-Female"))
         self.assertTrue(policy.is_free_edge_voice("en-US-AndrewMultilingualNeural-Male"))
