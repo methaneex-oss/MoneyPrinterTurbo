@@ -175,6 +175,13 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
         record["license_url"] = license_url
     if isinstance(source.get("attribution_required"), bool):
         record["attribution_required"] = source["attribution_required"]
+    restrictions = source.get("license_restrictions")
+    if isinstance(restrictions, list):
+        record["license_restrictions"] = [
+            str(value)[:80]
+            for value in restrictions
+            if isinstance(value, str) and value.strip()
+        ]
     if isinstance(source.get("third_party_rights_review_required"), bool):
         record["third_party_rights_review_required"] = source[
             "third_party_rights_review_required"
