@@ -4,7 +4,7 @@
 **Builder branch:** `feat/solo-stack-verified-production-v1-20261204`  
 **PR:** [#19](https://github.com/methaneex-oss/MoneyPrinterTurbo/pull/19)  
 **PR base:** `feat/solo-stack-visual-intelligence`  
-**Exact code HEAD before this checkpoint file:** `1bd5c64a04d2145fea63525e4c5a7ead2576945c`  
+**Latest implementation HEAD before this checkpoint update:** `77ee6da45ed8ef5fcc2851436b3c1d14466d305b`  
 **Status:** Builder implementation in progress. Not complete, independently verified or accepted.
 
 ## Official visual candidate pipeline
@@ -21,15 +21,15 @@
 ## Integration and tests authored
 
 - `generate_script` invokes the downloader before writing `product_research.json`, so downloaded metadata is retained with the research record.
-- Product-research test module: **44 test methods**, including successful raster download, SVG rejection, MIME mismatch rejection and private-address rejection.
+- Product-research test module: **46 test methods**, including successful raster download, SVG rejection, MIME mismatch rejection, private-address rejection, declared oversized-body rejection and streamed-body size enforcement.
 - Task service test module: **83 test methods**, including the task-level downloader invocation and script evidence trace persistence.
-- Pillow is now explicitly declared in pyproject, legacy requirements and uv lock.
+- Pillow is constrained by `[tool.uv].override-dependencies` in `pyproject.toml`, declared in legacy `requirements.txt` and `requirements-security.txt`, and pinned in `uv.lock`. This is an intentional override because MoviePy 2.2.1 declares a conflicting Pillow upper bound; it is not a normal direct dependency entry.
 
 ## Verification boundary
 
 - Re-fetched source, task integration, UI, tests and dependency declarations from the exact branch.
 - An isolated Pillow 12.3.0 smoke check passed for PNG verification, dimensions and safe decoding. Repository lock uses Pillow 13.0.0; this is not execution of the repository module or tests.
-- The 44 research tests and 83 task tests have **not** been executed. Ruff, compileall and the complete test suite have not been run.
+- The 46 research tests and 83 task tests have **not** been executed. Ruff, compileall and the complete test suite have not been run.
 - GitHub Actions exposes no workflow run or status check for this exact head. No CI pass is claimed.
 - The WebUI has not been run interactively. No Colab run, Docker build/start, independent-host UI session, production render or video review has occurred.
 - No Independent Reviewer or Blind Fresh Tester evidence exists. No Project Director acceptance is claimed.
