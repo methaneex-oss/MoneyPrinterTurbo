@@ -206,3 +206,42 @@ def test_unresolved_product_does_not_invent_sources_or_prices(monkeypatch):
     assert result["sources"] == []
     assert result["pricing_evidence"] == []
     assert result["warnings"]
+
+
+def test_product_query_normalization_removes_only_common_intent_suffixes():
+    assert research.normalize_product_query("Canva review 2026") == "Canva"
+    assert research.normalize_product_query("Pricing of Canva") == "Canva"
+    assert research.normalize_product_query("Notion AI") == "Notion AI"
+
+
+def test_numeric_claim_audit_requires_values_in_retrieved_source_text():
+    evidence = {
+        "identity": {"status": "resolved"},
+        "sources": [{
+            "text_excerpt": "Starter costs $10/month and includes 100 credits.",
+        }],
+    }
+    assert research.audit_numeric_claims(
+        "Starter costs $10/month and includes 100 credits.", evidence
+    ) == []
+    assert research.audit_numeric_claims(
+        "Starter costs $20/month.", evidence
+    ) == ["$20"]
+
+
+def test_numeric_claim_audit_blocks_numbers_when_product_identity_is_unresolved():
+    unresolved = {"identity": {"status": "needs_confirmation"}, "sources": []}
+    assert research.audit_numeric_claims("Plans start at $9/month.", unresolved) == ["$9"]
+
+
+def test_research_prompt_context_marks_unresolved_product_identity():
+    prompt = research.build_research_prompt_context({
+        "query": "AI meeting tools",
+        "identity": {
+            "status": "needs_confirmation",
+            "candidates": [{"name": "Candidate Tool", "domain": "candidate.example"}],
+        },
+    })
+    assert "PRODUCT IDENTITY IS NOT VERIFIED" in prompt
+    assert "Do not state current prices" in prompt
+    assert "Candidate Tool" in prompt
