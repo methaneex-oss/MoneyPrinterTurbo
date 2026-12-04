@@ -26,7 +26,12 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
                             "url": "https://upload.wikimedia.org/example.mp4",
                             "width": 720,
                             "height": 1280,
-                            "extmetadata": {"Duration": {"value": "0:00:12.000"}},
+                            "extmetadata": {
+                                "Duration": {"value": "0:00:12.000"},
+                                "LicenseShortName": {"value": "CC BY 4.0"},
+                                "LicenseUrl": {"value": "https://creativecommons.org/licenses/by/4.0/"},
+                                "Artist": {"value": "Example Author"},
+                            },
                         }],
                     }
                 }
@@ -45,6 +50,13 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         self.assertEqual(results[0].provider, "wikimedia_commons")
         self.assertEqual(results[0].duration, 12.0)
         self.assertIn("commons.wikimedia.org/wiki/File:", results[0].source_info["source_page"])
+        self.assertEqual(results[0].source_info["license_name"], "CC BY 4.0")
+        self.assertEqual(
+            results[0].source_info["license_url"],
+            "https://creativecommons.org/licenses/by/4.0/",
+        )
+        self.assertTrue(results[0].source_info["attribution_required"])
+        self.assertEqual(results[0].source_info["attribution_text"], "Example Author")
 
     def test_commons_api_rejects_nonvideo_and_wrong_aspect(self):
         payload = {
@@ -85,7 +97,11 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         )
         metadata_response = SimpleNamespace(
             json=lambda: {
-                "metadata": {"creator": "Archive creator"},
+                "metadata": {
+                    "creator": "Archive creator",
+                    "license": "Creative Commons Attribution 4.0",
+                    "licenseurl": "https://creativecommons.org/licenses/by/4.0/",
+                },
                 "files": [
                     {"name": "demo.mp4", "length": "12.5", "width": "720", "height": "1280"},
                     {"name": "private.mp4", "length": "12", "width": "720", "height": "1280", "private": "true"},
@@ -105,6 +121,14 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         self.assertEqual(results[0].duration, 12)
         self.assertEqual(results[0].source_info["rendition"], {"width": 720, "height": 1280})
         self.assertEqual(get.call_count, 2)
+        self.assertEqual(
+            results[0].source_info["license_url"],
+            "https://creativecommons.org/licenses/by/4.0/",
+        )
+        self.assertEqual(
+            results[0].source_info["license_name"],
+            "Creative Commons Attribution 4.0",
+        )
 
     def test_official_page_extracts_only_allowlisted_direct_mp4(self):
         config.app["official_media_pages"] = ["https://product.example/demo"]
@@ -133,6 +157,7 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].url, "https://product.example/assets/demo.mp4")
         self.assertEqual(results[0].provider, "official_product_page")
+        self.assertEqual(results[0].source_info["rights_status"], "rights_review_required")
 
 
 
