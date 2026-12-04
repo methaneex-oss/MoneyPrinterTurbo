@@ -6,6 +6,7 @@ the operator, extracting direct MP4 sources hosted on allowlisted domains.
 """
 from __future__ import annotations
 
+import math
 import re
 from html.parser import HTMLParser
 from typing import Any
@@ -32,12 +33,12 @@ def _duration_seconds(value: str) -> float | None:
     if iso:
         hours, minutes, seconds = (float(part or 0) for part in iso.groups())
         total = hours * 3600 + minutes * 60 + seconds
-        return total if total > 0 else None
+        return total if math.isfinite(total) and total > 0 else None
     match = _DURATION.fullmatch(raw)
     if not match:
         try:
             numeric = float(raw)
-            return numeric if numeric > 0 else None
+            return numeric if math.isfinite(numeric) and numeric > 0 else None
         except (TypeError, ValueError, OverflowError):
             return None
     hours = int(match.group(1) or 0)
@@ -72,7 +73,10 @@ def search_videos_wikimedia_commons(
     )
     response.raise_for_status()
     payload = response.json()
-    pages = payload.get("query", {}).get("pages", {})
+    if not isinstance(payload, dict):
+        return []
+    query_data = payload.get("query", {})
+    pages = query_data.get("pages", {}) if isinstance(query_data, dict) else {}
     if not isinstance(pages, dict):
         return []
     aspect = VideoAspect(video_aspect)
@@ -135,7 +139,10 @@ def search_videos_internet_archive(
     )
     response.raise_for_status()
     payload = response.json()
-    documents = payload.get("response", {}).get("docs", [])
+    if not isinstance(payload, dict):
+        return []
+    response_data = payload.get("response", {})
+    documents = response_data.get("docs", []) if isinstance(response_data, dict) else []
     if not isinstance(documents, list):
         return []
     aspect = VideoAspect(video_aspect)
@@ -155,6 +162,8 @@ def search_videos_internet_archive(
             )
             metadata_response.raise_for_status()
             metadata_payload = metadata_response.json()
+            if not isinstance(metadata_payload, dict):
+                continue
         except (requests.RequestException, ValueError) as exc:
             logger.warning(
                 "Internet Archive item metadata skipped: "
@@ -162,6 +171,8 @@ def search_videos_internet_archive(
             )
             continue
         metadata = metadata_payload.get("metadata", {})
+        if not isinstance(metadata, dict):
+            metadata = {}
         creator = metadata.get("creator") or document.get("creator")
         if isinstance(creator, list):
             creator = ", ".join(str(item) for item in creator[:5])
