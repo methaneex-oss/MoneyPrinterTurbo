@@ -91,17 +91,6 @@ class _FakeResponse:
             yield self.content[offset:offset + chunk_size]
 
 
-class _FakeSession:
-    def __init__(self, response):
-        self.response = response
-        self.headers = {}
-        self.calls = []
-
-    def get(self, url, **kwargs):
-        self.calls.append((url, kwargs))
-        return self.response
-
-
 class TestProductResearchHttpBoundary(unittest.TestCase):
     @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
     def test_search_web_parses_and_filters_search_results(self, _resolve):
@@ -111,31 +100,31 @@ class TestProductResearchHttpBoundary(unittest.TestCase):
         </a>
         <a class="result__snippet">Official Acme pricing information.</a>
         """
-        session = _FakeSession(_FakeResponse(html, "https://html.duckduckgo.com/html/"))
-        service = ProductResearchService(session=session)
-        results = service.search_web("Acme pricing")
+        response = _FakeResponse(html, "https://html.duckduckgo.com/html/")
+        service = ProductResearchService()
+        with patch.object(service, "_get_pinned_response", return_value=response) as pinned:
+            results = service.search_web("Acme pricing")
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].url, "https://acme.com/pricing")
         self.assertEqual(results[0].domain, "acme.com")
+        pinned.assert_called_once()
 
     def test_fetch_page_only_accepts_the_resolved_official_domain(self):
-        session = _FakeSession(
-            _FakeResponse("<html><title>Acme</title><p>Acme product page.</p></html>",
-                          "https://acme.com/")
-        )
-        service = ProductResearchService(session=session)
-        page, source, warning = service.fetch_page("https://evil.example/", "acme.com")
+        service = ProductResearchService()
+        with patch.object(service, "_get_pinned_response") as pinned:
+            page, source, warning = service.fetch_page("https://evil.example/", "acme.com")
         self.assertIsNone(page)
         self.assertIsNone(source)
         self.assertIn("outside the resolved official domain", warning)
-        self.assertFalse(session.calls)
+        pinned.assert_not_called()
 
     @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
     def test_fetch_page_records_source_hash_and_checked_time(self, _resolve):
         html = "<html><head><title>Acme Pricing</title></head><body><p>Pro costs $20 per month.</p></body></html>"
-        session = _FakeSession(_FakeResponse(html, "https://acme.com/pricing"))
-        service = ProductResearchService(session=session)
-        page, source, warning = service.fetch_page("https://acme.com/pricing", "acme.com")
+        response = _FakeResponse(html, "https://acme.com/pricing")
+        service = ProductResearchService()
+        with patch.object(service, "_get_pinned_response", return_value=response):
+            page, source, warning = service.fetch_page("https://acme.com/pricing", "acme.com")
         self.assertIsNone(warning)
         self.assertIn("Pro costs $20 per month", page["text"])
         self.assertEqual(source.source_type, "official_pricing")
