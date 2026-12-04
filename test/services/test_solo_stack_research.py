@@ -303,3 +303,19 @@ def test_secondary_source_cannot_satisfy_numeric_audit_without_official_support(
         }],
     }
     assert research.audit_numeric_claims("The plan costs $99/month.", research_data) == ["$99"]
+
+
+
+def test_secondary_discovery_excludes_official_domain_and_blocked_publishers(monkeypatch):
+    response = FakeResponse(text=(
+        '<a class="result__a" href="https://www.acme.example/blog">Acme AI official blog</a>'
+        '<a class="result__a" href="https://reddit.com/r/acme">Acme AI discussion</a>'
+        '<a class="result__a" href="https://review-acme.example/acme">Acme AI independent review</a>'
+    ))
+    monkeypatch.setattr(research.requests, "get", lambda *args, **kwargs: response)
+
+    candidates = research._secondary_candidates("Acme AI", "acme.example")
+
+    assert len(candidates) == 1
+    assert candidates[0]["domain"] == "review-acme.example"
+    assert candidates[0]["source_type"] == "secondary"
