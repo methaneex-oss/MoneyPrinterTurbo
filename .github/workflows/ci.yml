@@ -8,6 +8,7 @@ on:
       - main
       - feat/solo-stack-presenter-free-motion-graphics
       - feat/solo-stack-scene-relevance
+      - feat/solo-stack-v1-architecture-20261204
 
 jobs:
   tests:
@@ -39,6 +40,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Validate Solo Stack standalone runtime configuration
+        run: docker compose -f docker-compose.solo-stack.yml config --quiet
 
       - name: Set up Python
         uses: actions/setup-python@v5
