@@ -929,12 +929,12 @@ class ProductResearchService:
                 ).lower()
                 page_context = f"{source.title} {source.url}".lower()
                 if "logo" in descriptive_text:
-                    asset_kind = "official_logo"
+                    asset_kind = "official_logo_candidate"
                 elif any(
                     term in descriptive_text
                     for term in ("screenshot", "dashboard", "interface", "screen", "app ui")
                 ):
-                    asset_kind = "official_product_screenshot"
+                    asset_kind = "official_product_screenshot_candidate"
                 elif any(term in page_context for term in ("pricing", "plans", "price")):
                     asset_kind = "official_visual_on_pricing_page"
                 else:
@@ -948,6 +948,8 @@ class ProductResearchService:
                     "source_page_title": source.title,
                     "checked_at": source.checked_at,
                     "source_domain": source.domain,
+                    "verification_status": "unverified_candidate",
+                    "classification_basis": "official_page_metadata_and_alt_text",
                 })
             pricing, limits, features = self._extract_claims(page, source)
             report.pricing_claims.extend(pricing)
