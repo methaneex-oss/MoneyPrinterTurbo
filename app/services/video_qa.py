@@ -6,7 +6,9 @@ relevance; those require scene-level vision verification and human review.
 """
 from __future__ import annotations
 
+import difflib
 import json
+import os
 import re
 import subprocess
 from dataclasses import asdict, dataclass
@@ -67,6 +69,120 @@ def parse_srt_timeline(subtitle_path: str) -> list[tuple[float, float]]:
     return cues
 
 
+def parse_srt_cues(subtitle_path: str) -> list[tuple[float, float, str]]:
+    """Parse cue bounds and caption text for speech-alignment comparison."""
+    path = Path(subtitle_path)
+    text = path.read_text(encoding="utf-8-sig")
+    cues = []
+    for block in re.split(r"\\r?\\n\\s*\\r?\\n", text.strip()):
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        timing_index = next(
+            (index for index, line in enumerate(lines) if "-->" in line), None
+        )
+        if timing_index is None:
+            continue
+        left, right = lines[timing_index].split("-->", 1)
+        start = _seconds(left.split()[0])
+        end = _seconds(right.split()[0])
+        caption = " ".join(lines[timing_index + 1:]).strip()
+        if end <= start or not caption:
+            raise ValueError("subtitle cue must contain text and a positive time range")
+        cues.append((start, end, caption))
+    if not cues:
+        raise ValueError("subtitle file contains no text-bearing timed cues")
+    previous_end = -1.0
+    for start, end, _ in cues:
+        if start < previous_end - 0.05:
+            raise ValueError("subtitle cues are not in chronological order")
+        previous_end = end
+    return cues
+
+
+def _text_tokens(value: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", value.lower())
+
+
+def verify_subtitle_audio_alignment(
+    audio_path: str,
+    subtitle_path: str,
+    model_path: str,
+    *,
+    timing_tolerance: float = 1.25,
+) -> dict[str, Any]:
+    """Compare local Whisper word recognition and word times with SRT captions.
+
+    The model must already exist on disk. local_files_only prevents an implicit
+    model download or network request during a video-generation task.
+    """
+    if not model_path or not Path(model_path).is_dir():
+        raise ValueError("configured local ASR model path does not exist")
+    if not Path(audio_path).is_file():
+        raise ValueError("narration audio file is missing")
+    from faster_whisper import WhisperModel
+
+    model = WhisperModel(
+        model_path,
+        device="auto",
+        compute_type="int8",
+        local_files_only=True,
+    )
+    segments, _ = model.transcribe(
+        audio_path,
+        word_timestamps=True,
+        vad_filter=True,
+    )
+    spoken_words = []
+    for segment in segments:
+        for word in segment.words or []:
+            token = _text_tokens(word.word)
+            if token:
+                spoken_words.append({
+                    "token": token[0],
+                    "start": float(word.start),
+                    "end": float(word.end),
+                })
+    cues = parse_srt_cues(subtitle_path)
+    caption_words = []
+    for cue_index, (start, end, caption) in enumerate(cues):
+        for token in _text_tokens(caption):
+            caption_words.append({
+                "token": token,
+                "cue_index": cue_index,
+                "start": start,
+                "end": end,
+            })
+    if not spoken_words or not caption_words:
+        raise ValueError("ASR or subtitle text contains no usable words")
+    matcher = difflib.SequenceMatcher(
+        a=[word["token"] for word in caption_words],
+        b=[word["token"] for word in spoken_words],
+        autojunk=False,
+    )
+    matched_pairs = []
+    for block in matcher.get_matching_blocks():
+        for offset in range(block.size):
+            matched_pairs.append((caption_words[block.a + offset], spoken_words[block.b + offset]))
+    coverage = len(matched_pairs) / len(caption_words)
+    timed_matches = sum(
+        1
+        for caption, spoken in matched_pairs
+        if caption["start"] - timing_tolerance
+        <= (spoken["start"] + spoken["end"]) / 2
+        <= caption["end"] + timing_tolerance
+    )
+    timing_rate = timed_matches / len(matched_pairs) if matched_pairs else 0.0
+    return {
+        "status": "checked",
+        "caption_word_count": len(caption_words),
+        "recognized_word_count": len(spoken_words),
+        "matched_word_count": len(matched_pairs),
+        "text_coverage": round(coverage, 4),
+        "timing_match_rate": round(timing_rate, 4),
+        "timing_tolerance_seconds": timing_tolerance,
+        "passed": coverage >= 0.75 and timing_rate >= 0.80,
+    }
+
+
 def _probe(path: str, ffprobe: str = "ffprobe") -> dict[str, Any]:
     result = subprocess.run(
         [
@@ -99,6 +215,8 @@ def inspect_rendered_video(
     subtitle_path: str | None = None,
     duration_tolerance: float = 1.25,
     ffprobe: str = "ffprobe",
+    audio_path: str | None = None,
+    require_subtitle_alignment: bool = False,
 ) -> VideoQAReport:
     """Run deterministic final-file checks; raises only for invalid QA arguments."""
     if duration_tolerance < 0:
@@ -179,6 +297,41 @@ def inspect_rendered_video(
         except (OSError, UnicodeError, ValueError) as exc:
             checks["subtitle_error"] = str(exc)
             errors.append(f"subtitle timeline check failed: {exc}")
+
+    if subtitle_path and audio_path:
+        model_path = os.getenv("SOLO_STACK_ASR_MODEL_PATH", "").strip()
+        if model_path:
+            try:
+                alignment = verify_subtitle_audio_alignment(
+                    audio_path, subtitle_path, model_path
+                )
+                checks["subtitle_audio_alignment"] = alignment
+                if not alignment["passed"]:
+                    errors.append(
+                        "subtitle/audio alignment failed: "
+                        f"text_coverage={alignment['text_coverage']:.2f}, "
+                        f"timing_match_rate={alignment['timing_match_rate']:.2f}"
+                    )
+            except Exception as exc:
+                checks["subtitle_audio_alignment"] = {
+                    "status": "error",
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+                errors.append(
+                    "subtitle/audio alignment could not be verified: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+        else:
+            checks["subtitle_audio_alignment"] = {"status": "not_configured"}
+            if require_subtitle_alignment:
+                errors.append(
+                    "subtitle/audio alignment is required but "
+                    "SOLO_STACK_ASR_MODEL_PATH is not configured"
+                )
+    elif require_subtitle_alignment:
+        errors.append(
+            "subtitle/audio alignment is required but audio or subtitle input is missing"
+        )
 
     checks["container"] = metadata.get("format", {}).get("format_name")
     checks["video_bitrate"] = video.get("bit_rate")
