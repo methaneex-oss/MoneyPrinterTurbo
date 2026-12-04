@@ -11,6 +11,8 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
     def test_duration_parser(self):
         self.assertEqual(discovery._duration_seconds("0:00:12.500"), 12.5)
         self.assertEqual(discovery._duration_seconds("1:02:03"), 3723)
+        self.assertEqual(discovery._duration_seconds("PT1H2M3.5S"), 3723.5)
+        self.assertEqual(discovery._duration_seconds("12.5"), 12.5)
         self.assertIsNone(discovery._duration_seconds("unknown"))
 
     def test_commons_api_returns_matching_portrait_video(self):
@@ -75,8 +77,9 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         config.app["official_media_pages"] = ["https://product.example/demo"]
         config.app["official_media_domains"] = ["product.example"]
         html = """
-        <html><head><title>Official App Demo</title></head>
-        <body><video width="720" height="1280">
+        <html><head><title>Official App Demo</title>
+        <meta property="og:video:duration" content="PT12S">
+        </head><body><video width="720" height="1280">
           <source src="/assets/demo.mp4" type="video/mp4">
           <source src="https://evil.example/steal.mp4" type="video/mp4">
         </video></body></html>
@@ -97,6 +100,31 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].url, "https://product.example/assets/demo.mp4")
         self.assertEqual(results[0].provider, "official_product_page")
+
+
+    def test_official_page_rejects_video_without_real_duration(self):
+        config.app["official_media_pages"] = ["https://product.example/demo"]
+        config.app["official_media_domains"] = ["product.example"]
+        html = """
+        <html><head><title>Official App Demo</title></head>
+        <body><video width="720" height="1280">
+          <source src="/assets/demo.mp4" type="video/mp4">
+        </video></body></html>
+        """
+        response = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "text/html"},
+            text=html,
+        )
+        try:
+            with patch.object(discovery.requests, "get", return_value=response):
+                results = discovery.search_videos_official_pages(
+                    "official app demo", 5, VideoAspect.portrait
+                )
+        finally:
+            config.app.pop("official_media_pages", None)
+            config.app.pop("official_media_domains", None)
+        self.assertEqual(results, [])
 
     def test_official_page_skips_non_allowlisted_page_host(self):
         config.app["official_media_pages"] = ["https://untrusted.example/demo"]
