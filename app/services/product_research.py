@@ -287,22 +287,36 @@ class ProductResearchReport:
                     f"region={claim.region_context or 'not stated'} | "
                     if label == "PRICING" else ""
                 )
+                source_context = (
+                    f"role={claim.source_role} | freshness={claim.source_freshness_status} | "
+                    f"published={claim.source_published_at or 'unknown'} | "
+                )
+                corroboration_context = (
+                    f"corroborating_domains={','.join(claim.corroborating_domains)} | "
+                    if claim.corroborating_domains else ""
+                )
                 lines.append(
                     f"- [{claim.status}; method={claim.evidence_method}] {claim.claim_text} | "
-                    f"{currency_context}source={claim.source_url} | checked={claim.checked_at}"
+                    f"{currency_context}{source_context}{corroboration_context}"
+                    f"source={claim.source_url} | checked={claim.checked_at}"
                 )
         if self.topic_sources:
             lines.append("TOPIC RESEARCH SOURCES (secondary sources, not official vendor statements):")
             for source in self.topic_sources:
                 lines.append(
-                    f"- {source.title} | source={source.url} | checked={source.checked_at} "
+                    f"- {source.title} | role={source.source_role} | "
+                    f"freshness={source.freshness_status} | "
+                    f"published={source.modified_at or source.published_at or 'unknown'} | "
+                    f"source={source.url} | checked={source.checked_at} "
                     f"| excerpt={source.excerpt[:500]}"
                 )
         if self.topic_claims:
             lines.append("TOPIC CONTEXT CLAIMS (attribute these to the cited secondary sources):")
             for claim in self.topic_claims[:max_claims]:
                 lines.append(
-                    f"- [{claim.status}] {claim.claim_text} | "
+                    f"- [{claim.status}; corroboration={claim.corroboration_count}] "
+                    f"{claim.claim_text} | role={claim.source_role} | "
+                    f"freshness={claim.source_freshness_status} | "
                     f"source={claim.source_url} | checked={claim.checked_at}"
                 )
         if self.unverified_fields:
@@ -1373,6 +1387,32 @@ class ProductResearchService:
                 if key[0] == "plan_limit" and "plan_limit_conflict" not in report.unverified_fields:
                     report.unverified_fields.append("plan_limit_conflict")
 
+    @staticmethod
+    def _corroborate_topic_claims(claims: list[EvidenceClaim]) -> int:
+        """Count exact normalized claim repeats across distinct source domains only."""
+        groups: dict[str, list[EvidenceClaim]] = {}
+        for claim in claims:
+            normalized = " ".join(re.findall(r"[a-z0-9]+", claim.claim_text.lower()))
+            if normalized:
+                groups.setdefault(normalized, []).append(claim)
+        corroborated_groups = 0
+        for group in groups.values():
+            domains = sorted({
+                _registrable_domain(_host(claim.source_url))
+                for claim in group
+                if _registrable_domain(_host(claim.source_url))
+            })
+            for claim in group:
+                claim.corroboration_count = len(domains)
+                claim.corroborating_domains = domains
+                claim.status = (
+                    "corroborated_secondary_claim"
+                    if len(domains) >= 2 else "single_secondary_source_claim"
+                )
+            if len(domains) >= 2:
+                corroborated_groups += 1
+        return corroborated_groups
+
     def research_topic(self, query: str) -> ProductResearchReport:
         """Collect diverse public context for a broad topic without inventing a product identity."""
         query = _clean_text(query)
@@ -1428,12 +1468,21 @@ class ProductResearchService:
                         source_url=claim.source_url,
                         checked_at=claim.checked_at,
                         source_type="secondary_research",
-                        status="secondary_source_claim",
+                        status="single_secondary_source_claim",
+                        source_role=claim.source_role,
+                        source_freshness_status=claim.source_freshness_status,
+                        source_published_at=claim.source_published_at,
                     )
                 )
             if len(report.topic_sources) >= min(self.max_pages, 6):
                 break
 
+        corroborated_groups = self._corroborate_topic_claims(report.topic_claims)
+        if not corroborated_groups and report.topic_claims:
+            report.warnings.append(
+                "No exact normalized claim was repeated across distinct source domains. "
+                "Paraphrased corroboration is not inferred automatically."
+            )
         report.secondary_search_results = results[:10]
         report.unverified_fields.extend(
             ["product_identity", "product_pricing", "product_plan_limits"]
