@@ -103,7 +103,7 @@ def search_videos_wikimedia_commons(
         results.append(MaterialInfo(
             provider="wikimedia_commons",
             url=direct_url,
-            duration=duration,
+            duration=int(duration),
             source_info={
                 "provider": "wikimedia_commons",
                 "search_term": search_term,
