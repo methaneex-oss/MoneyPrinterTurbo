@@ -122,8 +122,9 @@ def verify_subtitle_audio_alignment(
 
     model = WhisperModel(
         model_path,
-        device="auto",
+        device="cpu",
         compute_type="int8",
+        cpu_threads=4,
         local_files_only=True,
     )
     segments, _ = model.transcribe(
