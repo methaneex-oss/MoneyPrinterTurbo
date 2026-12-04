@@ -546,7 +546,7 @@ class ProductResearchService:
         self.timeout = timeout
         self.max_pages = max(1, min(int(max_pages), MAX_OFFICIAL_PAGES))
         self.max_bytes = max_bytes
-        self._injected_session = session is not None
+        self._injected_session = session is not None and not isinstance(session, requests.Session)
         self.session = session or requests.Session()
         self.session.headers.update(
             {
