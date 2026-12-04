@@ -2358,10 +2358,10 @@ def _render_product_research_report(task_id):
                     if not isinstance(paragraph, Mapping):
                         continue
                     paragraph_index = html.escape(str(paragraph.get("paragraph_index") or "?"))
-                    paragraph_text = html.escape(str(paragraph.get("paragraph_text") or ""))
+                    paragraph_text = str(paragraph.get("paragraph_text") or "")
                     trace_status = html.escape(str(paragraph.get("trace_status") or "unknown"))
                     st.markdown(f"**Script paragraph {paragraph_index}**")
-                    st.write(paragraph_text)
+                    st.text(paragraph_text)
                     candidates = paragraph.get("candidate_claims", [])
                     if not isinstance(candidates, list) or not candidates:
                         st.caption(f"{trace_status} · No lexical candidate found; this is not proof of missing evidence.")
