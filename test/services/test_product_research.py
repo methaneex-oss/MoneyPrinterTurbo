@@ -603,6 +603,18 @@ class TestPinnedAddressTransport(unittest.TestCase):
             ["93.184.216.34", "1.1.1.1"],
         )
 
+    def test_adapter_close_releases_its_pinned_connection_pools(self):
+        from app.services.product_research import _PinnedAddressAdapter
+
+        adapter = _PinnedAddressAdapter(
+            "vendor.example", "93.184.216.34", 443, "https"
+        )
+        pool = adapter.get_connection("https://vendor.example/")
+        with patch.object(pool, "close") as close:
+            adapter.close()
+        close.assert_called_once()
+        self.assertEqual(adapter._pools, [])
+
     def test_pinned_adapter_rejects_proxy_and_origin_mismatch(self):
         from app.services.product_research import _PinnedAddressAdapter
         import requests
@@ -625,6 +637,18 @@ class TestPublicDnsResolution(unittest.TestCase):
         with patch("app.services.product_research.socket.getaddrinfo", return_value=records):
             from app.services.product_research import _resolve_public_host
             self.assertFalse(_resolve_public_host("mixed.example", 443))
+
+    def test_resolver_returns_exact_addresses_for_transport_pinning(self):
+        records = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", 443)),
+        ]
+        with patch("app.services.product_research.socket.getaddrinfo", return_value=records):
+            from app.services.product_research import _resolve_public_addresses
+            self.assertEqual(
+                _resolve_public_addresses("public.example", 443),
+                ["1.1.1.1", "8.8.8.8"],
+            )
 
     def test_accepts_dns_results_only_when_all_addresses_are_global(self):
         records = [
