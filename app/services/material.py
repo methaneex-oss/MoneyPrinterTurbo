@@ -166,7 +166,7 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
 
     # Persist a strict allowlist of source/licensing metadata. Cached or
     # externally constructed MaterialInfo objects are not trusted wholesale.
-    for field in ("license_name", "attribution_text", "rights_status"):
+    for field in ("license_name", "attribution_text", "rights_status", "license_restrictions"):
         value = source.get(field)
         if isinstance(value, str) and value.strip():
             record[field] = value.strip()[:2000]
@@ -563,6 +563,7 @@ def search_videos_pexels(
                         f"Video by {creator_name or 'Pexels contributor'} via Pexels"
                     ),
                     "rights_status": "provider_license_reference",
+                    "third_party_rights_review_required": True,
                     "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     "creator": _creator_info(v.get("user")),
                     "rendition": {
@@ -724,6 +725,7 @@ def search_videos_pixabay(
                             f"Video by {str(v.get('user') or 'Pixabay contributor')} via Pixabay"
                         ),
                         "rights_status": "provider_license_reference",
+                        "third_party_rights_review_required": True,
                         "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                         # Preserve Pixabay's descriptive tags as evidence for
                         # narration-scene matching; untagged providers are not
@@ -865,6 +867,7 @@ def search_videos_coverr(
                     f"Video by {creator_name or 'Coverr contributor'} on Coverr"
                 ),
                 "rights_status": "provider_license_reference_attribution_required",
+                "third_party_rights_review_required": True,
                 "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "creator": _creator_info(v.get("creator") or v.get("author")),
                 "rendition": {
