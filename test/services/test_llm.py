@@ -348,6 +348,32 @@ class TestScriptPromptOptions(unittest.TestCase):
             )
 
 
+class TestSoloStackLLMFreeOnlyGuard(unittest.TestCase):
+    def test_paid_provider_is_rejected_before_client_creation(self):
+        app_config = {
+            "llm_provider": "openai",
+            "openai_api_key": "test-key",
+            "openai_model_name": "gpt-5.5",
+            "openai_base_url": "https://api.openai.com/v1",
+        }
+        with patch("app.services.llm.OpenAI") as client:
+            with self.assertRaisesRegex(ValueError, "free-only policy"):
+                llm._generate_response("hello", app_config=app_config)
+        client.assert_not_called()
+
+    def test_openrouter_paid_model_is_rejected_before_client_creation(self):
+        app_config = {
+            "llm_provider": "openrouter",
+            "openrouter_api_key": "test-key",
+            "openrouter_model_name": "openai/gpt-5.5",
+            "openrouter_base_url": "https://openrouter.ai/api/v1",
+        }
+        with patch("app.services.llm.OpenAI") as client:
+            with self.assertRaisesRegex(ValueError, "ends in :free"):
+                llm._generate_response("hello", app_config=app_config)
+        client.assert_not_called()
+
+
 class TestLLMConnection(unittest.TestCase):
     def setUp(self):
         self.original_app_config = dict(config.app)
