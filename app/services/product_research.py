@@ -78,13 +78,22 @@ def _host(url: str) -> str:
         return ""
 
 
+_MULTI_LEVEL_SUFFIXES = {
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au",
+    "co.nz", "co.jp", "co.in", "com.br", "com.ng", "com.sg", "com.my",
+    "com.ph", "com.tr", "co.za", "com.tw", "com.hk", "com.cn", "com.mx",
+    "com.ar", "com.co", "co.id", "com.pk", "com.bd",
+}
+
+
 def _registrable_domain(host: str) -> str:
     labels = [label for label in host.split(".") if label]
     if len(labels) <= 2:
         return host
-    # A conservative approximation; public suffixes with multiple labels are
-    # intentionally not guessed. The full hostname is retained in the source.
-    return ".".join(labels[-2:])
+    suffix = ".".join(labels[-2:])
+    if suffix in _MULTI_LEVEL_SUFFIXES and len(labels) >= 3:
+        return ".".join(labels[-3:])
+    return suffix
 
 
 def _same_site(host: str, domain: str) -> bool:
@@ -633,7 +642,12 @@ class ProductResearchService:
                 for value in claim.matched_values
             }
             distinct_sources = {claim.source_url for claim in claims}
-            if len(distinct_values) > 1 and len(distinct_sources) > 1:
+            needs_review = len(distinct_values) > 1 and (
+                len(distinct_sources) > 1
+                or key[0] == "plan_limit"
+                or key[2] != "mixed"
+            )
+            if needs_review:
                 for claim in claims:
                     claim.status = "conflicting_official_sources"
                 report.warnings.append(
