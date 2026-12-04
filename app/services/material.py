@@ -2689,6 +2689,21 @@ def download_videos(
     stock sources count each video by the seconds its first clip fills at that
     speed.
     """
+    expected_visual_scenes = list(dict.fromkeys(
+        term.strip() for term in search_terms
+        if isinstance(term, str) and term.strip()
+    ))
+    try:
+        task_artifacts.patch_script_data(
+            task_id,
+            expected_visual_scenes=expected_visual_scenes,
+        )
+    except Exception as exc:
+        logger.warning(
+            "failed to persist expected visual scenes: "
+            f"task_id={task_id}, error={type(exc).__name__}"
+        )
+
     provider = "pexels"
     remote_search_videos = search_videos_pexels
     save_paid_material = None
