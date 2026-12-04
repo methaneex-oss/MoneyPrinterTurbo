@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 
 from app.services.video import _select_presenter_scene_indices
+from app.services.solo_stack_director import plan_performance
 
 
 class TestPresenterStoryBeatSelection(unittest.TestCase):
@@ -40,6 +41,17 @@ class TestPresenterStoryBeatSelection(unittest.TestCase):
             _select_presenter_scene_indices(items, source_groups),
             {0, 3, 4},
         )
+
+    def test_presenter_identity_keeps_the_same_wardrobe_across_topics(self):
+        software = plan_performance(
+            "This software saves time for a freelancer.", "AI software for freelancers"
+        )
+        design = plan_performance(
+            "This design tool changes the visual workflow.", "Creative design software"
+        )
+
+        self.assertEqual(software["wardrobe"], "base")
+        self.assertEqual(design["wardrobe"], "base")
 
     def test_presenter_scene_selection_handles_one_or_two_available_scenes(self):
         one = [SimpleNamespace(source_file_path="/media/one.mp4")]
