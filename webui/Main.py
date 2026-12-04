@@ -139,9 +139,24 @@ VOICE_MODE_NONE = "none"
 LOOMLOOM_MAX_POLL_FAILURES = 5
 AIGEI_WEBUI_UTM = "utm_source=webui&utm_medium=sponsorship&utm_campaign=moneyprinterturbo"
 # WebUI 按素材能力分组展示视频来源，但底层仍保存原有 video_source 值。
-# Solo Stack production exposes only free stock retrieval and user-local materials.
-# Paid AI video/image providers remain in the repository but are not selectable here.
+# 普通 MoneyPrinterTurbo 保留原有全部素材来源；Solo Stack 模式只暴露免费素材和本地上传。
 VIDEO_SOURCE_GROUPS = {
+    "stock_video": ("free_multi", "pexels", "pixabay", "coverr", "aigei"),
+    "ai_video": (
+        "metaso_minimax",
+        "ofox",
+        "loomloom",
+        "volcengine_seedance",
+        "infistar",
+        "jalapeno",
+        "wavespeed",
+        "muapi",
+        "useapi",
+    ),
+    "ai_image": ("openai_image", "codex_image", "useapi_image"),
+    "local": ("local",),
+}
+SOLO_STACK_VIDEO_SOURCE_GROUPS = {
     "stock_video": ("free_multi", "pexels", "pixabay", "coverr"),
     "ai_video": (),
     "ai_image": (),
@@ -6415,31 +6430,13 @@ def _render_video_settings(panel, params):
                 (tr("Sequential"), "sequential"),
                 (tr("Random"), "random"),
             ]
-            saved_video_source_name = str(
-                config.snapshot_config_with_pending(config.app).get("video_source", "free_multi")
-                or "free_multi"
-            )
-            if saved_video_source_name not in {
-                source for sources in VIDEO_SOURCE_GROUPS.values() for source in sources
-            }:
-                saved_video_source_name = "free_multi"
-            params.video_source = grouped_selectbox(
-                tr("Video Source"),
-                groups=(
-                    (tr("Stock Video"), VIDEO_SOURCE_GROUPS["stock_video"]),
-                    (tr("Local Material"), VIDEO_SOURCE_GROUPS["local"]),
-                ),
-                default_value=saved_video_source_name,
-                key="video_source_select",
-                format_func=_material_provider_labels().get,
-                settings_label=tr("Configure Material Sources"),
-                on_settings=_open_material_settings_dialog,
-            )
-            _set_runtime_config("app", "video_source", params.video_source)
-
             solo_stack_mode = st.checkbox(
                 "Solo Stack production mode",
-                value=bool(config.snapshot_config_with_pending(config.app).get("solo_stack_mode", False)),
+                value=bool(
+                    config.snapshot_config_with_pending(config.app).get(
+                        "solo_stack_mode", False
+                    )
+                ),
                 key="solo_stack_mode_checkbox",
                 help=(
                     "Enable evidence-backed AI software research, free-only production "
@@ -6460,6 +6457,47 @@ def _render_video_settings(panel, params):
                 _set_runtime_config(
                     "app", "solo_stack_presenter_enabled", presenter_enabled
                 )
+
+            available_video_source_groups = (
+                SOLO_STACK_VIDEO_SOURCE_GROUPS if solo_stack_mode else VIDEO_SOURCE_GROUPS
+            )
+            saved_video_source_name = str(
+                config.snapshot_config_with_pending(config.app).get(
+                    "video_source", "free_multi"
+                )
+                or "free_multi"
+            )
+            available_sources = {
+                source
+                for sources in available_video_source_groups.values()
+                for source in sources
+            }
+            if saved_video_source_name not in available_sources:
+                saved_video_source_name = (
+                    "free_multi"
+                    if "free_multi" in available_sources
+                    else next(iter(available_sources), "local")
+                )
+            source_group_labels = (
+                (tr("Stock Video"), "stock_video"),
+                (tr("AI Video"), "ai_video"),
+                (tr("AI Image"), "ai_image"),
+                (tr("Local Material"), "local"),
+            )
+            params.video_source = grouped_selectbox(
+                tr("Video Source"),
+                groups=tuple(
+                    (label, available_video_source_groups[group])
+                    for label, group in source_group_labels
+                    if available_video_source_groups[group]
+                ),
+                default_value=saved_video_source_name,
+                key="video_source_select",
+                format_func=_material_provider_labels().get,
+                settings_label=tr("Configure Material Sources"),
+                on_settings=_open_material_settings_dialog,
+            )
+            _set_runtime_config("app", "video_source", params.video_source)
             if params.video_source == "free_multi":
                 _set_runtime_config("app", "web_media_discovery_enabled", True)
 
