@@ -210,6 +210,41 @@ class TestTaskService(unittest.TestCase):
             research_context="Official evidence: source and checked date.",
         )
 
+    def test_generate_script_falls_back_to_broad_topic_research(self):
+        params = VideoParams(video_subject="AI tools for freelancers")
+        product_report = MagicMock()
+        product_report.identity.status = "unresolved"
+        topic_report = MagicMock()
+        topic_report.identity.status = "topic"
+        topic_report.status = "topic_research_ready"
+        topic_report.to_dict.return_value = {
+            "status": "topic_research_ready",
+            "query": "AI tools for freelancers",
+            "identity": {"status": "topic"},
+            "topic_sources": [],
+        }
+        topic_report.to_prompt_context.return_value = "Three independent topic sources."
+
+        research_service = MagicMock()
+        research_service.research_product.return_value = product_report
+        research_service.research_topic.return_value = topic_report
+
+        with (
+            tempfile.TemporaryDirectory() as task_directory,
+            patch.object(tm.utils, "task_dir", return_value=task_directory),
+            patch.object(
+                tm.product_research,
+                "ProductResearchService",
+                return_value=research_service,
+            ),
+            patch.object(tm.llm, "generate_script", return_value="Topic script.") as generate,
+        ):
+            result = tm.generate_script("topic-task", params)
+
+        self.assertEqual(result, "Topic script.")
+        research_service.research_topic.assert_called_once_with("AI tools for freelancers")
+        self.assertEqual(generate.call_args.kwargs["research_context"], "Three independent topic sources.")
+
     def test_generate_script_stops_when_product_identity_is_ambiguous(self):
         params = VideoParams(video_subject="Acme")
         research = MagicMock()
