@@ -994,6 +994,13 @@ def combine_videos(
     # Direct callers and persisted tasks can still supply the raw string.
     # Normalize it once for all downstream enum access.
     video_concat_mode = VideoConcatMode(video_concat_mode or VideoConcatMode.random)
+    # A previous retry must never leave a stale timeline manifest that could
+    # incorrectly certify a new or failed render.
+    timeline_path = combined_video_path + ".timeline.json"
+    try:
+        os.remove(timeline_path)
+    except FileNotFoundError:
+        pass
     audio_clip = AudioFileClip(audio_file)
     try:
         # 这里只需要读取旁白音频时长来决定素材视频拼接长度；后续不会再使用
