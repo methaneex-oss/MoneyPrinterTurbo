@@ -173,9 +173,6 @@ def search_videos_internet_archive(
         metadata = metadata_payload.get("metadata", {})
         if not isinstance(metadata, dict):
             metadata = {}
-        creator = metadata.get("creator") or document.get("creator")
-        if isinstance(creator, list):
-            creator = ", ".join(str(item) for item in creator[:5])
         files = metadata_payload.get("files", [])
         if not isinstance(files, list):
             continue
@@ -208,7 +205,6 @@ def search_videos_internet_archive(
                     "search_term": search_term,
                     "asset_id": identifier,
                     "source_page": f"https://archive.org/details/{quote(identifier, safe='')}",
-                    "creator": creator if isinstance(creator, str) else "",
                     "rendition": {"width": width, "height": height},
                 },
             ))
