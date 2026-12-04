@@ -88,6 +88,20 @@ class TestScriptPromptOptions(unittest.TestCase):
         with self.assertRaises(ValueError):
             llm._normalize_text_response("hidden reasoning\n</THINK>\n", "ollama")
 
+    def test_build_script_prompt_includes_untrusted_research_context_and_integrity_rules(self):
+        prompt = llm.build_script_prompt(
+            video_subject="Acme",
+            research_context=(
+                "PRICING: Pro is $20/month | source=https://acme.com/pricing "
+                "| checked=2026-12-04T12:00:00Z"
+            ),
+        )
+        self.assertIn("Verified Product Research Context", prompt)
+        self.assertIn("source=https://acme.com/pricing", prompt)
+        self.assertIn("Do not invent", prompt)
+        self.assertIn("first-person", prompt)
+        self.assertIn("open loop", prompt)
+
     def test_build_script_prompt_appends_advanced_requirements(self):
         """
         高级文案要求只作为附加约束，不替换默认系统提示词。
