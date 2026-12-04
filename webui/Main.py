@@ -4735,11 +4735,14 @@ def _render_settings_dialog():
                 # 下拉顺序、默认 label 和稳定 provider id 全部来自 Registry；locale
                 # 只覆盖展示文案，不再让 Main.py 维护第二份 Provider 列表。
                 llm_provider_ids = [
-                    provider.provider_id for provider in LLM_PROVIDER_REGISTRY
+                    provider.provider_id
+                    for provider in LLM_PROVIDER_REGISTRY
+                    if provider.provider_id in solo_stack_policy.ALLOWED_LLM_PROVIDERS
                 ]
                 llm_provider_labels = {
                     provider.provider_id: get_llm_provider_label(provider)
                     for provider in LLM_PROVIDER_REGISTRY
+                    if provider.provider_id in solo_stack_policy.ALLOWED_LLM_PROVIDERS
                 }
                 saved_llm_provider = app_settings.get(
                     "llm_provider", DEFAULT_LLM_PROVIDER_ID
