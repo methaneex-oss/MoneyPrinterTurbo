@@ -1028,6 +1028,30 @@ def _write_scene_timeline_manifest(
     return timeline_path
 
 
+def _select_presenter_scene_indices(
+    subclipped_items: list[SubClippedVideoClip],
+    source_groups: dict[str, str] | None,
+) -> set[int]:
+    """Select only the opening hook and final verdict/CTA scene beats."""
+    if not source_groups:
+        return set()
+    eligible = []
+    seen_sources = set()
+    for index, item in enumerate(subclipped_items):
+        source_path = item.source_file_path
+        label = source_groups.get(source_path, "")
+        if label and source_path not in seen_sources:
+            eligible.append(index)
+            seen_sources.add(source_path)
+    if not eligible:
+        return set()
+    if len(eligible) == 1:
+        return {eligible[0]}
+    if len(eligible) == 2:
+        return {eligible[0], eligible[-1]}
+    return {eligible[0], eligible[-2], eligible[-1]}
+
+
 def combine_videos(
     combined_video_path: str,
     video_paths: List[str],
@@ -1045,6 +1069,8 @@ def combine_videos(
     progress_callback: Callable[[float], None] | None = None,
     local_video_zoom: bool = False,
     local_video_zoom_amount: float = 0.06,
+    solo_stack_presenter_enabled: bool = False,
+    presenter_direction: dict | None = None,
 ) -> str:
     # Direct callers and persisted tasks can still supply the raw string.
     # Normalize it once for all downstream enum access.
@@ -1064,6 +1090,22 @@ def combine_videos(
     finally:
         close_clip(audio_clip)
     logger.info(f"audio duration: {audio_duration} seconds")
+    audio_activity = []
+    audio_activity_fps = 25
+    if solo_stack_presenter_enabled:
+        try:
+            from app.services.solo_stack_lipsync import build_audio_activity_envelope
+
+            audio_activity = build_audio_activity_envelope(audio_file, audio_activity_fps)
+            logger.info(
+                "presenter audio-reactive mouth envelope prepared: "
+                f"{len(audio_activity)} frames at {audio_activity_fps} fps"
+            )
+        except Exception as exc:
+            logger.warning(
+                "presenter mouth animation will use a neutral fallback: "
+                f"{type(exc).__name__}"
+            )
     logger.info(f"maximum clip duration: {max_clip_duration} seconds")
     required_video_duration = _get_required_video_duration(audio_duration)
     logger.info(
@@ -1163,7 +1205,15 @@ def combine_videos(
         sources = dict.fromkeys(item.source_file_path for item in subclipped_items)
         rounds = itertools.zip_longest(*(later_items[source] for source in sources))
         subclipped_items += [item for row in rounds for item in row if item is not None]
-        
+
+    presenter_scene_indices = (
+        _select_presenter_scene_indices(subclipped_items, source_groups)
+        if solo_stack_presenter_enabled else set()
+    )
+    logger.info(
+        "Solo Stack presenter scene selection: "
+        f"{sorted(presenter_scene_indices)} (hook, verdict, CTA only)"
+    )
     logger.debug(f"total subclipped items: {len(subclipped_items)}")
     
     # Add downloaded clips over and over until the duration of the audio (max_duration) has been reached
@@ -1238,6 +1288,38 @@ def combine_videos(
                 clip = motion_graphics.add_motion_wipe(clip)
             except Exception as graphics_error:
                 logger.warning(f"scene motion graphics skipped: {graphics_error}")
+
+            if solo_stack_presenter_enabled and index in presenter_scene_indices:
+                try:
+                    from app.services import solo_stack_director, solo_stack_presenter
+
+                    scene_direction = solo_stack_director.plan_scene_performance(
+                        scene_label=scene_label,
+                        scene_index=index,
+                        base_direction=presenter_direction,
+                    )
+                    audio_offset = sum(
+                        min(
+                            float(max_clip_duration),
+                            max(0.0, (item.end_time - item.start_time) / normalized_clip_speed),
+                        )
+                        for item in subclipped_items[:index]
+                    )
+                    clip = solo_stack_presenter.add_presenter_overlay(
+                        clip,
+                        acting_direction=scene_direction,
+                        corner="auto",
+                        max_duration=3.2,
+                        duration_fraction=0.48,
+                        audio_activity=audio_activity,
+                        audio_activity_fps=audio_activity_fps,
+                        audio_offset=audio_offset,
+                    )
+                except Exception as presenter_error:
+                    logger.warning(
+                        "Solo Stack presenter overlay skipped for selected story beat: "
+                        f"{type(presenter_error).__name__}"
+                    )
 
             shuffle_side = random.choice(["left", "right", "top", "bottom"])
             # Short footage and faster playback can leave less than one second.
