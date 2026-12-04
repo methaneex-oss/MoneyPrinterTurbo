@@ -160,7 +160,7 @@ class TestVideoQA(unittest.TestCase):
             mp4.write_bytes(b"fake-mp4")
             srt = Path(directory) / "captions.srt"
             srt.write_text(
-                "1\\n00:00:00,000 --> 00:00:01,000\\nHello world\\n",
+                "1\n00:00:00,000 --> 00:00:01,000\nHello world\n",
                 encoding="utf-8",
             )
             metadata = {
