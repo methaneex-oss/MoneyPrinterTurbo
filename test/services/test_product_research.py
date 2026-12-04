@@ -199,6 +199,18 @@ class TestProductResearchVisualDownloads(unittest.TestCase):
         self.assertEqual(asset["download_status"], "blocked_unsupported_media_type")
         self.assertNotIn("local_path", asset)
 
+    def test_rejects_declared_mime_that_disagrees_with_decoded_format(self):
+        url = "https://acme.com/assets/mislabelled.png"
+        response = _FakeBinaryResponse(self._png_bytes(), url, content_type="image/jpeg")
+        report = self._report(url)
+        service = ProductResearchService()
+        with tempfile.TemporaryDirectory() as task_directory:
+            with patch.object(service, "_get_safe_response", return_value=(response, url, None)):
+                service.download_official_visuals(report, task_directory)
+        asset = report.official_visual_assets[0]
+        self.assertEqual(asset["download_status"], "blocked_mime_mismatch")
+        self.assertNotIn("local_path", asset)
+
     def test_rejects_private_image_url_before_fetch(self):
         report = self._report("http://127.0.0.1/private.png")
         service = ProductResearchService()
