@@ -1226,22 +1226,14 @@ def generate_final_videos(
                 expected_scenes = script_manifest.get("expected_visual_scenes", [])
                 if not isinstance(expected_scenes, list):
                     expected_scenes = []
-                expected_scenes = list(dict.fromkeys(
-                    scene.strip()
-                    for scene in expected_scenes
-                    if isinstance(scene, str) and scene.strip()
-                ))
-                present_scenes = {
-                    segment["scene"].strip() for segment in labelled_segments
-                }
-                missing_scenes = [
-                    scene for scene in expected_scenes if scene not in present_scenes
-                ]
+                scene_coverage = video_qa.inspect_scene_coverage(
+                    expected_scenes, timeline_segments
+                )
+                missing_scenes = scene_coverage["missing_scenes"]
                 scene_timeline = {
                     "status": "not_configured",
                     "checked_segments": 0,
-                    "expected_scenes": expected_scenes,
-                    "missing_scenes": missing_scenes,
+                    **scene_coverage,
                     "rejected_segments": [],
                 }
                 if visual_verifier.verifier_configured():
@@ -1267,7 +1259,7 @@ def generate_final_videos(
                     scene_timeline["status"] = "not_configured"
                 if not labelled_segments:
                     scene_timeline["status"] = "no_scene_labels"
-                elif not expected_scenes:
+                elif not scene_coverage["expected_scenes"]:
                     scene_timeline["status"] = "no_expected_scenes"
                 elif missing_scenes:
                     scene_timeline["status"] = "failed"
