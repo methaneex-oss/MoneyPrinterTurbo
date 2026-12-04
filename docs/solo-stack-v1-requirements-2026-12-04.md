@@ -163,9 +163,28 @@ Publishing status must reflect confirmed platform responses. A queued or ambiguo
 
 The runtime must enforce an allowlist of zero-priced providers/models and local services explicitly approved for v1. Paid providers, paid fallback routes, credit-consuming generation and paid upgrades must be disabled or rejected before a request is sent. A missing free provider or rate limit must produce a clear blocked state; it must never silently fall back to a paid route.
 
+V1's initial allowlist is:
+- LLM: official OpenRouter endpoint with model IDs ending in `:free`, or Ollama on a local/private network endpoint.
+- OpenRouter routing: `provider.allow_fallbacks=false` and a zero-dollar prompt/completion `max_price` cap on requests. If no zero-priced provider is available, the request must fail.
+- Visual QA: the OpenRouter free vision model `nvidia/nemotron-3.5-super-vl:free`, or a separately configured local/private Ollama vision model.
+- Narration: Edge TTS preset voices only. Paid or unverified TTS providers are blocked before synthesis.
+- Video/media: `free_multi`, Pexels, Pixabay, Coverr and user-local uploads. Paid AI video/image-generation providers are not selectable in the Solo Stack production UI.
+- Music: bundled/preset, random local, user-uploaded or no background music. Paid AI music services are blocked.
+- Publishing: YouTube and Instagram only through the supported free-plan integration path. TikTok and other paid-only destinations are blocked before outbound publishing requests.
+
+This allowlist is a v1 operating constraint, not a claim that each provider will always be available. Free-tier quotas and service terms can change. Exhaustion, rate limiting or outages must stop or defer the operation; do not buy credits, enable a paid tier or route to a paid provider to complete the task.
+
 Provider pricing and availability can change. The allowlist must be inspectable and tested. Secrets must be kept out of source control, notebook output, logs, diagnostics and generated reports.
 
-## 13. Existing implementation: known foundations and gaps
+## 13. Independent runtime implementation boundary
+
+The approved architecture is documented in `docs/solo-stack-independent-runtime.md` and packaged in `docker-compose.solo-stack.yml`. The Colab notebook `docs/MoneyPrinterTurbo.ipynb` is an initializer-only workflow: it prepares Drive storage, installs dependencies, validates free-only settings, initializes the local ASR model and writes a handoff manifest. It must not launch the WebUI, ngrok or production renders.
+
+The Docker runtime binds the existing WebUI to host loopback and stores `MPT_HOME` on a persistent host-mounted volume. Remote access must use a private tunnel/VPN; the unauthenticated WebUI must not be exposed directly to the public internet.
+
+The host provider, host location and Drive synchronization method remain deployment decisions. The Compose definition is a portable deployment foundation, not proof that an independent host is provisioned or accepted.
+
+## 14. Existing implementation: known foundations and gaps
 
 The following are repository observations at the time this baseline was written, not acceptance claims:
 
