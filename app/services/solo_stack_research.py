@@ -532,7 +532,7 @@ def audit_numeric_claims(script: str, research: dict) -> list[str]:
         source_text = ""
     else:
         source_text = re.sub(
-            r"\\s+",
+            r"\s+",
             "",
             " ".join(
                 str(source.get("text_excerpt") or "")
