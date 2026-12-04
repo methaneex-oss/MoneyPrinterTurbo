@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.config import config
-from app.models.schema import VideoAspect
+from app.models.schema import MaterialInfo, VideoAspect
 from app.services import web_media_discovery as discovery
 
 
@@ -78,6 +78,30 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         )
         self.assertTrue(results[0].source_info["attribution_required"])
         self.assertEqual(results[0].source_info["attribution_text"], "Example Author")
+        self.assertTrue(results[0].source_info["rights_eligible_for_auto_use"])
+
+    def test_authorized_web_search_excludes_assets_without_clear_license(self):
+        licensed = MaterialInfo(
+            provider="internet_archive",
+            url="https://archive.org/download/sample/video.mp4",
+            duration=12,
+            source_info={"rights_eligible_for_auto_use": True},
+        )
+        unlicensed = MaterialInfo(
+            provider="wikimedia_commons",
+            url="https://upload.wikimedia.org/example.mp4",
+            duration=12,
+            source_info={"rights_eligible_for_auto_use": False},
+        )
+        with (
+            patch.object(discovery, "search_videos_wikimedia_commons", return_value=[unlicensed]),
+            patch.object(discovery, "search_videos_internet_archive", return_value=[licensed]),
+            patch.object(discovery, "search_videos_official_pages", return_value=[unlicensed]),
+        ):
+            results = discovery.search_authorized_web_videos(
+                "product demo", 5, VideoAspect.portrait
+            )
+        self.assertEqual(results, [licensed])
 
     def test_commons_api_rejects_nonvideo_and_wrong_aspect(self):
         payload = {
@@ -150,6 +174,7 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
             results[0].source_info["license_name"],
             "Creative Commons Attribution 4.0",
         )
+        self.assertTrue(results[0].source_info["rights_eligible_for_auto_use"])
 
     def test_official_page_extracts_only_allowlisted_direct_mp4(self):
         config.app["official_media_pages"] = ["https://product.example/demo"]
@@ -179,6 +204,7 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         self.assertEqual(results[0].url, "https://product.example/assets/demo.mp4")
         self.assertEqual(results[0].provider, "official_product_page")
         self.assertEqual(results[0].source_info["rights_status"], "rights_review_required")
+        self.assertFalse(results[0].source_info["rights_eligible_for_auto_use"])
 
 
 
