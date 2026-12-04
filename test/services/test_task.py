@@ -233,7 +233,7 @@ class TestTaskService(unittest.TestCase):
         generate.assert_called_once_with(
             video_subject="咖啡",
             language="zh-CN",
-            paragraph_number=2,
+            paragraph_number=4,
             video_script_prompt="语气轻松",
             custom_system_prompt="Only write short narration.",
             research_context="Official evidence: source and checked date.",
