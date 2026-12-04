@@ -351,8 +351,11 @@ class TestScriptPromptOptions(unittest.TestCase):
 class TestLLMConnection(unittest.TestCase):
     def setUp(self):
         self.original_app_config = dict(config.app)
+        self.free_policy_patcher = patch("app.services.llm.validate_llm_route")
+        self.free_policy_patcher.start()
 
     def tearDown(self):
+        self.free_policy_patcher.stop()
         config.app.clear()
         config.app.update(self.original_app_config)
 
@@ -446,8 +449,11 @@ class TestLLMConnection(unittest.TestCase):
 class TestGenerateResponseTransportLimits(unittest.TestCase):
     def setUp(self):
         self.original_app_config = dict(config.app)
+        self.free_policy_patcher = patch("app.services.llm.validate_llm_route")
+        self.free_policy_patcher.start()
 
     def tearDown(self):
+        self.free_policy_patcher.stop()
         config.app.clear()
         config.app.update(self.original_app_config)
 
@@ -546,8 +552,11 @@ class TestGenerateResponseTransportLimits(unittest.TestCase):
 class TestLiteLLMProvider(unittest.TestCase):
     def setUp(self):
         self.original_app_config = dict(config.app)
+        self.free_policy_patcher = patch("app.services.llm.validate_llm_route")
+        self.free_policy_patcher.start()
 
     def tearDown(self):
+        self.free_policy_patcher.stop()
         config.app.clear()
         config.app.update(self.original_app_config)
 
@@ -2268,12 +2277,15 @@ class TestClaudeCodeProvider(unittest.TestCase):
 
     def setUp(self):
         self.original_app_config = dict(config.app)
+        self.free_policy_patcher = patch("app.services.llm.validate_llm_route")
+        self.free_policy_patcher.start()
         config.app["llm_provider"] = "claude_code"
         config.app["claude_code_model_name"] = ""
         config.app["claude_code_cli_path"] = ""
         config.app["claude_code_timeout"] = ""
 
     def tearDown(self):
+        self.free_policy_patcher.stop()
         config.app.clear()
         config.app.update(self.original_app_config)
 
