@@ -1,0 +1,44 @@
+services:
+  webui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: moneyprinterturbo-solo-stack:local
+    container_name: moneyprinterturbo-solo-stack
+    restart: unless-stopped
+    init: true
+    ports:
+      # Localhost-only by default. Put behind a VPN or authenticated TLS proxy
+      # before binding to a public or LAN interface.
+      - "${MPT_BIND_ADDRESS:-127.0.0.1}:${MPT_WEBUI_PORT:-8501}:8501"
+    environment:
+      MPT_HOME: /var/lib/mpt
+      HF_HOME: /var/lib/mpt/model-cache/huggingface
+      TORCH_HOME: /var/lib/mpt/model-cache/torch
+      OLLAMA_MODELS: /var/lib/mpt/model-cache/ollama
+      XDG_CACHE_HOME: /var/lib/mpt/cache
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      # Keep source read-only; runtime state and generated work live separately.
+      - ./:/MoneyPrinterTurbo:ro
+      - ${MPT_DATA_DIR:-./runtime}:/var/lib/mpt
+    command:
+      - streamlit
+      - run
+      - ./webui/Main.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --browser.gatherUsageStats=False
+      - --client.toolbarMode=minimal
+      - --logger.hideWelcomeMessage=True
+      - --server.showEmailPrompt=False
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from urllib.request import urlopen; r=urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3); raise SystemExit(0 if r.status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
