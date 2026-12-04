@@ -1212,11 +1212,13 @@ def combine_videos(
                 # the original narration-derived search term recorded in the
                 # task manifest so the overlay describes the actual scene.
                 scene_label = (source_groups or {}).get(
-                    subclipped_item.source_file_path,
-                    subclipped_item.source_file_path,
+                    subclipped_item.source_file_path, ""
                 )
-                clip = motion_graphics.add_scene_motion_graphics(clip, scene_label)
-                clip = motion_graphics.add_infographic_scene(clip, scene_label)
+                # Only use a real narration-derived scene label from the task
+                # manifest. A cache filename is not editorial evidence.
+                if scene_label:
+                    clip = motion_graphics.add_scene_motion_graphics(clip, scene_label)
+                    clip = motion_graphics.add_infographic_scene(clip, scene_label)
                 clip = motion_graphics.add_motion_wipe(clip)
             except Exception as graphics_error:
                 logger.warning(f"scene motion graphics skipped: {graphics_error}")
