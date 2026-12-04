@@ -202,6 +202,8 @@ class TestTaskService(unittest.TestCase):
         research.plan_limit_claims = []
         research.feature_claims = []
         research.topic_claims = []
+        research_service = MagicMock()
+        research_service.research_product.return_value = research
 
         with (
             tempfile.TemporaryDirectory() as task_directory,
@@ -211,7 +213,7 @@ class TestTaskService(unittest.TestCase):
             patch.object(
                 tm.product_research,
                 "ProductResearchService",
-                return_value=MagicMock(research_product=MagicMock(return_value=research)),
+                return_value=research_service,
             ),
             patch.object(
                 tm.llm, "generate_script", return_value="Coffee Pro costs $20 per month."
@@ -230,6 +232,9 @@ class TestTaskService(unittest.TestCase):
             )
 
         self.assertEqual(result, "Coffee Pro costs $20 per month.")
+        research_service.download_official_visuals.assert_called_once_with(
+            research, Path(task_directory)
+        )
         generate.assert_called_once_with(
             video_subject="咖啡",
             language="zh-CN",
