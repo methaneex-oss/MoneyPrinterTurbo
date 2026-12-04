@@ -8,7 +8,6 @@ on:
     paths:
       - "Dockerfile"
       - ".dockerignore"
-      - ".github/workflows/docker-smoke.yml"
       - ".github/workflows/docker-video-e2e.yml"
       - "app/**"
       - "cli.py"
@@ -21,6 +20,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "scripts/ci_video_e2e.py"
+      - "docs/MoneyPrinterTurbo.ipynb"
   workflow_dispatch:
 
 permissions:
@@ -92,6 +92,34 @@ jobs:
             --entrypoint python \
             solo-stack-video-e2e:${{ github.sha }} \
             scripts/ci_video_e2e.py
+
+      - name: Verify the production container starts and serves Streamlit
+        run: |
+          docker run --detach \
+            --name solo-stack-video-e2e-smoke \
+            --publish 127.0.0.1:8501:8501 \
+            solo-stack-video-e2e:${{ github.sha }}
+          set -eu
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8501/_stcore/health; then
+              echo
+              echo "Streamlit health endpoint: OK"
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' solo-stack-video-e2e-smoke 2>/dev/null || true)" != "true" ]; then
+              echo "Container exited before becoming healthy" >&2
+              docker logs solo-stack-video-e2e-smoke || true
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "Streamlit did not become healthy within 5 minutes" >&2
+          docker logs solo-stack-video-e2e-smoke || true
+          exit 1
+
+      - name: Remove Streamlit smoke container
+        if: always()
+        run: docker rm --force solo-stack-video-e2e-smoke || true
 
       - name: Upload generated MP4, subtitles, task manifest and QA evidence
         if: always()
