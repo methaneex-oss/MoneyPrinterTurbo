@@ -654,6 +654,7 @@ def research_product(product: str, output_dir: str | Path | None = None) -> dict
                 parser.feed(html)
                 text = re.sub(r"\s+", " ", " ".join(parser.text)).strip()
                 snapshot = {
+                    "source_type": "official",
                     "page_type": page["page_type"],
                     "label": page["label"],
                     "url": final_url,
