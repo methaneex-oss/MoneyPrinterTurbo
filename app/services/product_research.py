@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+from decimal import Decimal, InvalidOperation
 import re
 import socket
 from dataclasses import asdict, dataclass, field
@@ -1086,7 +1087,7 @@ class ProductResearchService:
         """Extract only explicit Offer prices and featureList entries from JSON-LD."""
         pricing: list[EvidenceClaim] = []
         features: list[EvidenceClaim] = []
-        seen_prices: set[tuple[str, str, str]] = set()
+        seen_prices: set[tuple[str, ...]] = set()
         seen_features: set[str] = set()
         for document in page.get("structured_data", []):
             for node in ProductResearchService._walk_structured_data(document):
@@ -1099,17 +1100,30 @@ class ProductResearchService:
                     str(item).rstrip("/").rsplit("/", 1)[-1].lower()
                     for item in raw_types
                 }
-                if node_types.intersection({"offer", "aggregateoffer", "unitpricespecification", "pricespecification"}):
+                if node_types.intersection({
+                    "offer", "aggregateoffer", "unitpricespecification", "pricespecification"
+                }):
                     raw_price = node.get("price")
+                    raw_high_price = node.get("highPrice")
                     if raw_price is None:
                         raw_price = node.get("lowPrice")
                     currency = str(node.get("priceCurrency") or "").strip().upper()
                     if raw_price is not None:
                         try:
-                            numeric_price = float(str(raw_price).replace(",", "").strip())
-                        except (TypeError, ValueError):
-                            numeric_price = -1
-                        if numeric_price >= 0 and numeric_price != float("inf") and numeric_price == numeric_price:
+                            numeric_price = Decimal(str(raw_price).replace(",", "").strip())
+                            numeric_high = (
+                                Decimal(str(raw_high_price).replace(",", "").strip())
+                                if raw_high_price is not None else numeric_price
+                            )
+                        except (InvalidOperation, TypeError, ValueError):
+                            numeric_price = Decimal("-1")
+                            numeric_high = Decimal("-1")
+                        if (
+                            numeric_price.is_finite()
+                            and numeric_high.is_finite()
+                            and numeric_price >= 0
+                            and numeric_high >= numeric_price
+                        ):
                             plan_text = str(node.get("name") or "")
                             plan_match = _PLAN_PATTERN.search(plan_text)
                             plan = plan_match.group(0) if plan_match else None
@@ -1130,14 +1144,22 @@ class ProductResearchService:
                                 else "unspecified"
                             )
                             valid_until = str(node.get("priceValidUntil") or "").strip()
-                            value_label = f"{raw_price} {currency}" if currency_valid else str(raw_price)
+                            range_label = (
+                                f"{raw_price}-{raw_high_price}"
+                                if raw_high_price is not None and numeric_high > numeric_price
+                                else str(raw_price)
+                            )
+                            value_label = f"{range_label} {currency}" if currency_valid else range_label
                             claim_text = (
                                 f"JSON-LD {', '.join(sorted(node_types))} reports "
                                 f"{plan + ' plan ' if plan else ''}price {value_label}"
                                 + (f"; price valid until {valid_until}" if valid_until else "")
                                 + "."
                             )
-                            key = (str(raw_price), currency_code or "", plan or "")
+                            key = (
+                                str(raw_price), str(raw_high_price or ""), currency_code or "",
+                                plan or "", cadence, valid_until,
+                            )
                             if key not in seen_prices:
                                 pricing.append(EvidenceClaim(
                                     "pricing", claim_text, [value_label], plan,
@@ -1346,6 +1368,10 @@ class ProductResearchService:
             if page is None or source is None:
                 continue
             report.official_sources.append(source)
+            if page.get("structured_data_errors"):
+                report.warnings.append(
+                    f"{source.url}: ignored {page['structured_data_errors']} invalid JSON-LD block(s)."
+                )
             for image in page.get("images", []):
                 if not isinstance(image, dict):
                     continue
