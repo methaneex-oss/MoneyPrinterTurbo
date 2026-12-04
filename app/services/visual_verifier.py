@@ -14,11 +14,14 @@ import os
 import re
 from dataclasses import asdict, dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 from loguru import logger
 from moviepy.video.io.VideoFileClip import VideoFileClip
 from openai import OpenAI
 from PIL import Image
+from app.config import config
+from app.services.solo_stack_policy import validate_llm_route
 
 DEFAULT_SAMPLE_COUNT = 3
 DEFAULT_MIN_MATCH_SCORE = 0.65
@@ -38,11 +41,55 @@ class VisualMatch:
         return asdict(self)
 
 
+def _vision_settings() -> dict[str, str] | None:
+    """Resolve a free OpenRouter vision model or an explicitly local Ollama model."""
+    env_base_url = os.getenv("SOLO_STACK_VISION_BASE_URL", "").strip()
+    env_model = os.getenv("SOLO_STACK_VISION_MODEL", "").strip()
+    env_api_key = os.getenv("SOLO_STACK_VISION_API_KEY", "").strip()
+
+    if env_base_url or env_model or env_api_key:
+        base_url = env_base_url
+        model = env_model
+        api_key = env_api_key
+        try:
+            host = (urlsplit(base_url).hostname or "").lower()
+        except ValueError:
+            return None
+        provider_id = "openrouter" if host == "openrouter.ai" else "ollama"
+    else:
+        app_config = config.app
+        api_key = str(app_config.get("openrouter_api_key", "") or "").strip()
+        if api_key:
+            provider_id = "openrouter"
+            base_url = str(
+                app_config.get("openrouter_base_url", "") or "https://openrouter.ai/api/v1"
+            ).strip()
+            model = str(
+                app_config.get("openrouter_vision_model", "")
+                or "nvidia/nemotron-3.5-super-vl:free"
+            ).strip()
+        else:
+            return None
+
+    if not model or not base_url or not api_key:
+        return None
+    try:
+        validate_llm_route(provider_id, model, base_url)
+    except ValueError:
+        return None
+    return {
+        "provider_id": provider_id,
+        "base_url": base_url,
+        "api_key": api_key if provider_id == "openrouter" else (api_key or "ollama"),
+        "model": model,
+    }
+
+
 def verifier_configured() -> bool:
-    """True only when explicitly enabled and a model endpoint is configured."""
+    """True only when enabled and a free/local vision route passes policy checks."""
     return (
         os.getenv("SOLO_STACK_VISION_VERIFY", "").strip().lower() in {"1", "true", "yes"}
-        and bool(os.getenv("SOLO_STACK_VISION_MODEL", "").strip())
+        and _vision_settings() is not None
     )
 
 
@@ -143,7 +190,7 @@ def verify_video_scene(
     _validate_scene_request(scene_description, min_score)
     if not verifier_configured():
         raise RuntimeError("Visual verifier is not configured; set SOLO_STACK_VISION_VERIFY=1 and SOLO_STACK_VISION_MODEL.")
-    model = os.environ["SOLO_STACK_VISION_MODEL"].strip()
+    settings = _vision_settings()\n    if settings is None:\n        raise RuntimeError("No free/local vision route is configured.")\n    model = settings["model"]
     frames = _sample_video_frames(video_path)
     if not frames:
         return VisualMatch(False, 0.0, "No readable video frames were available.", verifier=model)
@@ -182,9 +229,12 @@ def _request_scene_verdict(
     """Send image evidence to the explicitly configured OpenAI-compatible endpoint."""
     if not verifier_configured():
         raise RuntimeError("Visual verifier is not configured.")
-    base_url = os.getenv("SOLO_STACK_VISION_BASE_URL", "http://localhost:11434/v1").strip()
-    api_key = os.getenv("SOLO_STACK_VISION_API_KEY", "ollama").strip() or "ollama"
-    model = os.environ["SOLO_STACK_VISION_MODEL"].strip()
+    settings = _vision_settings()
+    if settings is None:
+        raise RuntimeError("No free/local vision route is configured.")
+    base_url = settings["base_url"]
+    api_key = settings["api_key"]
+    model = settings["model"]
     prompt = (
         "You are a topic-agnostic visual relevance reviewer for an educational and "
         "practical short-form channel covering technology, software, freelancing, "
@@ -208,7 +258,7 @@ def _request_scene_verdict(
     client = OpenAI(base_url=base_url, api_key=api_key, timeout=45.0, max_retries=0)
     try:
         request_options = {}
-        if "openrouter.ai" in base_url:
+        if settings["provider_id"] == "openrouter":
             request_options["extra_body"] = {"reasoning": {"enabled": False}}
             request_options["response_format"] = {"type": "json_object"}
         response = client.chat.completions.create(
