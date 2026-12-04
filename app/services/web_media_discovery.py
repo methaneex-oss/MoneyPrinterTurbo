@@ -123,6 +123,8 @@ class _OfficialPageParser(HTMLParser):
         self.media: list[tuple[str, int | None, int | None, float | None]] = []
         self.video_size: tuple[int | None, int | None] = (None, None)
         self.video_duration: float | None = None
+        self.page_duration: float | None = None
+        self.page_size: tuple[int | None, int | None] = (None, None)
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
@@ -133,9 +135,12 @@ class _OfficialPageParser(HTMLParser):
                 _positive_int(values.get("width")),
                 _positive_int(values.get("height")),
             )
-            self.video_duration = _duration_seconds(
-                values.get("duration") or values.get("data-duration") or ""
+            self.video_duration = (
+                _duration_seconds(values.get("duration") or values.get("data-duration") or "")
+                or self.page_duration
             )
+            if self.video_size == (None, None):
+                self.video_size = self.page_size
             src = values.get("src")
             if src:
                 self.media.append((src, *self.video_size, self.video_duration))
@@ -150,11 +155,25 @@ class _OfficialPageParser(HTMLParser):
             ).lower()
             content = values.get("content", "")
             if key in {"og:video:duration", "video:duration", "duration"}:
-                self.video_duration = _duration_seconds(content)
+                self.page_duration = _duration_seconds(content)
+                if self.video_duration is None:
+                    self.video_duration = self.page_duration
+            if key in {"og:video:width", "video:width", "width"}:
+                width = _positive_int(content)
+                if width:
+                    self.page_size = (width, self.page_size[1])
+            if key in {"og:video:height", "video:height", "height"}:
+                height = _positive_int(content)
+                if height:
+                    self.page_size = (self.page_size[0], height)
             if key in {"og:title", "twitter:title", "og:description", "description"} and content:
                 self.title_parts.append(str(content))
             if key in {"og:video", "og:video:url", "og:video:secure_url"} and content:
-                self.media.append((content, *self.video_size, self.video_duration))
+                self.media.append((
+                    content,
+                    *(self.video_size if self.video_size != (None, None) else self.page_size),
+                    self.video_duration or self.page_duration,
+                ))
 
     def handle_endtag(self, tag):
         if tag == "title":
