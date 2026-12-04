@@ -329,6 +329,12 @@ def search_videos_official_pages(
         if terms and not any(term in searchable for term in terms):
             continue
         for source_url, width, height, duration in parser.media:
+            # OpenGraph tags are not required to appear in a particular order;
+            # resolve metadata after parsing the entire document so a video URL
+            # declared before its dimensions/duration can still be validated.
+            width = width or parser.page_size[0]
+            height = height or parser.page_size[1]
+            duration = duration or parser.page_duration
             media_url = urljoin(page_url, source_url)
             media = urlsplit(media_url)
             # Never fabricate duration or dimensions. The downloader's clip
