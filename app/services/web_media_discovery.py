@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import datetime, timezone
+from html import unescape
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
@@ -25,6 +27,29 @@ _ISO_DURATION = re.compile(
     r"^PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$",
     re.IGNORECASE,
 )
+
+
+def _metadata_text(value: Any) -> str:
+    """Convert MediaWiki metadata values to bounded plain text."""
+    if isinstance(value, dict):
+        value = value.get("value", "")
+    text = unescape(str(value or ""))
+    text = re.sub(r"<[^>]*>", " ", text)
+    return re.sub(r"\\s+", " ", text).strip()[:2000]
+
+
+def _safe_metadata_url(value: Any) -> str:
+    raw = _metadata_text(value)
+    parsed = urlsplit(raw)
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+        return ""
+    if parsed.username or parsed.password:
+        return ""
+    return raw
+
+
+def _source_retrieved_at() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _duration_seconds(value: str) -> float | None:
@@ -113,6 +138,28 @@ def search_videos_wikimedia_commons(
                 "search_term": search_term,
                 "asset_id": title,
                 "source_page": "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_"), safe=":/"),
+                "license_name": _metadata_text(metadata.get("LicenseShortName")),
+                "license_url": _safe_metadata_url(metadata.get("LicenseUrl")),
+                "attribution_text": (
+                    _metadata_text(metadata.get("Attribution"))
+                    or _metadata_text(metadata.get("Artist"))
+                ),
+                "attribution_required": (
+                    False
+                    if any(token in _metadata_text(metadata.get("LicenseShortName")).casefold()
+                           for token in ("cc0", "public domain"))
+                    else True
+                    if any(token in _metadata_text(metadata.get("LicenseShortName")).casefold()
+                           for token in ("cc by", "creative commons attribution"))
+                    else None
+                ),
+                "rights_status": (
+                    "asset_license_metadata_present"
+                    if _safe_metadata_url(metadata.get("LicenseUrl"))
+                    else "rights_review_required"
+                ),
+                "source_retrieved_at": _source_retrieved_at(),
+                "third_party_rights_review_required": True,
                 "rendition": {"width": width, "height": height},
             },
         ))
@@ -202,6 +249,27 @@ def search_videos_internet_archive(
                     "search_term": search_term,
                     "asset_id": identifier,
                     "source_page": f"https://archive.org/details/{quote(identifier, safe='')}",
+                    "license_name": _metadata_text(
+                        (metadata_payload.get("metadata") or {}).get("license")
+                        or "License listed in Internet Archive item metadata"
+                    ),
+                    "license_url": _safe_metadata_url(
+                        (metadata_payload.get("metadata") or {}).get("licenseurl")
+                    ),
+                    "attribution_text": _metadata_text(
+                        (metadata_payload.get("metadata") or {}).get("creator")
+                        or document.get("creator")
+                    ),
+                    "attribution_required": None,
+                    "rights_status": (
+                        "asset_license_metadata_present"
+                        if _safe_metadata_url(
+                            (metadata_payload.get("metadata") or {}).get("licenseurl")
+                        )
+                        else "rights_review_required"
+                    ),
+                    "source_retrieved_at": _source_retrieved_at(),
+                    "third_party_rights_review_required": True,
                     "rendition": {"width": width, "height": height},
                 },
             ))
@@ -360,6 +428,10 @@ def search_videos_official_pages(
                     "provider": "official_product_page",
                     "search_term": search_term,
                     "source_page": page_url,
+                    "license_name": "Not stated on source page",
+                    "rights_status": "rights_review_required",
+                    "source_retrieved_at": _source_retrieved_at(),
+                    "third_party_rights_review_required": True,
                     "rendition": {"width": width, "height": height},
                 },
             ))
