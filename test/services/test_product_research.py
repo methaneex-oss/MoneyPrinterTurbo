@@ -68,6 +68,28 @@ class TestPageParser(unittest.TestCase):
         self.assertTrue(any("acme-logo.svg" in image["url"] for image in page["images"]))
         self.assertTrue(any("acme-product.png" in image["url"] for image in page["images"]))
 
+    def test_extracts_json_ld_without_exposing_script_text_as_visible_copy(self):
+        html = """
+        <html><head>
+          <script type="application/ld+json">
+            {"@context":"https://schema.org","@type":"SoftwareApplication",
+             "name":"Acme","offers":{"@type":"Offer","price":"19.99",
+             "priceCurrency":"USD"}}
+          </script>
+          <script>FAKE_PLAN = "Enterprise";</script>
+          <script type="application/ld+json">{invalid json}</script>
+        </head><body><p>Acme software for teams.</p></body></html>
+        """
+        parser = _PageParser("https://acme.com/")
+        parser.feed(html)
+        parser.close()
+        page = parser.parsed()
+        self.assertEqual(len(page["structured_data"]), 1)
+        self.assertEqual(page["structured_data"][0]["name"], "Acme")
+        self.assertEqual(page["structured_data_errors"], 1)
+        self.assertNotIn("priceCurrency", page["text"])
+        self.assertNotIn("FAKE_PLAN", page["text"])
+
 
 class _FakeResponse:
     def __init__(self, text, url, content_type="text/html; charset=utf-8"):
@@ -206,6 +228,48 @@ class TestProductResearchEvidence(unittest.TestCase):
         pricing, _limits, _features = self.service._extract_claims(page, source)
         self.assertEqual(pricing[0].matched_values, ["5,000 CAD"])
         self.assertEqual(pricing[0].currency_code, "CAD")
+
+    def test_json_ld_offer_prices_and_features_keep_method_and_provenance(self):
+        source = ResearchSource(
+            title="Acme Pricing",
+            url="https://acme.com/pricing",
+            domain="acme.com",
+            source_type="official_pricing",
+            checked_at="2026-12-04T22:00:00Z",
+            http_status=200,
+            content_sha256="abc",
+        )
+        page = {
+            "text": "Acme provides software for teams.",
+            "headings": [],
+            "list_items": [],
+            "structured_data": [{
+                "@context": "https://schema.org",
+                "@type": "SoftwareApplication",
+                "name": "Acme",
+                "featureList": ["Team collaboration", "Automated reporting"],
+                "offers": {
+                    "@type": "https://schema.org/Offer",
+                    "name": "Pro Plan",
+                    "price": "19.99",
+                    "priceCurrency": "USD",
+                    "priceValidUntil": "2027-01-31",
+                    "billingDuration": "P1M",
+                },
+            }],
+        }
+        pricing, limits, features = self.service._extract_claims(page, source)
+        self.assertFalse(limits)
+        structured_price = next(claim for claim in pricing if claim.evidence_method == "json_ld")
+        self.assertEqual(structured_price.currency_code, "USD")
+        self.assertEqual(structured_price.billing_cadence, "monthly")
+        self.assertEqual(structured_price.plan.lower(), "pro")
+        self.assertEqual(structured_price.source_url, source.url)
+        self.assertEqual(structured_price.checked_at, source.checked_at)
+        self.assertIn("valid until 2027-01-31", structured_price.claim_text)
+        structured_features = [claim for claim in features if claim.evidence_method == "json_ld"]
+        self.assertEqual(len(structured_features), 2)
+        self.assertTrue(all(claim.source_url == source.url for claim in structured_features))
 
     def test_currency_variants_are_not_misreported_as_conflicting_prices(self):
         report = ProductResearchReport(
