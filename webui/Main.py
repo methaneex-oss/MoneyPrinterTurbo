@@ -4614,12 +4614,23 @@ def _render_settings_dialog():
                         "app", "upload_post_username", upload_post_username
                     )
 
+                saved_upload_platforms = [
+                    platform
+                    for platform in app_settings.get(
+                        "upload_post_platforms", ["youtube", "instagram"]
+                    )
+                    if platform in solo_stack_policy.ALLOWED_PUBLISH_PLATFORMS
+                ]
+                if not saved_upload_platforms:
+                    saved_upload_platforms = ["youtube", "instagram"]
+                st.caption(
+                    "Free Upload-Post integration supports YouTube and Instagram. "
+                    "TikTok requires a paid plan."
+                )
                 upload_post_platforms = st.multiselect(
                     tr("Platforms"),
-                    options=["tiktok", "instagram", "youtube"],
-                    default=app_settings.get(
-                        "upload_post_platforms", ["tiktok", "instagram"]
-                    ),
+                    options=["youtube", "instagram"],
+                    default=saved_upload_platforms,
                     help="Select platforms to publish to",
                     key="upload_post_platforms_multiselect",
                     on_change=_save_settings_change,
