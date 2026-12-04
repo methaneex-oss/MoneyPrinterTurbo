@@ -410,8 +410,10 @@ def _generate_response(
             if not base_url:
                 base_url = config.get_default_ollama_base_url()
 
-        # Enforce the free-only route before constructing a client or making a request.
-        validate_llm_route(llm_provider, model_name, base_url)
+        # Enforce the free-only route only for Solo Stack; preserve ordinary
+        # MoneyPrinterTurbo provider behaviour when that mode is disabled.
+        if bool(runtime_app_config.get("solo_stack_mode", False)):
+            validate_llm_route(llm_provider, model_name, base_url)
 
         if adapter == "azure":
             api_version = runtime_app_config.get(
