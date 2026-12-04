@@ -38,12 +38,12 @@ class RenderBackend(Protocol):
         threads: int = 2,
         clip_speed: float = 1.0,
         video_fit_mode: VideoFitMode = VideoFitMode.cover,
-        local_video_zoom: bool = False,
-        local_video_zoom_amount: float = 0.06,
         source_usage: dict[str, int] | None = None,
         source_groups: dict[str, str] | None = None,
         used_video_paths: list[str] | None = None,
         progress_callback: Callable[[float], None] | None = None,
+        local_video_zoom: bool = False,
+        local_video_zoom_amount: float = 0.06,
     ) -> str: ...
 
     def generate_video(
