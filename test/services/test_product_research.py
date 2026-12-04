@@ -98,7 +98,8 @@ class _FakeSession:
 
 
 class TestProductResearchHttpBoundary(unittest.TestCase):
-    def test_search_web_parses_and_filters_search_results(self):
+    @patch("app.services.product_research._resolve_public_host", return_value=True)
+    def test_search_web_parses_and_filters_search_results(self, _resolve):
         html = """
         <a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Facme.com%2Fpricing">
           Acme Pricing
