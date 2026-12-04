@@ -138,7 +138,7 @@ class VideoParams(BaseModel):
     )
     video_language: Optional[str] = ""  # auto detect
 
-    voice_name: Optional[str] = ""
+    voice_name: Optional[str] = "en-US-AriaNeural-Female"
     voice_volume: Optional[float] = Field(default=1.0, allow_inf_nan=False)
     voice_rate: Optional[float] = Field(default=1.0, allow_inf_nan=False)
     bgm_type: Optional[str] = "random"
