@@ -40,7 +40,10 @@ def _metadata_text(value: Any) -> str:
 
 def _safe_metadata_url(value: Any) -> str:
     raw = _metadata_text(value)
-    parsed = urlsplit(raw)
+    try:
+        parsed = urlsplit(raw)
+    except ValueError:
+        return ""
     if parsed.scheme not in {"https", "http"} or not parsed.hostname:
         return ""
     if parsed.username or parsed.password:
@@ -137,7 +140,9 @@ def search_videos_wikimedia_commons(
         direct_url = info.get("url")
         width, height = info.get("width"), info.get("height")
         metadata = info.get("extmetadata") or {}
-        duration_field = metadata.get("Duration", {}) if isinstance(metadata, dict) else {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        duration_field = metadata.get("Duration", {})
         duration = _duration_seconds(duration_field.get("value", "") if isinstance(duration_field, dict) else "")
         if (
             not mime.startswith("video/")
@@ -239,6 +244,9 @@ def search_videos_internet_archive(
                 f"identifier={identifier}, error={type(exc).__name__}"
             )
             continue
+        item_metadata = metadata_payload.get("metadata")
+        if not isinstance(item_metadata, dict):
+            item_metadata = {}
         files = metadata_payload.get("files", [])
         if not isinstance(files, list):
             continue
@@ -272,24 +280,24 @@ def search_videos_internet_archive(
                     "asset_id": identifier,
                     "source_page": f"https://archive.org/details/{quote(identifier, safe='')}",
                     "license_name": _metadata_text(
-                        (metadata_payload.get("metadata") or {}).get("license")
+                        item_metadata.get("license")
                         or "License listed in Internet Archive item metadata"
                     ),
                     "license_url": _safe_metadata_url(
-                        (metadata_payload.get("metadata") or {}).get("licenseurl")
+                        item_metadata.get("licenseurl")
                     ),
                     "license_restrictions": _license_restrictions(
-                        _metadata_text((metadata_payload.get("metadata") or {}).get("license"))
+                        _metadata_text(item_metadata.get("license"))
                     ),
                     "attribution_text": _metadata_text(
-                        (metadata_payload.get("metadata") or {}).get("creator")
+                        item_metadata.get("creator")
                         or document.get("creator")
                     ),
                     "attribution_required": None,
                     "rights_status": _license_rights_status(
-                        _metadata_text((metadata_payload.get("metadata") or {}).get("license")),
+                        _metadata_text(item_metadata.get("license")),
                         _safe_metadata_url(
-                            (metadata_payload.get("metadata") or {}).get("licenseurl")
+                            item_metadata.get("licenseurl")
                         ),
                     ),
                     "source_retrieved_at": _source_retrieved_at(),
