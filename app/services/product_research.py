@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 
 import requests
 
@@ -451,33 +451,40 @@ class ProductResearchService:
         )
 
     def search_web(self, query: str, max_results: int = MAX_SEARCH_RESULTS) -> list[SearchResult]:
-        response = self.session.get(
-            SEARCH_URL,
-            params={"q": query, "kl": "us-en"},
-            timeout=self.timeout,
+        search_url = SEARCH_URL + "?" + urlencode({"q": query, "kl": "us-en"})
+        response, _final_url, warning = self._get_safe_response(
+            search_url, official_domain="duckduckgo.com"
         )
-        response.raise_for_status()
-        parser = _SearchResultsParser()
-        parser.feed(response.text)
-        parser.close()
-        results: list[SearchResult] = []
-        seen: set[str] = set()
-        for item in parser.results:
-            url = item.get("url", "")
-            domain = _registrable_domain(_host(url))
-            if not _safe_public_url(url) or not domain or domain in _SEARCH_HOSTS:
-                continue
-            canonical = _canonical_url(url)
-            if canonical in seen:
-                continue
-            seen.add(canonical)
-            title = _clean_text(item.get("title", ""))
-            snippet = _clean_text(item.get("snippet", ""))
-            if title:
-                results.append(SearchResult(title, canonical, snippet, domain))
-            if len(results) >= max_results:
-                break
-        return results
+        if warning:
+            raise requests.RequestException(warning)
+        try:
+            response.raise_for_status()
+            content, warning = self._read_bounded_content(response)
+            if warning:
+                raise requests.RequestException(warning)
+            parser = _SearchResultsParser()
+            parser.feed(self._decode_content(content or b"", response))
+            parser.close()
+            results: list[SearchResult] = []
+            seen: set[str] = set()
+            for item in parser.results:
+                url = item.get("url", "")
+                domain = _registrable_domain(_host(url))
+                if not _safe_public_url(url) or not domain or domain in _SEARCH_HOSTS:
+                    continue
+                canonical = _canonical_url(url)
+                if canonical in seen:
+                    continue
+                seen.add(canonical)
+                title = _clean_text(item.get("title", ""))
+                snippet = _clean_text(item.get("snippet", ""))
+                if title:
+                    results.append(SearchResult(title, canonical, snippet, domain))
+                if len(results) >= max_results:
+                    break
+            return results
+        finally:
+            self._close_response(response)
 
     def resolve_product_identity(self, query: str) -> ProductIdentity:
         query = _clean_text(query)
