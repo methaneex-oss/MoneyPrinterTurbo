@@ -475,6 +475,7 @@ class _PinnedAddressAdapter(HTTPAdapter):
         self.address = address
         self.port = port
         self.scheme = scheme
+        self._pools: list[Any] = []
 
     def _pool_for(self, url: str, proxies: Any = None):
         if proxies:
@@ -492,7 +493,7 @@ class _PinnedAddressAdapter(HTTPAdapter):
                 "Pinned transport cannot be reused for a different origin."
             )
         if self.scheme == "https":
-            return HTTPSConnectionPool(
+            pool = HTTPSConnectionPool(
                 host=self.address,
                 port=self.port,
                 maxsize=4,
@@ -500,12 +501,21 @@ class _PinnedAddressAdapter(HTTPAdapter):
                 server_hostname=self.hostname,
                 assert_hostname=self.hostname,
             )
-        return HTTPConnectionPool(
-            host=self.address,
-            port=self.port,
-            maxsize=4,
-            block=True,
-        )
+        else:
+            pool = HTTPConnectionPool(
+                host=self.address,
+                port=self.port,
+                maxsize=4,
+                block=True,
+            )
+        self._pools.append(pool)
+        return pool
+
+    def close(self) -> None:
+        for pool in self._pools:
+            pool.close()
+        self._pools.clear()
+        super().close()
 
     def get_connection(self, url: str, proxies: Any = None):
         return self._pool_for(url, proxies)
