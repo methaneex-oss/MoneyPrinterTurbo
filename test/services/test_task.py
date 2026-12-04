@@ -35,6 +35,11 @@ class TestTaskService(unittest.TestCase):
         with tm._cross_post_registry_lock:
             tm._cross_post_futures.clear()
 
+    def test_solo_stack_defaults_to_script_matched_visuals_and_english_voice(self):
+        params = VideoParams(video_subject="Solo Stack")
+        self.assertTrue(params.match_materials_to_script)
+        self.assertEqual(params.voice_name, "en-US-AriaNeural-Female")
+
     def test_is_task_busy_covers_generation_and_cross_posting(self):
         """删除入口必须同时识别视频生成和跨平台发布的活跃状态。"""
         busy_tasks = (
@@ -1916,6 +1921,28 @@ class TestTaskService(unittest.TestCase):
         self.assertEqual(
             failed["cross_post_results"][0]["request_id"], "request-lost"
         )
+
+    def test_start_stops_before_materials_when_requested_subtitles_are_missing(self):
+        params = VideoParams(
+            video_subject="AI software",
+            subtitle_enabled=True,
+        )
+        with (
+            patch.object(tm, "generate_script", return_value="A supplied script."),
+            patch.object(tm, "generate_terms", return_value=["software workflow"]),
+            patch.object(tm, "save_script_data"),
+            patch.object(
+                tm, "generate_audio", return_value=("audio.mp3", 5, object())
+            ),
+            patch.object(tm, "generate_subtitle", return_value=""),
+            patch.object(tm, "get_video_materials") as get_materials,
+            patch.object(tm.sm.state, "update_task"),
+        ):
+            result = tm.start("missing-requested-subtitles", params)
+
+        self.assertEqual(result.get("failed_stage"), "subtitle")
+        self.assertIn("no valid subtitle file", result.get("error", ""))
+        get_materials.assert_not_called()
 
     def test_start_returns_cross_post_scheduling_failure(self):
         """同步调度失败必须同时体现在任务状态和 start() 返回快照中。"""
