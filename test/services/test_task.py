@@ -90,6 +90,82 @@ class TestTaskService(unittest.TestCase):
             custom_system_prompt="Only write short narration.",
         )
 
+    def test_solo_stack_script_generation_includes_official_research_context(self):
+        params = VideoParams(
+            video_subject="Canva review",
+            video_script="",
+            video_language="en",
+            paragraph_number=2,
+            video_script_prompt="Use a clear, concise style.",
+        )
+        research = {
+            "identity": {"status": "resolved"},
+            "sources": [{"url": "https://canva.com/pricing", "text_excerpt": "$10/month"}],
+        }
+
+        with (
+            patch.object(tm.solo_stack_policy, "enabled", return_value=True),
+            patch.object(tm.solo_stack_policy, "llm_error", return_value=None),
+            patch.object(tm.solo_stack_research, "research_product", return_value=research),
+            patch.object(
+                tm.solo_stack_research,
+                "build_research_prompt_context",
+                return_value="OFFICIAL EVIDENCE CONTEXT",
+            ),
+            patch.object(tm.solo_stack_research, "audit_numeric_claims", return_value=[]),
+            patch.object(tm.task_artifacts, "write_solo_stack_research") as write_research,
+            patch.object(tm.utils, "task_dir", return_value="/tmp/solo-stack-task"),
+            patch.object(tm.llm, "generate_script", return_value="A grounded script.") as generate,
+        ):
+            result = tm.generate_script("solo-stack-task", params)
+
+        self.assertEqual(result, "A grounded script.")
+        write_research.assert_called_once_with("solo-stack-task", research)
+        self.assertIn("OFFICIAL EVIDENCE CONTEXT", generate.call_args.kwargs["video_script_prompt"])
+
+    def test_solo_stack_custom_script_with_unsupported_price_is_rejected(self):
+        params = VideoParams(
+            video_subject="Canva",
+            video_script="The Pro plan costs $99 per month.",
+            video_language="en",
+            paragraph_number=2,
+        )
+        research = {"identity": {"status": "resolved"}, "sources": []}
+
+        with (
+            patch.object(tm.solo_stack_policy, "enabled", return_value=True),
+            patch.object(tm.solo_stack_research, "research_product", return_value=research),
+            patch.object(tm.solo_stack_research, "build_research_prompt_context", return_value=""),
+            patch.object(tm.solo_stack_research, "audit_numeric_claims", return_value=["$99"]),
+            patch.object(tm.task_artifacts, "write_solo_stack_research"),
+            patch.object(tm.utils, "task_dir", return_value="/tmp/solo-stack-task"),
+            patch.object(tm, "_mark_task_failed") as mark_failed,
+            patch.object(tm.llm, "generate_script") as generate,
+        ):
+            result = tm.generate_script("solo-stack-task", params)
+
+        self.assertIsNone(result)
+        generate.assert_not_called()
+        mark_failed.assert_called_once()
+        self.assertIn("$99", mark_failed.call_args.args[2])
+
+    def test_save_script_data_embeds_research_evidence_in_task_manifest(self):
+        research = {
+            "identity": {"status": "resolved"},
+            "sources": [{"url": "https://example.com/pricing", "checked_at": "2026-12-04"}],
+        }
+        params = VideoParams(video_subject="Example")
+
+        with (
+            patch.object(tm.task_artifacts, "read_solo_stack_research", return_value=research),
+            patch.object(tm.task_artifacts, "write_script_data") as write_script,
+        ):
+            tm.save_script_data("research-task", "script", ["term"], params)
+
+        payload = write_script.call_args.args[1]
+        self.assertEqual(payload["solo_stack_research"], research)
+        self.assertEqual(payload["script"], "script")
+
     def test_generate_final_videos_forwards_clip_speed_and_fit_mode(self):
         """任务编排层必须把画面速度和适配模式传给视频合成服务。"""
         params = VideoParams(
@@ -2639,6 +2715,20 @@ class TestTaskService(unittest.TestCase):
         result = tm.start(task_id=task_id, params=params)
         self.assertTrue(result.get("videos"))
 
+
+    def test_solo_stack_paid_bgm_is_blocked_at_final_render_boundary(self):
+        """Direct render entry points must not bypass the Solo Stack cost guard."""
+        params = type("Params", (), {"bgm_type": "elevenlabs", "bgm_volume": 0.2})()
+        with patch.object(tm.solo_stack_policy, "enabled", return_value=True):
+            with self.assertRaisesRegex(RuntimeError, "blocks external ElevenLabs/Sonilo"):
+                tm.generate_final_videos(
+                    task_id="solo-stack-paid-bgm-guard",
+                    params=params,
+                    downloaded_videos=[],
+                    audio_file="",
+                    subtitle_path="",
+                    audio_duration=1,
+                )
 
 if __name__ == "__main__":
     unittest.main()

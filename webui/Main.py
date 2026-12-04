@@ -850,6 +850,141 @@ def _safe_load_task_script(task_path):
         return {}
 
 
+def _safe_task_source_url(value, *, https_only=False):
+    if (
+        not isinstance(value, str) or not value.strip()
+        or re.search(r"[\x00-\x20\x7f]", value)
+    ):
+        return ""
+    try:
+        parsed = urlparse(value.strip())
+    except ValueError:
+        return ""
+    if (
+        parsed.scheme not in ({"https"} if https_only else {"http", "https"})
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return ""
+    return parsed._replace(query="", fragment="").geturl()
+
+
+def _render_task_source_provenance(task_path):
+    """Show research sources, checked dates, and media rights metadata."""
+    payload = _safe_load_task_script(task_path)
+    research = payload.get("solo_stack_research")
+    if not isinstance(research, dict):
+        try:
+            with (Path(task_path) / "solo_stack_research.json").open("r", encoding="utf-8") as research_file:
+                research = json.load(research_file)
+        except (OSError, ValueError, TypeError):
+            research = None
+    if isinstance(research, dict):
+        identity = research.get("identity", {})
+        with st.expander("Product research & evidence", expanded=False):
+            st.caption(f"Research checked: {research.get('generated_at', 'date unavailable')}")
+            if identity.get("status") == "resolved":
+                selected = identity.get("selected", {})
+                st.markdown(f"**Resolved product:** {selected.get('name', research.get('query', ''))}")
+                official_url = _safe_task_source_url(selected.get("official_url"), https_only=True)
+                if official_url:
+                    st.link_button("Open official website", official_url)
+            else:
+                st.warning(
+                    identity.get("warning")
+                    or "Product identity is not verified. Do not present candidates as confirmed products."
+                )
+                for candidate in identity.get("candidates", [])[:5]:
+                    if not isinstance(candidate, dict):
+                        continue
+                    candidate_name = str(candidate.get("name") or "Unverified candidate")[:160]
+                    candidate_url = _safe_task_source_url(candidate.get("official_url"), https_only=True)
+                    st.write(candidate_name)
+                    if candidate_url:
+                        st.link_button("Inspect candidate website", candidate_url)
+
+            for source in research.get("sources", [])[:8]:
+                if not isinstance(source, dict):
+                    continue
+                st.markdown(
+                    f"**{str(source.get('page_type') or 'official_page').replace('_', ' ').title()}: "
+                    f"{str(source.get('title') or source.get('label') or 'Source')[:160]}**"
+                )
+                source_url = _safe_task_source_url(source.get("url"), https_only=True)
+                if source_url:
+                    st.link_button("Open research source", source_url)
+                st.caption(f"Checked: {source.get('checked_at', 'date unavailable')}")
+                excerpt = str(source.get("text_excerpt") or "").strip()
+                if excerpt:
+                    st.text(excerpt[:700])
+
+            for evidence in research.get("pricing_evidence", [])[:12]:
+                if not isinstance(evidence, dict):
+                    continue
+                st.write(
+                    f"{evidence.get('kind', 'reference').title()}: "
+                    f"{evidence.get('matched_text', '')}"
+                )
+                st.caption(
+                    f"Checked: {evidence.get('checked_at', 'date unavailable')} · "
+                    f"Source: {evidence.get('source_url', '')}"
+                )
+                st.text(str(evidence.get("snippet") or "")[:360])
+
+            for warning in research.get("warnings", [])[:8]:
+                st.warning(str(warning)[:500])
+
+    sources = payload.get("material_sources")
+    if not isinstance(sources, list) or not sources:
+        return
+
+    with st.expander("Sources & licensing", expanded=False):
+        for index, source in enumerate(sources, start=1):
+            if not isinstance(source, dict):
+                continue
+            provider = str(source.get("provider") or "Unknown source")[:80]
+            search_term = str(source.get("search_term") or "").strip()[:160]
+            title = f"{index}. {provider}"
+            if search_term:
+                title += f" — {search_term}"
+            st.markdown(f"**{title}**")
+
+            source_page = _safe_task_source_url(source.get("source_page"))
+            if source_page:
+                st.link_button("Open source page", source_page)
+            else:
+                st.caption("Source page was not recorded.")
+
+            license_name = str(source.get("license_name") or "").strip()[:160]
+            license_url = _safe_task_source_url(source.get("license_url"), https_only=True)
+            if license_name:
+                st.write(f"Licence: {license_name}")
+            else:
+                st.write("Licence: not identified")
+            if license_url:
+                st.link_button("Review licence terms", license_url)
+            attribution = str(source.get("attribution") or "").strip()[:300]
+            if attribution:
+                st.caption(f"Attribution: {attribution}")
+            if source.get("attribution_required") is True:
+                st.caption("Attribution is required by the recorded provider metadata.")
+            restrictions = str(source.get("restrictions") or "").strip()[:500]
+            if restrictions:
+                st.caption(f"Restrictions: {restrictions}")
+
+            if source.get("provider") in {
+                "pexels", "pixabay", "coverr", "wikimedia_commons",
+                "internet_archive", "official_product_page",
+            }:
+                st.warning(
+                    "Publication rights have not been cleared by this display. "
+                    "Review the source and licence terms before publishing."
+                )
+            if index < len(sources):
+                st.divider()
+
+
 def _find_final_task_video(task_path: str) -> str:
     """
     返回任务目录中序号最小的最终成片。
@@ -1400,6 +1535,8 @@ def _render_task_table(filtered_tasks, key_prefix):
                             st.rerun()
                         else:
                             st.error(tr("Task Delete Failed"))
+
+            _render_task_source_provenance(task["task_path"])
 
 
 def _render_task_manager_panel(tasks=None):
@@ -3526,6 +3663,37 @@ def _activate_general_provider(section):
 
 
 def _render_general_settings(settings):
+    with st.container(border=True):
+        st.subheader("Solo Stack")
+        st.checkbox(
+            "Enable Solo Stack mode",
+            value=bool(settings.get("solo_stack_mode", False)),
+            key="solo_stack_mode_checkbox",
+            help=(
+                "Enables the Solo Stack workflow and its server-side free-only "
+                "provider guard. Paid LLM, TTS, image/video and cloud-music "
+                "requests are blocked before they are sent."
+            ),
+            on_change=_save_settings_change,
+            args=(
+                "app",
+                "solo_stack_mode",
+                "solo_stack_mode_checkbox",
+                lambda value: value,
+            ),
+        )
+        if settings.get("solo_stack_mode", False):
+            st.warning(
+                "Free-only protection is active. Use an OpenRouter model marked "
+                ":free or local Ollama, free stock/local media, Edge TTS or "
+                "loopback-local TTS, and local/random background music."
+            )
+        else:
+            st.caption(
+                "Optional channel mode. Standard MoneyPrinterTurbo workflows "
+                "remain unchanged while this is disabled."
+            )
+
     configured = _general_provider_readiness(settings)
     material_labels = _material_provider_labels()
     llm_labels = {

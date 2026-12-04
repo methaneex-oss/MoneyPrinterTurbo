@@ -33,6 +33,8 @@ from app.services import (
     render_backend,
     sonilo,
     subtitle,
+    solo_stack_policy,
+    solo_stack_research,
     task_artifacts,
     twelvelabs,
     useapi,
@@ -372,17 +374,72 @@ def _stage_progress_reporter(task_id: str, stage_start: float, stage_end: float)
 
 def generate_script(task_id, params):
     logger.info("\n\n## generating video script")
+    research = None
+    research_prompt = ""
+    if solo_stack_policy.enabled():
+        try:
+            research = solo_stack_research.research_product(
+                params.video_subject,
+                output_dir=utils.task_dir(task_id),
+            )
+            task_artifacts.write_solo_stack_research(task_id, research)
+            research_prompt = solo_stack_research.build_research_prompt_context(research)
+        except Exception as exc:
+            logger.exception(
+                f"Solo Stack official research failed before script generation, task_id: {task_id}"
+            )
+            _mark_task_failed(
+                task_id,
+                "research",
+                f"Official product research failed ({type(exc).__name__}); no script was generated.",
+            )
+            return None
+
+    script_prompt = str(params.video_script_prompt or "")
+    if research_prompt:
+        script_prompt = f"{script_prompt}\n\n{research_prompt}".strip()
     video_script = params.video_script.strip()
     if not video_script:
+        if solo_stack_policy.enabled():
+            policy_error = solo_stack_policy.llm_error()
+            if policy_error:
+                _mark_task_failed(task_id, "script", policy_error)
+                return None
         video_script = llm.generate_script(
             video_subject=params.video_subject,
             language=params.video_language,
             paragraph_number=params.paragraph_number,
-            video_script_prompt=params.video_script_prompt,
+            video_script_prompt=script_prompt,
             custom_system_prompt=params.custom_system_prompt,
         )
     else:
         logger.debug(f"video script: \n{video_script}")
+
+    if research is not None:
+        unsupported = solo_stack_research.audit_numeric_claims(video_script, research)
+        if unsupported and not params.video_script.strip():
+            correction_prompt = (
+                f"{script_prompt}\n\n"
+                "CORRECTION REQUIRED: remove or explicitly qualify these unsupported "
+                f"price/limit claims: {', '.join(unsupported)}. Only retain numeric "
+                "prices or plan limits that appear in the supplied official evidence."
+            )
+            video_script = llm.generate_script(
+                video_subject=params.video_subject,
+                language=params.video_language,
+                paragraph_number=params.paragraph_number,
+                video_script_prompt=correction_prompt,
+                custom_system_prompt=params.custom_system_prompt,
+            )
+            unsupported = solo_stack_research.audit_numeric_claims(video_script, research)
+        if unsupported:
+            _mark_task_failed(
+                task_id,
+                "research",
+                "Script contains price or plan-limit values absent from retrieved official evidence: "
+                + ", ".join(unsupported),
+            )
+            return None
 
     if not video_script:
         _mark_task_failed(task_id, "script", "failed to generate video script")
@@ -395,6 +452,11 @@ def generate_terms(task_id, params, video_script):
     logger.info("\n\n## generating video terms")
     video_terms = params.video_terms
     if not video_terms:
+        if solo_stack_policy.enabled():
+            policy_error = solo_stack_policy.llm_error()
+            if policy_error:
+                _mark_task_failed(task_id, "terms", policy_error)
+                return None
         # 开启素材按文案顺序匹配后，关键词本身也必须按脚本叙事顺序生成；
         # 否则后续即使顺序下载和顺序拼接，也只能复用一组全局主题词，
         # 无法改善“后面内容的画面提前出现”的问题。
@@ -426,7 +488,7 @@ def generate_terms(task_id, params, video_script):
 
     # 可选的 TwelveLabs Marengo 语义重排：未启用时返回原顺序，无任何副作用。
     # 顺序匹配模式下关键词顺序本身就是脚本叙事顺序，必须保持原样，故跳过。
-    if not params.match_materials_to_script:
+    if not params.match_materials_to_script and not solo_stack_policy.enabled():
         video_terms = twelvelabs.rerank_terms_by_subject(
             video_subject=params.video_subject,
             search_terms=video_terms,
@@ -441,6 +503,9 @@ def save_script_data(task_id, video_script, video_terms, params):
         "search_terms": video_terms,
         "params": params,
     }
+    research = task_artifacts.read_solo_stack_research(task_id)
+    if research is not None:
+        script_data["solo_stack_research"] = research
     task_artifacts.write_script_data(task_id, script_data)
 
 
@@ -602,6 +667,11 @@ def generate_audio(
         return None, None, None
 
     if not custom_audio_file:
+        if solo_stack_policy.enabled():
+            policy_error = solo_stack_policy.voice_error(params)
+            if policy_error:
+                _mark_task_failed(task_id, "audio", policy_error)
+                return None, None, None
         reusable_preview = _resolve_reusable_voice_preview(
             task_id,
             params,
@@ -743,6 +813,11 @@ def get_video_materials(
     jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
     codex_image_context: codex_image.CodexImageContext | None = None,
 ):
+    if solo_stack_policy.enabled():
+        policy_error = solo_stack_policy.video_error(params)
+        if policy_error:
+            _mark_task_failed(task_id, "materials", policy_error)
+            return None
     if params.video_source == "local":
         logger.info("\n\n## preprocess local materials")
         materials = video.preprocess_video(
@@ -1040,6 +1115,14 @@ def generate_final_videos(
     *, partial_results: dict | None = None,
 ):
     """Record completed outputs even if a later clip raises before returning."""
+    # Enforce the Solo Stack cost policy at the last boundary before any paid
+    # music provider can be invoked. Do not rely only on start() preflight:
+    # this renderer is also called directly by tests, integrations and staged
+    # workflows, so every entry path must fail closed.
+    if solo_stack_policy.enabled():
+        policy_error = solo_stack_policy.bgm_error(params)
+        if policy_error:
+            raise RuntimeError(policy_error)
     final_video_paths = []
     combined_video_paths = []
     warnings = []
@@ -1480,6 +1563,10 @@ def _run_cross_post(
                 first = (platforms[0] or "").strip().lower()
                 # llm.py resolves unknown ids to its default platform.
                 social_platform = _CROSS_POST_SOCIAL_PLATFORMS.get(first, first)
+            if solo_stack_policy.enabled():
+                policy_error = solo_stack_policy.llm_error()
+                if policy_error:
+                    raise RuntimeError(policy_error)
             metadata = llm.generate_social_metadata(
                 video_subject=video_subject,
                 video_script=video_script,
@@ -1710,6 +1797,10 @@ def _run_pipeline(
     codex_image_context: codex_image.CodexImageContext | None = None,
 ):
     logger.info(f"start task: {task_id}, stop_at: {stop_at}")
+    if solo_stack_policy.enabled() and stop_at == "video":
+        policy_error = solo_stack_policy.bgm_error(params)
+        if policy_error:
+            return _mark_task_failed(task_id, "preflight", policy_error)
     sm.state.update_task(
         task_id, state=const.TASK_STATE_PROCESSING, progress=5,
         failed_stage=None, error=None, error_key=None, error_params=None,

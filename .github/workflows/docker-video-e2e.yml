@@ -21,6 +21,9 @@ on:
       - "uv.lock"
       - "scripts/ci_video_e2e.py"
       - "docs/MoneyPrinterTurbo.ipynb"
+      - "docker-compose.solo-stack.yml"
+      - "docs/SOLO_STACK_INDEPENDENT_RUNTIME.md"
+      - "docs/SOLO_STACK_V1_REQUIREMENTS_AND_ARCHITECTURE_2026-12-04.md"
   workflow_dispatch:
 
 permissions:
@@ -39,7 +42,7 @@ jobs:
       - name: Check out exact commit
         uses: actions/checkout@v4
 
-      - name: Validate Colab notebook code and provider configuration
+      - name: Validate initialization-only Colab notebook
         run: |
           python3 - <<'PY'
           import json
@@ -53,19 +56,34 @@ jobs:
           ]
           for index, source in code_cells:
               compile(source, f"MoneyPrinterTurbo.ipynb:cell-{index}", "exec")
-          cell_sources = {
-              index: source for index, source in code_cells
-          }
-          if 'saved_app_config = saved_config.get("app", {})' not in cell_sources.get(4, ""):
-              raise SystemExit("Colab preflight must read provider credentials from [app]")
-          if 'app_config.get("openrouter_api_key", "")' not in cell_sources.get(8, ""):
-              raise SystemExit("Colab generation must read the OpenRouter key from [app]")
-          if '"--match-materials-to-script"' not in cell_sources.get(8, ""):
-              raise SystemExit("Colab generation must enable script-matched materials for final scene QA")
-          if 'scene_qa = qa_checks.get("final_scene_timeline", {})' not in cell_sources.get(10, ""):
-              raise SystemExit("Colab artifact inspection must require the final scene QA report")
-          print(f"Validated {len(code_cells)} executable Colab code cells and provider config paths.")
+          all_source = "\\n".join(source for _, source in code_cells)
+          required = (
+              "drive.mount",
+              "SOURCE_COMMIT = ",
+              "tomllib.loads",
+              "initialization-manifest.json",
+              "docker-compose.solo-stack.yml",
+              "'production_jobs_run_in_colab': False",
+              "'webui_launched_in_colab': False",
+          )
+          missing = [item for item in required if item not in all_source]
+          if missing:
+              raise SystemExit(f"Colab initialization contract is incomplete: {missing}")
+          forbidden = (
+              "streamlit run",
+              "ngrok.connect",
+              "scripts/ci_video_e2e.py",
+              "generation_result =",
+              "VIDEO_SOURCE_MODE",
+          )
+          present = [item for item in forbidden if item in all_source]
+          if present:
+              raise SystemExit(f"Colab notebook must not launch or run production jobs: {present}")
+          print(f"Validated {len(code_cells)} initialization-only Colab code cells.")
           PY
+
+      - name: Validate independent runtime Compose configuration
+        run: docker compose -f docker-compose.solo-stack.yml config --quiet
 
       - name: Build production Docker image
         run: |

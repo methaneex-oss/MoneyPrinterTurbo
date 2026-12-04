@@ -22,6 +22,29 @@ class TestTaskArtifacts(unittest.TestCase):
         self.task_dir_patch.stop()
         self.temp_dir.cleanup()
 
+    def test_solo_stack_research_round_trips_separately_from_script(self):
+        research = {
+            "schema_version": 1,
+            "identity": {"status": "resolved", "selected": {"name": "Example"}},
+            "sources": [{"url": "https://example.com/pricing", "checked_at": "2026-12-04"}],
+        }
+
+        task_artifacts.write_solo_stack_research("task-research", research)
+        loaded = task_artifacts.read_solo_stack_research("task-research")
+
+        self.assertEqual(loaded, research)
+        self.assertTrue((self.task_dir / "solo_stack_research.json").is_file())
+        self.assertFalse((self.task_dir / "script.json").exists())
+
+    def test_missing_solo_stack_research_returns_none(self):
+        self.assertIsNone(task_artifacts.read_solo_stack_research("task-no-research"))
+
+    def test_malformed_solo_stack_research_raises(self):
+        target = self.task_dir / "solo_stack_research.json"
+        target.write_text("{invalid-json", encoding="utf-8")
+        with self.assertRaises(json.JSONDecodeError):
+            task_artifacts.read_solo_stack_research("task-research")
+
     def test_patch_preserves_existing_script_fields(self):
         """补充素材来源时不能覆盖历史任务恢复依赖的文案、关键词和参数。"""
         original = {
