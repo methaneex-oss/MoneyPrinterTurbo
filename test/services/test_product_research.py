@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import Mock
 
 from app.services.product_research import (
     EvidenceClaim,
@@ -130,7 +131,7 @@ class TestProductResearchEvidence(unittest.TestCase):
                 "acme.io",
             ),
         ]
-        self.service.search_web = unittest.mock.Mock(side_effect=[results, results])
+        self.service.search_web = Mock(side_effect=[results, results])
         identity = self.service.resolve_product_identity("Acme")
         self.assertEqual(identity.status, "ambiguous")
         self.assertIsNone(identity.official_domain)
