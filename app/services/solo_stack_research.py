@@ -605,6 +605,7 @@ def research_product(product: str, output_dir: str | Path | None = None) -> dict
                     "page_type": page["page_type"],
                     "label": page["label"],
                     "url": final_url,
+                    "publisher": domain,
                     "title": " ".join(parser.title)[:240],
                     "description": parser.description[:500],
                     "checked_at": checked_at,
@@ -613,6 +614,11 @@ def research_product(product: str, output_dir: str | Path | None = None) -> dict
                     "truncated": len(text) > _MAX_TEXT_CHARS,
                 }
                 result["sources"].append(snapshot)
+                if len(text) < 80:
+                    result["warnings"].append(
+                        f"{page['page_type']} page returned very little readable text; "
+                        "dynamic content may not be available to the research fetcher."
+                    )
                 result["pricing_evidence"].extend(
                     _pricing_evidence(
                         text,
