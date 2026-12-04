@@ -41,6 +41,44 @@ class TestTaskService(unittest.TestCase):
         self.assertTrue(VideoTermsParams().match_materials_to_script)
         self.assertEqual(params.voice_name, "en-US-AriaNeural-Female")
 
+    def test_free_multi_combines_user_recordings_with_stock_broll(self):
+        local_item = MaterialInfo(
+            provider="local",
+            url="/storage/local_videos/screen-recording.mp4",
+            duration=30,
+            source_info={
+                "license_name": "User-owned or permission-confirmed material",
+                "rights_status": "user_confirmed",
+                "rights_eligible_for_auto_use": True,
+            },
+        )
+        params = VideoParams(
+            video_subject="AI software walkthrough",
+            video_source="free_multi",
+            video_materials=[local_item],
+        )
+        with (
+            patch.object(tm.video, "preprocess_video", return_value=[local_item]) as preprocess,
+            patch.object(tm.material, "download_videos", return_value=["stock-broll.mp4"]) as download,
+            patch.object(tm, "_append_local_material_source_records") as persist_local,
+        ):
+            result = tm.get_video_materials(
+                "solo-stack-mixed-media",
+                params,
+                ["AI software dashboard"],
+                30,
+            )
+
+        self.assertEqual(
+            result,
+            ["/storage/local_videos/screen-recording.mp4", "stock-broll.mp4"],
+        )
+        preprocess.assert_called_once()
+        download.assert_called_once()
+        persist_local.assert_called_once_with(
+            "solo-stack-mixed-media", [local_item]
+        )
+
     def test_is_task_busy_covers_generation_and_cross_posting(self):
         """删除入口必须同时识别视频生成和跨平台发布的活跃状态。"""
         busy_tasks = (
