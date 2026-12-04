@@ -2242,12 +2242,17 @@ def _render_product_research_report(task_id):
                 asset_url = asset.get("url")
                 source_page = asset.get("source_page_url")
                 checked = html.escape(str(asset.get("checked_at") or "unknown"))
+                review_status = html.escape(
+                    str(asset.get("verification_status") or "unverified_candidate")
+                )
                 if isinstance(asset_url, str) and asset_url.startswith(("https://", "http://")):
                     st.markdown(f"- **{asset_type}** — [{alt}]({asset_url})")
                 else:
                     st.markdown(f"- **{asset_type}** — {alt}")
                 if isinstance(source_page, str) and source_page.startswith(("https://", "http://")):
-                    st.caption(f"Source page: {source_page} · Checked {checked}")
+                    st.caption(
+                        f"{review_status} · Source page: {source_page} · Checked {checked}"
+                    )
 
         topic_sources = report.get("topic_sources", [])
         if isinstance(topic_sources, list) and topic_sources:
