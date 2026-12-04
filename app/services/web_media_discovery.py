@@ -206,7 +206,7 @@ def search_videos_internet_archive(
                 },
             ))
             if len(results) >= 5:
-                break
+                return results
     return results
 
 
