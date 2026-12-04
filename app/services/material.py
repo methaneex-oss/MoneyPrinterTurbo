@@ -836,6 +836,12 @@ def search_videos_coverr(
             item.provider = "coverr"
             item.url = mp4_download_url
             item.duration = duration
+            creator_value = v.get("creator") or v.get("author") or {}
+            creator_name = (
+                creator_value.get("name", "")
+                if isinstance(creator_value, dict)
+                else str(creator_value or "")
+            )
             item.source_info = {
                 "provider": "coverr",
                 "search_term": search_term,
@@ -846,7 +852,7 @@ def search_videos_coverr(
                 # Coverr's free API Demo tier requires crediting Coverr and the creator.
                 "attribution_required": True,
                 "attribution_text": (
-                    f"Video by {str(((v.get('creator') or v.get('author') or {}).get('name') if isinstance(v.get('creator') or v.get('author'), dict) else v.get('creator') or v.get('author') or 'Coverr contributor'))} on Coverr"
+                    f"Video by {creator_name or 'Coverr contributor'} on Coverr"
                 ),
                 "rights_status": "provider_license_reference_attribution_required",
                 "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
