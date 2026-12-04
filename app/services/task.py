@@ -408,12 +408,17 @@ def generate_script(task_id, params):
                 details={"research_report": "product_research.json"},
             )
             return None
-        if research_report.status == "topic_research_failed":
+        if research_report.status in {
+            "research_failed",
+            "topic_research_failed",
+            "topic_research_partial",
+        }:
             _mark_task_failed(
                 task_id,
                 "research",
-                "Topic research could not retrieve readable public sources. "
-                "No factual script was generated.",
+                "Research coverage is insufficient for a factual script. "
+                "Review the saved research report and retry when authoritative or "
+                "independent sources are available.",
                 details={"research_report": "product_research.json"},
             )
             return None
