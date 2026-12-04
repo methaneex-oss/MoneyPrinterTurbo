@@ -42,6 +42,13 @@ _PRICE_PATTERN = re.compile(
     r"(?:/\s?(?:month|year|user)|per\s+(?:month|year|user))\b)",
     re.I,
 )
+_NUMERIC_CLAIM_PATTERN = re.compile(
+    r"(?:[$€£]\\s?\\d[\\d,.]*|\\b\\d[\\d,.]*\\s?"
+    r"(?:%|credits?|minutes?|hours?|users?|seats?|GB|TB|tokens?|"
+    r"requests?|images?|videos?|projects?|workspaces?|plans?|"
+    r"/\\s?(?:month|year|user)|per\\s+(?:month|year|user))\\b)",
+    re.I,
+)
 _LIMIT_PATTERN = re.compile(
     r"\b\d[\d,.]*\s?(?:%|credits?|minutes?|hours?|users?|seats?|"
     r"GB|TB|tokens?|requests?|images?|videos?|projects?|workspaces?)\b",
@@ -452,6 +459,91 @@ def _pricing_evidence(text: str, *, url: str, page_type: str, checked_at: str) -
                 return evidence
     return evidence
 
+
+
+def build_research_prompt_context(research: dict, *, max_chars: int = 12000) -> str:
+    """Format only retrieved evidence for a grounded script-generation prompt."""
+    identity = research.get("identity", {}) if isinstance(research, dict) else {}
+    if identity.get("status") != "resolved":
+        candidates = identity.get("candidates", [])
+        candidate_text = "; ".join(
+            f"{item.get('name', 'Unknown')} ({item.get('domain', 'domain unknown')})"
+            for item in candidates[:5] if isinstance(item, dict)
+        )
+        return (
+            "\\n\\nSOLO STACK RESEARCH STATUS: PRODUCT IDENTITY IS NOT VERIFIED.\\n"
+            f"Query: {research.get('query', '')}\\n"
+            f"Unverified candidates: {candidate_text or 'none'}\\n"
+            "Do not select or assert a product identity from these candidates. "
+            "Do not state current prices, plan limits, or product-specific feature "
+            "claims. Discuss the general topic only, or explain that product "
+            "identity needs confirmation. Never invent screenshots, test results, "
+            "or first-hand experience."
+        )
+
+    selected = identity.get("selected", {})
+    sections = [
+        "\\n\\nSOLO STACK OFFICIAL RESEARCH EVIDENCE (retrieved source excerpts):",
+        f"Resolved product: {selected.get('name', research.get('query', ''))}",
+        f"Official website: {selected.get('official_url', '')}",
+        "Use only claims supported by the source excerpts below. Every price or "
+        "numeric plan limit must match an excerpt and be attributed to its source "
+        "and checked date. If a value is missing, conflicting, region-dependent, "
+        "or ambiguous, say it could not be verified. Never claim personal testing "
+        "or use first-person test language unless the operator supplied test evidence.",
+    ]
+    for source in research.get("sources", []):
+        if not isinstance(source, dict):
+            continue
+        excerpt = str(source.get("text_excerpt") or "").strip()
+        if not excerpt:
+            continue
+        sections.append(
+            "\\nSOURCE [{kind}] {title}\\nURL: {url}\\nChecked: {checked}\\n"
+            "Evidence: {excerpt}".format(
+                kind=source.get("page_type", "official_page"),
+                title=source.get("title", ""),
+                url=source.get("url", ""),
+                checked=source.get("checked_at", ""),
+                excerpt=excerpt[:2200],
+            )
+        )
+    for item in research.get("pricing_evidence", [])[:30]:
+        if not isinstance(item, dict):
+            continue
+        sections.append(
+            "\\nPRICING/LIMIT REFERENCE: {match} | {url} | checked {checked} | {snippet}".format(
+                match=item.get("matched_text", ""),
+                url=item.get("source_url", ""),
+                checked=item.get("checked_at", ""),
+                snippet=item.get("snippet", ""),
+            )
+        )
+    context = "\\n".join(sections)
+    if len(context) > max_chars:
+        context = context[:max_chars] + "\\n[Research context truncated; use only visible evidence.]"
+    return context
+
+
+def audit_numeric_claims(script: str, research: dict) -> list[str]:
+    """Return price/limit tokens in a script that are absent from retrieved pages."""
+    identity = research.get("identity", {}) if isinstance(research, dict) else {}
+    if identity.get("status") != "resolved":
+        source_text = ""
+    else:
+        source_text = " ".join(
+            str(source.get("text_excerpt") or "")
+            for source in research.get("sources", [])
+            if isinstance(source, dict)
+        ).casefold()
+    unsupported = []
+    seen = set()
+    for match in _NUMERIC_CLAIM_PATTERN.finditer(str(script or "")):
+        token = re.sub(r"\\s+", "", match.group(0)).casefold()
+        if token not in source_text and token not in seen:
+            seen.add(token)
+            unsupported.append(match.group(0))
+    return unsupported
 
 def research_product(product: str, output_dir: str | Path | None = None) -> dict:
     """Fetch official product pages and retain dated, hash-addressed evidence.
