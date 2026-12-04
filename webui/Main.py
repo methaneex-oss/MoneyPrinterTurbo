@@ -142,7 +142,7 @@ AIGEI_WEBUI_UTM = "utm_source=webui&utm_medium=sponsorship&utm_campaign=moneypri
 # 火山引擎、无限星河排列；其余服务随后展示。这样两个入口的顺序一致，同时
 # 不改变 config.toml、历史任务和 API 请求中的字段语义，旧用户无需迁移配置。
 VIDEO_SOURCE_GROUPS = {
-    "stock_video": ("pexels", "pixabay", "coverr", "aigei"),
+    "stock_video": ("free_multi", "pexels", "pixabay", "coverr", "aigei"),
     "ai_video": (
         "metaso_minimax",
         "ofox",
@@ -3446,6 +3446,7 @@ def _initialize_material_navigation(target, settings):
 
 def _material_provider_labels():
     return {
+        "free_multi": tr("Free Multi-source (stock + public media)"),
         "pexels": tr("Pexels"),
         "pixabay": tr("Pixabay"),
         "coverr": tr("Coverr"),
@@ -3669,6 +3670,29 @@ def _render_material_provider_settings(provider):
                 args=("app", "aigei_api_key", "aigei_api_key_input", str.strip),
             )
         _set_runtime_config("app", "aigei_api_key", key.strip())
+    elif provider == "free_multi":
+        st.caption(
+            tr(
+                "Search configured free stock providers together with Wikimedia Commons "
+                "and Internet Archive. Add any provider keys below; public sources can "
+                "still be searched without stock API keys."
+            )
+        )
+        for source_name, label in (
+            ("pexels", "Pexels API Key"),
+            ("pixabay", "Pixabay API Key"),
+            ("coverr", "Coverr API Key"),
+        ):
+            config_key = f"{source_name}_api_keys"
+            value = st.text_input(
+                tr(label),
+                value=_get_material_api_keys(config_key),
+                type="password",
+                key=f"{config_key}_input",
+                on_change=_save_settings_api_keys,
+                args=(config_key, f"{config_key}_input"),
+            )
+            _save_material_api_keys(config_key, value)
     elif provider in VIDEO_SOURCE_GROUPS["stock_video"]:
         labels = {
             "pexels": "Pexels API Key",
@@ -6232,6 +6256,8 @@ def _render_video_settings(panel, params):
                 on_settings=_open_material_settings_dialog,
             )
             _set_runtime_config("app", "video_source", params.video_source)
+            if params.video_source == "free_multi":
+                _set_runtime_config("app", "web_media_discovery_enabled", True)
 
             if params.video_source == "aigei":
                 if utils.has_only_latin_letters(params.video_terms):

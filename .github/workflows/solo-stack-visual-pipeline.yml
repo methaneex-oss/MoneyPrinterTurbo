@@ -1,0 +1,52 @@
+name: Solo Stack visual pipeline tests
+
+on:
+  push:
+    branches:
+      - feat/solo-stack-visual-intelligence
+  pull_request:
+    branches:
+      - feat/solo-stack-scene-relevance
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solo-stack-visual-pipeline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  focused-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install locked development dependencies
+        run: uv sync --dev --frozen
+
+      - name: Test stock retrieval, image generation guards, scene verification, and local SDXL server
+        run: >-
+          uv run pytest -q
+          test/services/test_material.py
+          test/services/test_material_openai_image.py
+          test/services/test_visual_verifier.py
+          test/services/test_local_image_policy.py
+          test/services/test_local_image_server.py
+          test/services/test_video_qa.py
+          test/services/test_web_media_discovery.py
+          test/services/test_video_timeline.py
+          test/services/test_visual_timeline.py
+          test/services/test_combine_clip_isolation.py

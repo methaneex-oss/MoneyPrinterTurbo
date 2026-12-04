@@ -2961,5 +2961,175 @@ class TestWaveSpeedProvider(unittest.TestCase):
         self.assertEqual(query["video_type"], ["film"])
 
 
+class TestFreeMultiStockProvider(unittest.TestCase):
+    """The free_multi source combines configured stock providers per scene."""
+
+    def setUp(self):
+        self.original_app_config = dict(config.app)
+        self.original_proxy_config = dict(config.proxy)
+        config.app.clear()
+        config.app.update({
+            "pexels_api_keys": ["pexels-key"],
+            "pixabay_api_keys": ["pixabay-key"],
+            "coverr_api_keys": ["coverr-key"],
+        })
+        config.proxy.clear()
+
+    def tearDown(self):
+        config.app.clear()
+        config.app.update(self.original_app_config)
+        config.proxy.clear()
+        config.proxy.update(self.original_proxy_config)
+
+    def test_free_multi_searches_all_configured_providers_for_each_scene(self):
+        items = {
+            "pexels": material.MaterialInfo(
+                provider="pexels", url="https://stock.example/pexels.mp4", duration=8
+            ),
+            "pixabay": material.MaterialInfo(
+                provider="pixabay", url="https://stock.example/pixabay.mp4", duration=8
+            ),
+            "coverr": material.MaterialInfo(
+                provider="coverr", url="https://stock.example/coverr.mp4", duration=8
+            ),
+        }
+        def inspect_search(**kwargs):
+            return kwargs["search_videos"](
+                "technology office", 5, material.VideoAspect.portrait
+            )
+
+        with (
+            patch("app.services.material.search_videos_pexels", return_value=[items["pexels"]]) as pexels,
+            patch("app.services.material.search_videos_pixabay", return_value=[items["pixabay"]]) as pixabay,
+            patch("app.services.material.search_videos_coverr", return_value=[items["coverr"]]) as coverr,
+            patch(
+                "app.services.material._search_videos_with_cache",
+                side_effect=lambda provider, search_videos, **kwargs: search_videos(**kwargs),
+            ),
+            patch(
+                "app.services.material._download_videos_by_script_order",
+                side_effect=inspect_search,
+            ),
+        ):
+            result = material.download_videos(
+                task_id="free-multi-test",
+                search_terms=["technology office"],
+                source="free_multi",
+                audio_duration=5,
+                max_clip_duration=5,
+                match_script_order=True,
+            )
+
+        self.assertEqual(
+            [item.provider for item in result],
+            ["pexels", "pixabay", "coverr"],
+        )
+        pexels.assert_called_once()
+        pixabay.assert_called_once()
+        coverr.assert_called_once()
+
+    def test_free_multi_requires_at_least_one_configured_stock_key(self):
+        config.app.pop("pexels_api_keys", None)
+        config.app.pop("pixabay_api_keys", None)
+        config.app.pop("coverr_api_keys", None)
+        with self.assertRaisesRegex(ValueError, "at least one configured"):
+            material.download_videos(
+                task_id="free-multi-no-keys",
+                search_terms=["technology office"],
+                source="free_multi",
+                audio_duration=5,
+                max_clip_duration=5,
+            )
+
+
+    def test_free_multi_continues_when_one_provider_fails(self):
+        pixabay_item = material.MaterialInfo(
+            provider="pixabay", url="https://stock.example/pixabay.mp4", duration=8
+        )
+        coverr_item = material.MaterialInfo(
+            provider="coverr", url="https://stock.example/coverr.mp4", duration=8
+        )
+
+        def inspect_search(**kwargs):
+            return kwargs["search_videos"](
+                "technology office", 5, material.VideoAspect.portrait
+            )
+
+        with (
+            patch(
+                "app.services.material.search_videos_pexels",
+                side_effect=RuntimeError("simulated Pexels outage"),
+            ),
+            patch(
+                "app.services.material.search_videos_pixabay",
+                return_value=[pixabay_item],
+            ) as pixabay,
+            patch(
+                "app.services.material.search_videos_coverr",
+                return_value=[coverr_item],
+            ) as coverr,
+            patch(
+                "app.services.material._search_videos_with_cache",
+                side_effect=lambda provider, search_videos, **kwargs: search_videos(**kwargs),
+            ),
+            patch(
+                "app.services.material._download_videos_by_script_order",
+                side_effect=inspect_search,
+            ),
+        ):
+            result = material.download_videos(
+                task_id="free-multi-provider-failure",
+                search_terms=["technology office"],
+                source="free_multi",
+                audio_duration=5,
+                max_clip_duration=5,
+                match_script_order=True,
+            )
+
+        self.assertEqual([item.provider for item in result], ["pixabay", "coverr"])
+        pixabay.assert_called_once()
+        coverr.assert_called_once()
+
+
+
+    def test_local_image_fallback_rejects_remote_generation_endpoint(self):
+        with patch.dict(
+            config.app,
+            {"openai_image_base_url": "https://api.openai.com/v1"},
+        ), patch("app.services.material._openai_image_endpoint") as endpoint:
+            with self.assertRaisesRegex(ValueError, "loopback"):
+                material._validate_local_image_fallback_endpoint()
+        endpoint.assert_not_called()
+
+    def test_free_multi_uses_local_sdxl_for_missing_scene_when_explicitly_enabled(self):
+        with (
+            patch.dict(config.app, {
+                "pixabay_api_keys": ["pixabay-key"],
+                "openai_image_base_url": "http://127.0.0.1:7861/v1",
+                "openai_image_model": "local-sdxl",
+            }),
+            patch.dict("os.environ", {"SOLO_STACK_LOCAL_IMAGE_FALLBACK": "1"}),
+            patch("app.services.material._search_terms_in_parallel", return_value=[]),
+            patch("app.services.material._openai_image_endpoint") as endpoint,
+            patch(
+                "app.services.material._download_videos_openai_image_on_demand",
+                return_value=["/tmp/local-fallback.mp4"],
+            ) as fallback,
+            patch("app.services.material._persist_material_sources"),
+        ):
+            result = material.download_videos(
+                task_id="free-multi-local-fallback",
+                search_terms=["robotic surgery"],
+                source="free_multi",
+                audio_duration=5,
+                max_clip_duration=5,
+            )
+        self.assertEqual(result, ["/tmp/local-fallback.mp4"])
+        endpoint.assert_called_once()
+        self.assertEqual(fallback.call_args.kwargs["provider"], "local_sdxl")
+        self.assertEqual(fallback.call_args.kwargs["search_terms"], ["robotic surgery"])
+        self.assertEqual(fallback.call_args.kwargs["audio_duration"], 5)
+
+
 if __name__ == "__main__":
     unittest.main()

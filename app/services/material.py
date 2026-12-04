@@ -43,6 +43,7 @@ from app.services import (
     video,
     video_orientation,
     volcengine_seedance,
+    visual_verifier,
 )
 from app.utils import logging_utils, utils
 
@@ -175,6 +176,37 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
     creator = _creator_info(source.get("creator"))
     if creator:
         record["creator"] = creator
+
+    verification = source.get("visual_verification")
+    if isinstance(verification, dict):
+        # Persist only bounded, typed verifier output. Never copy arbitrary model
+        # text or provider payloads into the task artifact.
+        accepted = verification.get("accepted")
+        score = verification.get("score")
+        verifier = verification.get("verifier")
+        authenticity_hint = verification.get("authenticity_hint")
+        if isinstance(accepted, bool):
+            record["visual_verification"] = {"accepted": accepted}
+            if isinstance(score, (int, float)) and not isinstance(score, bool) and math.isfinite(score):
+                record["visual_verification"]["score"] = max(0.0, min(1.0, float(score)))
+            if isinstance(verifier, str) and verifier.strip():
+                record["visual_verification"]["verifier"] = verifier.strip()[:80]
+            rationale = verification.get("rationale")
+            if isinstance(rationale, str) and rationale.strip():
+                record["visual_verification"]["rationale"] = rationale.strip()[:300]
+            if isinstance(authenticity_hint, str) and authenticity_hint in {
+                "real_footage", "screen_recording", "generated_or_illustrative", "unknown"
+            }:
+                record["visual_verification"]["authenticity_hint"] = authenticity_hint
+            subjects = verification.get("observed_subjects")
+            if isinstance(subjects, (list, tuple)):
+                safe_subjects = [
+                    subject.strip()[:120]
+                    for subject in subjects
+                    if isinstance(subject, str) and subject.strip()
+                ][:8]
+                if safe_subjects:
+                    record["visual_verification"]["observed_subjects"] = safe_subjects
 
     raw_rendition = source.get("rendition")
     if isinstance(raw_rendition, dict):
@@ -1510,6 +1542,20 @@ def is_openai_image_enabled(app_config: dict | None = None) -> bool:
     )
 
 
+def _validate_local_image_fallback_endpoint() -> None:
+    """Require a loopback-only image endpoint before invoking the no-cost fallback."""
+    base_url = str(config.app.get("openai_image_base_url", "") or "").strip().rstrip("/")
+    parsed = urlsplit(base_url)
+    if parsed.scheme not in {"http", "https"} or parsed.hostname not in {
+        "localhost", "127.0.0.1", "::1"
+    }:
+        raise ValueError(
+            "Local image fallback requires openai_image_base_url to be a loopback "
+            "endpoint such as http://127.0.0.1:7861/v1."
+        )
+    _openai_image_endpoint()
+
+
 def _openai_image_endpoint() -> tuple[str, str]:
     """
     读取文生图端点与模型名，缺失时抛出带配置指引的错误。
@@ -2047,6 +2093,7 @@ def _download_videos_openai_image_on_demand(
     image_generator: Callable[..., List[MaterialInfo]] | None = None,
     provider: str = "openai_image",
     codex_image_context=None,
+    previous_sources: list[dict[str, Any]] | None = None,
 ) -> List[str]:
     """
     按脚本片段顺序逐张生成 OpenAI 兼容文生图素材，凑够所需总时长立即停止。
@@ -2064,7 +2111,9 @@ def _download_videos_openai_image_on_demand(
         material_directory = utils.task_dir(task_id)
 
     video_paths: List[str] = []
-    material_sources: list[dict[str, Any]] = []
+    material_sources: list[dict[str, Any]] = (
+        previous_sources if previous_sources is not None else []
+    )
     total_duration = 0.0
 
     # 非正数配音时长会让"累计达到所需时长"的判断失去意义，直接空手返回，
@@ -2080,6 +2129,16 @@ def _download_videos_openai_image_on_demand(
         )
         _persist_material_sources(task_id, material_sources)
         return video_paths
+
+    # Image-generation providers may incur a charge per request. Never spend
+    # credits on an image that this pipeline cannot inspect against its exact
+    # narration scene. This guard runs before the first provider call.
+    if not visual_verifier.verifier_configured():
+        raise RuntimeError(
+            "Generated-image material requires scene verification. Configure "
+            "SOLO_STACK_VISION_VERIFY=1 and SOLO_STACK_VISION_MODEL with an "
+            "OpenAI-compatible vision endpoint, or select a stock-video source."
+        )
 
     if image_generator is None:
         image_generator = generate_images_openai
@@ -2109,6 +2168,26 @@ def _download_videos_openai_image_on_demand(
             _persist_material_sources(task_id, material_sources)
             raise
         for item in items:
+            # The generated image is already a provider result. If verification
+            # itself fails, persist earlier successful clips and stop this task:
+            # silently continuing would buy more images without a reliable check.
+            if visual_verifier.verifier_configured():
+                try:
+                    verdict = visual_verifier.verify_image_scene(item.url, search_term)
+                except Exception:
+                    _persist_material_sources(task_id, material_sources)
+                    raise
+                if not verdict.accepted:
+                    logger.warning(
+                        "rejecting visually mismatched generated image for "
+                        f"{search_term!r}: score={verdict.score:.2f}, "
+                        f"reason={verdict.rationale}; stopping to avoid another "
+                        "image-generation request"
+                    )
+                    _persist_material_sources(task_id, material_sources)
+                    return video_paths
+                if isinstance(item.source_info, dict):
+                    item.source_info["visual_verification"] = verdict.to_dict()
             video_file = _render_openai_image_video(
                 item.url, max_clip_duration, image_motion=image_motion
             )
@@ -2614,11 +2693,57 @@ def download_videos(
     stock sources count each video by the seconds its first clip fills at that
     speed.
     """
+    expected_visual_scenes = list(dict.fromkeys(
+        term.strip() for term in search_terms
+        if isinstance(term, str) and term.strip()
+    ))
+    try:
+        task_artifacts.patch_script_data(
+            task_id,
+            expected_visual_scenes=expected_visual_scenes,
+        )
+    except Exception as exc:
+        logger.warning(
+            "failed to persist expected visual scenes: "
+            f"task_id={task_id}, error={type(exc).__name__}"
+        )
+
     provider = "pexels"
     remote_search_videos = search_videos_pexels
     save_paid_material = None
     duration_reached = operator.gt
-    if source == "pixabay":
+    free_stock_providers = []
+    if source == "free_multi":
+        # Search all configured free stock providers for every script scene.
+        # Missing keys are skipped; a failing provider must not suppress results
+        # from the other providers. Generated/paid providers are never included.
+        provider_specs = (
+            ("pexels", "pexels_api_keys", search_videos_pexels),
+            ("pixabay", "pixabay_api_keys", search_videos_pixabay),
+            ("coverr", "coverr_api_keys", search_videos_coverr),
+        )
+        for provider_name, key_name, search_fn in provider_specs:
+            configured_keys = config.app.get(key_name)
+            has_key = (
+                isinstance(configured_keys, str) and bool(configured_keys.strip())
+            ) or (
+                isinstance(configured_keys, (list, tuple))
+                and any(isinstance(key, str) and key.strip() for key in configured_keys)
+            )
+            if has_key:
+                free_stock_providers.append((provider_name, search_fn))
+        if config.app.get("web_media_discovery_enabled", False):
+            # Public Commons API plus explicitly curated official product/demo pages.
+            # Import lazily to avoid a material <-> discovery module import cycle.
+            from app.services.web_media_discovery import search_authorized_web_videos
+
+            free_stock_providers.append(("authorized_web", search_authorized_web_videos))
+        if not free_stock_providers:
+            raise ValueError(
+                "free_multi requires at least one configured Pexels, Pixabay, "
+                "or Coverr API key, or web_media_discovery_enabled=true."
+            )
+    elif source == "pixabay":
         provider = "pixabay"
         remote_search_videos = search_videos_pixabay
     elif source == "coverr":
@@ -2640,6 +2765,25 @@ def download_videos(
         minimum_duration: int,
         video_aspect: VideoAspect,
     ) -> List[MaterialInfo]:
+        if source == "free_multi":
+            combined_items: List[MaterialInfo] = []
+            for provider_name, search_fn in free_stock_providers:
+                try:
+                    items = _search_videos_with_cache(
+                        provider=provider_name,
+                        search_videos=search_fn,
+                        search_term=search_term,
+                        minimum_duration=minimum_duration,
+                        video_aspect=video_aspect,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "free stock provider failed; continuing with remaining providers: "
+                        f"provider={provider_name}, error={type(exc).__name__}, detail={exc}"
+                    )
+                    continue
+                combined_items.extend(items)
+            return combined_items
         if source == "aigei":
             # 文件 ID 和报价依赖当前账号，跳过以公开直链为键的库存搜索缓存。
             return remote_search_videos(search_term, minimum_duration, video_aspect)
@@ -2775,10 +2919,15 @@ def download_videos(
             material_directory=material_directory,
             progress_callback=progress_callback,
             save_paid_material=save_paid_material,
+            allow_local_fallback=(source == "free_multi"),
         )
 
     valid_video_items = []
     valid_video_urls = []
+    # Keep the originating scene attached to each candidate. Without this map,
+    # the later batch verifier could accidentally compare every candidate with
+    # the final search term yielded by the search loop.
+    scene_by_video_url = {}
     found_duration = 0.0
     for search_term, video_items in _search_terms_in_parallel(
         search_terms=search_terms,
@@ -2790,6 +2939,7 @@ def download_videos(
             if item.url not in valid_video_urls:
                 valid_video_items.append(item)
                 valid_video_urls.append(item.url)
+                scene_by_video_url[item.url] = search_term
                 found_duration += item.duration
 
     logger.info(
@@ -2839,6 +2989,29 @@ def download_videos(
             try:
                 if saved_video_path:
                     logger.info(f"video saved: {saved_video_path}")
+                    # When a local vision endpoint is explicitly configured, inspect
+                    # sampled frames against this exact script scene before accepting
+                    # the candidate. A verifier error is caught below and rejects it.
+                    if visual_verifier.verifier_configured():
+                        candidate_scene = scene_by_video_url.get(item.url, "")
+                        if not candidate_scene:
+                            logger.warning(
+                                "rejecting candidate without an originating scene: "
+                                f"provider={item.provider}"
+                            )
+                            continue
+                        verdict = visual_verifier.verify_video_scene(
+                            saved_video_path, candidate_scene
+                        )
+                        if not verdict.accepted:
+                            logger.warning(
+                                "rejecting visually mismatched stock candidate for "
+                                f"{candidate_scene!r}: score={verdict.score:.2f}, "
+                                f"reason={verdict.rationale}"
+                            )
+                            continue
+                        if isinstance(item.source_info, dict):
+                            item.source_info["visual_verification"] = verdict.to_dict()
                     video_paths.append(saved_video_path)
                     try:
                         material_sources.append(
@@ -2865,6 +3038,58 @@ def download_videos(
                     f"provider={item.provider}, error={type(e).__name__}, "
                     f"detail={_redact_request_error(e, item.url)}"
                 )
+    # Optional no-cost fallback: fill only scenes for which free stock search
+    # produced no accepted asset. It is deliberately opt-in and restricted to a
+    # loopback OpenAI-compatible SDXL endpoint; no remote image API is called.
+    if (
+        source == "free_multi"
+        and os.getenv("SOLO_STACK_LOCAL_IMAGE_FALLBACK", "").strip().lower()
+        in {"1", "true", "yes"}
+    ):
+        accepted_scenes = {
+            str(record.get("search_term", "")).strip()
+            for record in material_sources
+            if isinstance(record, dict) and record.get("search_term")
+        }
+        missing_scenes = [
+            term for term in search_terms
+            if isinstance(term, str) and term.strip() and term.strip() not in accepted_scenes
+        ]
+        remaining_duration = max(0.0, float(audio_duration) - total_duration)
+        fallback_terms = missing_scenes or (
+            list(search_terms) if remaining_duration > 0 else []
+        )
+        if fallback_terms:
+            # The image helper enforces a configured scene verifier before making
+            # any generation request, verifies each generated image against its
+            # exact narration scene, and stops on a mismatch or verifier outage.
+            _validate_local_image_fallback_endpoint()
+            def generate_local_sdxl(**kwargs):
+                generated = generate_images_openai(**kwargs)
+                for generated_item in generated:
+                    generated_item.provider = "local_sdxl"
+                    if isinstance(generated_item.source_info, dict):
+                        generated_item.source_info["provider"] = "local_sdxl"
+                return generated
+
+            fallback_paths = _download_videos_openai_image_on_demand(
+                task_id=task_id,
+                search_terms=fallback_terms,
+                video_aspect=video_aspect,
+                audio_duration=max(
+                    remaining_duration,
+                    float(max_clip_duration) * len(missing_scenes),
+                    0.1,
+                ),
+                max_clip_duration=max_clip_duration,
+                material_directory=material_directory,
+                image_motion=image_motion,
+                image_generator=generate_local_sdxl,
+                provider="local_sdxl",
+                previous_sources=material_sources,
+            )
+            video_paths.extend(fallback_paths)
+
     logger.success(f"downloaded {len(video_paths)} videos")
     _persist_material_sources(task_id, material_sources)
     if save_paid_material is not None and not video_paths:
@@ -3616,6 +3841,7 @@ def _download_videos_by_script_order(
     progress_callback: Callable[[float], None] | None = None,
     clip_speed: float = 1.0,
     save_paid_material: Callable[[MaterialInfo, str], str] | None = None,
+    allow_local_fallback: bool = False,
 ) -> List[str]:
     """
     按脚本文案顺序下载素材。
@@ -3747,6 +3973,23 @@ def _download_videos_by_script_order(
                 )
                 if saved_video_path:
                     logger.info(f"video saved: {saved_video_path}")
+                    # Apply the same opt-in visual check to script-ordered retrieval.
+                    # The search term belongs to this candidate, so verification is
+                    # grounded in the correct narration segment rather than a later term.
+                    if visual_verifier.verifier_configured():
+                        verdict = visual_verifier.verify_video_scene(
+                            saved_video_path, search_term
+                        )
+                        if not verdict.accepted:
+                            logger.warning(
+                                "rejecting visually mismatched ordered candidate for "
+                                f"{search_term!r}: score={verdict.score:.2f}, "
+                                f"reason={verdict.rationale}"
+                            )
+                            continue
+                        if not isinstance(item.source_info, dict):
+                            item.source_info = {}
+                        item.source_info["visual_verification"] = verdict.to_dict()
                     video_paths.append(saved_video_path)
                     try:
                         material_sources.append(
@@ -3773,6 +4016,68 @@ def _download_videos_by_script_order(
                     f"provider={item.provider}, error={type(e).__name__}, "
                     f"detail={_redact_request_error(e, item.url)}"
                 )
+
+    # Keep local SDXL fallback inside the script-order path as well. Generate
+    # only missing scenes (or enough additional scenes to cover a shortfall), then
+    # restore narration order using the persisted scene-to-file source map.
+    if (
+        allow_local_fallback
+        and os.getenv("SOLO_STACK_LOCAL_IMAGE_FALLBACK", "").strip().lower()
+        in {"1", "true", "yes"}
+    ):
+        accepted_scenes = {
+            str(record.get("search_term", "")).strip()
+            for record in material_sources
+            if isinstance(record, dict) and record.get("search_term")
+        }
+        missing_scenes = [
+            term for term in search_terms
+            if isinstance(term, str) and term.strip() and term.strip() not in accepted_scenes
+        ]
+        remaining_duration = max(0.0, float(audio_duration) - total_duration)
+        fallback_terms = missing_scenes or (
+            list(search_terms) if remaining_duration > 0 else []
+        )
+        if fallback_terms:
+            _validate_local_image_fallback_endpoint()
+
+            def generate_local_sdxl(**kwargs):
+                generated = generate_images_openai(**kwargs)
+                for generated_item in generated:
+                    generated_item.provider = "local_sdxl"
+                    if isinstance(generated_item.source_info, dict):
+                        generated_item.source_info["provider"] = "local_sdxl"
+                return generated
+
+            fallback_required = max(
+                remaining_duration,
+                float(max_clip_duration) * len(missing_scenes),
+            )
+            fallback_paths = _download_videos_openai_image_on_demand(
+                task_id=task_id,
+                search_terms=fallback_terms,
+                video_aspect=video_aspect,
+                audio_duration=max(fallback_required, 0.1),
+                max_clip_duration=max_clip_duration,
+                material_directory=material_directory,
+                image_generator=generate_local_sdxl,
+                provider="local_sdxl",
+                previous_sources=material_sources,
+            )
+            video_paths.extend(fallback_paths)
+            # Sort by the originating narration term, not download completion order.
+            term_order = {term: index for index, term in enumerate(search_terms)}
+            source_term_by_file = {
+                record.get("local_file"): record.get("search_term")
+                for record in material_sources
+                if isinstance(record, dict)
+            }
+            video_paths.sort(
+                key=lambda video_path: term_order.get(
+                    source_term_by_file.get(os.path.basename(video_path)),
+                    len(term_order),
+                )
+            )
 
     logger.success(f"downloaded {len(video_paths)} ordered videos")
     _persist_material_sources(task_id, material_sources)
