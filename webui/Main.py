@@ -8426,18 +8426,11 @@ def _render_audio_settings(panel, params):
 
             # Provider 下拉只负责选择自动配音服务；无配音已经由上方模式控制，
             # 不再作为 TTS Provider 混入列表，避免两个入口表达同一状态。
+            # Solo Stack v1 keeps automatic narration on the no-key Edge TTS route.
+            # Other provider implementations remain in the repository but are blocked
+            # from the production UI by the free-only policy.
             tts_servers = [
                 ("azure-tts-v1", "Azure TTS V1 (Edge TTS)"),
-                ("azure-tts-v2", "Azure TTS V2"),
-                ("siliconflow", "SiliconFlow TTS"),
-                ("gemini-tts", "Google Gemini TTS"),
-                ("mimo-tts", "Xiaomi MiMo TTS"),
-                ("minimax-tts", "MiniMax TTS"),
-                ("elevenlabs", "ElevenLabs TTS"),
-                ("chatterbox", "Chatterbox TTS"),
-                ("kokoro", "Kokoro TTS"),
-                ("fish_audio", "Fish Audio TTS"),
-                ("voxcpm", "VoxCPM TTS"),
             ]
 
             tts_server_values = [server_value for server_value, _ in tts_servers]
@@ -8477,6 +8470,12 @@ def _render_audio_settings(panel, params):
             # 根据选择的TTS服务器获取声音列表
             filtered_voices = []
             saved_voice_name = config.ui.get("voice_name", "")
+            if (
+                saved_voice_name
+                and not voice.is_no_voice(saved_voice_name)
+                and not solo_stack_policy.is_free_edge_voice(saved_voice_name)
+            ):
+                saved_voice_name = "en-US-AriaNeural-Female"
             elevenlabs_api_key_rendered = False
 
             if not tts_mode_enabled:
