@@ -196,6 +196,8 @@ class TestVisualVerifier(unittest.TestCase):
             (float("inf"), 2.0),
             (0.0, float("inf")),
             (float("-inf"), 1.0),
+            (10 ** 400, 10 ** 401),
+            (0, 10 ** 400),
         )
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "1",
