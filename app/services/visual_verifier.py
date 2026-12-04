@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import os
 import re
 from dataclasses import asdict, dataclass
@@ -197,6 +198,7 @@ def _request_scene_verdict(
         "decorative imagery when narration asks for a specific subject, process, interface, "
         "action, or concept. A relevant explanatory illustration is acceptable.\n"
         f"REQUESTED SCENE: {scene_description[:1200]}"
+        + (f"\nADDITIONAL REVIEW CONTEXT: {review_context[:600]}" if review_context else "")
     )
     content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
     content.extend(
@@ -261,6 +263,8 @@ def verify_video_segment(
         or isinstance(end_seconds, bool)
         or not isinstance(start_seconds, (int, float))
         or not isinstance(end_seconds, (int, float))
+        or not math.isfinite(start_seconds)
+        or not math.isfinite(end_seconds)
         or start_seconds < 0
         or end_seconds <= start_seconds
     ):
