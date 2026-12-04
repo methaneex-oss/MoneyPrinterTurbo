@@ -2215,8 +2215,13 @@ def _render_product_research_report(task_id):
                 source_role = html.escape(str(claim.get("source_role") or "unclassified"))
                 freshness = html.escape(str(claim.get("source_freshness_status") or "unknown"))
                 published = html.escape(str(claim.get("source_published_at") or "unknown"))
-                corroboration = int(claim.get("corroboration_count") or 1)
-                domains = claim.get("corroborating_domains") or []
+                try:
+                    corroboration = max(1, int(claim.get("corroboration_count") or 1))
+                except (TypeError, ValueError):
+                    corroboration = 1
+                domains = claim.get("corroborating_domains")
+                if not isinstance(domains, list):
+                    domains = []
                 domains_text = ", ".join(
                     html.escape(str(domain)) for domain in domains if isinstance(domain, str)
                 )
@@ -2318,8 +2323,13 @@ def _render_product_research_report(task_id):
                 source_role = html.escape(str(claim.get("source_role") or "unclassified"))
                 freshness = html.escape(str(claim.get("source_freshness_status") or "unknown"))
                 published = html.escape(str(claim.get("source_published_at") or "unknown"))
-                corroboration = int(claim.get("corroboration_count") or 1)
-                domains = claim.get("corroborating_domains") or []
+                try:
+                    corroboration = max(1, int(claim.get("corroboration_count") or 1))
+                except (TypeError, ValueError):
+                    corroboration = 1
+                domains = claim.get("corroborating_domains")
+                if not isinstance(domains, list):
+                    domains = []
                 domains_text = ", ".join(
                     html.escape(str(domain)) for domain in domains if isinstance(domain, str)
                 )
