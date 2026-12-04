@@ -72,6 +72,8 @@ class TestPageParser(unittest.TestCase):
     def test_extracts_json_ld_without_exposing_script_text_as_visible_copy(self):
         html = """
         <html><head>
+          <meta property="article:published_time" content="2026-11-01T00:00:00Z">
+          <meta property="article:modified_time" content="2026-12-01T00:00:00Z">
           <script type="application/ld+json">
             {"@context":"https://schema.org","@type":"SoftwareApplication",
              "name":"Acme","offers":{"@type":"Offer","price":"19.99",
@@ -88,6 +90,8 @@ class TestPageParser(unittest.TestCase):
         self.assertEqual(len(page["structured_data"]), 1)
         self.assertEqual(page["structured_data"][0]["name"], "Acme")
         self.assertEqual(page["structured_data_errors"], 1)
+        self.assertEqual(page["date_metadata"]["published_at"], "2026-11-01T00:00:00Z")
+        self.assertEqual(page["date_metadata"]["modified_at"], "2026-12-01T00:00:00Z")
         self.assertNotIn("priceCurrency", page["text"])
         self.assertNotIn("FAKE_PLAN", page["text"])
 
