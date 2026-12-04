@@ -851,7 +851,10 @@ def _safe_load_task_script(task_path):
 
 
 def _safe_task_source_url(value, *, https_only=False):
-    if not isinstance(value, str) or not value.strip():
+    if (
+        not isinstance(value, str) or not value.strip()
+        or re.search(r"[\\x00-\\x20\\x7f]", value)
+    ):
         return ""
     try:
         parsed = urlparse(value.strip())
@@ -887,7 +890,7 @@ def _render_task_source_provenance(task_path):
 
             source_page = _safe_task_source_url(source.get("source_page"))
             if source_page:
-                st.markdown(f"[Open source page]({source_page})")
+                st.link_button("Open source page", source_page)
             else:
                 st.caption("Source page was not recorded.")
 
@@ -898,7 +901,7 @@ def _render_task_source_provenance(task_path):
             else:
                 st.write("Licence: not identified")
             if license_url:
-                st.markdown(f"[Review licence terms]({license_url})")
+                st.link_button("Review licence terms", license_url)
             attribution = str(source.get("attribution") or "").strip()[:300]
             if attribution:
                 st.caption(f"Attribution: {attribution}")
