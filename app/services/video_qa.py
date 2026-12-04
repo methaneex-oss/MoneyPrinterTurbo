@@ -98,6 +98,32 @@ def parse_srt_cues(subtitle_path: str) -> list[tuple[float, float, str]]:
     return cues
 
 
+def inspect_scene_coverage(
+    expected_scenes: list[str],
+    timeline_segments: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Ensure every requested narration scene appears in the final edited timeline."""
+    expected = list(dict.fromkeys(
+        scene.strip()
+        for scene in expected_scenes
+        if isinstance(scene, str) and scene.strip()
+    ))
+    present = list(dict.fromkeys(
+        segment["scene"].strip()
+        for segment in timeline_segments
+        if isinstance(segment, dict)
+        and isinstance(segment.get("scene"), str)
+        and segment.get("scene", "").strip()
+    ))
+    missing = [scene for scene in expected if scene not in set(present)]
+    return {
+        "expected_scenes": expected,
+        "present_scenes": present,
+        "missing_scenes": missing,
+        "coverage_passed": bool(expected) and not missing,
+    }
+
+
 def _text_tokens(value: str) -> list[str]:
     return re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", value.lower())
 
