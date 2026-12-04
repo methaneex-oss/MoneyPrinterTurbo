@@ -38,10 +38,16 @@ class TestPageParser(unittest.TestCase):
     def test_extracts_visible_text_and_ignores_scripts(self):
         html = """
         <html>
-          <head><title>Acme Pricing</title><script>FAKE_PRICE = '$999';</script></head>
+          <head>
+            <title>Acme Pricing</title>
+            <meta property="og:image" content="/assets/acme-product.png">
+            <script>FAKE_PRICE = '$999';</script>
+          </head>
           <body>
             <h1>Plans and pricing</h1>
             <p>The Pro plan costs $20 per month.</p>
+            <img src="/assets/acme-logo.svg" alt="Acme logo">
+            <img data-src="/assets/dashboard.png" alt="Dashboard screenshot">
             <ul><li>Includes 10 projects and 100 credits.</li></ul>
           </body>
         </html>
@@ -55,6 +61,9 @@ class TestPageParser(unittest.TestCase):
         self.assertNotIn("FAKE_PRICE", page["text"])
         self.assertIn("Plans and pricing", page["headings"])
         self.assertIn("Includes 10 projects and 100 credits.", page["list_items"])
+        self.assertEqual(len(page["images"]), 3)
+        self.assertTrue(any("acme-logo.svg" in image["url"] for image in page["images"]))
+        self.assertTrue(any("acme-product.png" in image["url"] for image in page["images"]))
 
 
 class _FakeResponse:
@@ -154,6 +163,50 @@ class TestProductResearchEvidence(unittest.TestCase):
         self.assertEqual(pricing[0].billing_cadence, "monthly")
         self.assertIn("$20", pricing[0].matched_values)
         self.assertTrue(any("10 projects" in claim.matched_values for claim in limits))
+
+    def test_product_research_records_official_logo_and_screenshot_urls(self):
+        identity = ProductIdentity(
+            "Acme", "Acme", "https://acme.com/", "acme.com", "resolved", "high"
+        )
+        source = ResearchSource(
+            title="Acme Pricing",
+            url="https://acme.com/pricing",
+            domain="acme.com",
+            source_type="official_pricing",
+            checked_at="2026-12-04T12:00:00Z",
+            http_status=200,
+            content_sha256="a" * 64,
+            excerpt="Plans and pricing",
+        )
+        page = {
+            "title": "Acme Pricing",
+            "text": "The Pro plan costs $20 per month and includes 10 projects.",
+            "headings": ["Plans and pricing"],
+            "list_items": ["Includes 10 projects."],
+            "links": [],
+            "images": [
+                {"url": "https://acme.com/assets/logo.svg", "alt": "Acme logo", "title": ""},
+                {"url": "https://acme.com/assets/dashboard.png", "alt": "Dashboard screenshot", "title": ""},
+                {"url": "https://cdn.example.net/external.png", "alt": "External image", "title": ""},
+            ],
+        }
+        self.service.resolve_product_identity = Mock(return_value=identity)
+        self.service.discover_official_pages = Mock(return_value=[])
+        self.service.fetch_page = Mock(return_value=(page, source, None))
+
+        report = self.service.research_product("Acme")
+
+        self.assertEqual(
+            {asset["asset_type"] for asset in report.official_visual_assets},
+            {"official_logo", "official_product_screenshot"},
+        )
+        self.assertEqual(len(report.official_visual_assets), 2)
+        self.assertTrue(
+            all(asset["source_page_url"] == source.url for asset in report.official_visual_assets)
+        )
+        self.assertTrue(
+            all(asset["checked_at"] == source.checked_at for asset in report.official_visual_assets)
+        )
 
     def test_conflicting_official_prices_are_flagged(self):
         report = ProductResearchReport(
