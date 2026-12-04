@@ -342,13 +342,29 @@ def _duckduckgo_candidates(product: str) -> list[dict]:
     return list(unique.values())[:5]
 
 
+def normalize_product_query(value: str) -> str:
+    """Remove common video-intent suffixes without guessing a product name."""
+    query = re.sub(r"\\s+", " ", str(value or "").strip())
+    query = re.sub(
+        r"\\s+(?:review|pricing|price|features?|plans?|plan limits?|"
+        r"usage limits?|worth it|alternatives?|comparison|compare)"
+        r"(?:\\s+20\\d{2})?$",
+        "",
+        query,
+        flags=re.I,
+    )
+    query = re.sub(r"^(?:review|pricing|price)\\s+(?:of\\s+)?", "", query, flags=re.I)
+    return query.strip() or str(value or "").strip()
+
+
 def resolve_product_identity(product: str) -> dict:
     """Resolve an exact product name or return candidates requiring confirmation."""
     query = str(product or "").strip()
     if not query or len(query) > 160:
         return {"status": "invalid_query", "query": query[:160], "candidates": []}
+    normalized_query = normalize_product_query(query)
     try:
-        candidates = _wikidata_identity_candidates(query)
+        candidates = _wikidata_identity_candidates(normalized_query)
     except (requests.RequestException, ValueError, TypeError, KeyError, ResearchError):
         candidates = []
     if len(candidates) == 1 and candidates[0].get("is_software_candidate"):
@@ -373,7 +389,7 @@ def resolve_product_identity(product: str) -> dict:
             ),
         }
     try:
-        fallback = _duckduckgo_candidates(query)
+        fallback = _duckduckgo_candidates(normalized_query)
     except (requests.RequestException, ValueError, TypeError):
         fallback = []
     return {
