@@ -215,6 +215,20 @@ class TestTaskService(unittest.TestCase):
             research_context="Official evidence: source and checked date.",
         )
 
+    def test_generate_script_preserves_ordinary_mpt_when_solo_stack_mode_is_off(self):
+        params = VideoParams(video_subject="Coffee")
+        with (
+            patch.dict(tm.config.app, {"solo_stack_mode": False}),
+            patch.dict(os.environ, {"SOLO_STACK_RESEARCH_ENABLED": "1"}),
+            patch.object(tm.product_research, "ProductResearchService") as research,
+            patch.object(tm.llm, "generate_script", return_value="Ordinary script.") as generate,
+        ):
+            result = tm.generate_script("ordinary-mpt-task", params)
+
+        self.assertEqual(result, "Ordinary script.")
+        research.assert_not_called()
+        self.assertEqual(generate.call_args.kwargs["research_context"], "")
+
     def test_generate_script_falls_back_to_broad_topic_research(self):
         params = VideoParams(video_subject="AI tools for freelancers")
         product_report = MagicMock()
