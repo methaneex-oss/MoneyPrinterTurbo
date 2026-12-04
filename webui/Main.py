@@ -2182,8 +2182,18 @@ def _render_material_source_provenance(task_id):
             elif record.get("attribution_required") is False:
                 st.caption("Provider terms do not require creator attribution; source is still shown.")
 
-            if record.get("rights_status") == "rights_review_required":
-                st.warning("Rights are not verified. Do not treat this asset as cleared for publishing.")
+            rights_status = record.get("rights_status")
+            if rights_status in {
+                "rights_review_required",
+                "license_restrictions_require_review",
+            }:
+                st.warning(
+                    "Rights are not cleared for publishing. Review the asset license "
+                    "and restrictions before use."
+                )
+            restrictions = record.get("license_restrictions")
+            if isinstance(restrictions, list) and restrictions:
+                st.warning(f"License restrictions: {', '.join(str(item) for item in restrictions)}")
             if record.get("third_party_rights_review_required") is True:
                 st.warning("Check any people, trademarks, logos or other third-party rights shown in this asset.")
 
