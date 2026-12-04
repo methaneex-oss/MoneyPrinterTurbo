@@ -87,7 +87,7 @@ The local model directory must contain a Faster-Whisper-compatible model. The QA
 
 ## Final MP4 technical QA
 
-Every rendered output is probed before it is marked complete. The report records the MP4 container, full FFmpeg decode result, video/audio streams and codecs, duration, resolution, audio/video stream-duration consistency, subtitle cue count/timeline bounds, optional local ASR alignment, and final scene-timeline verification. Missing audio/video, decode errors, incorrect dimensions, duration outside tolerance, malformed subtitle timing, or subtitle cues extending past the video fail the render. Reports are persisted in `script.json` as `final_video_qa`.
+Every rendered output is probed before it is marked complete. The report records the MP4 container, full FFmpeg decode result, video/audio streams and codecs, duration, resolution, audio/video stream-duration consistency, audio mean/peak levels (rejecting silence and clipping), subtitle cue count/timeline bounds, optional local ASR alignment, and final scene-timeline verification. Missing audio/video, decode errors, incorrect dimensions, duration outside tolerance, malformed subtitle timing, or subtitle cues extending past the video fail the render. Reports are persisted in `script.json` as `final_video_qa`.
 
 Transition effects are included in the final-timeline frame samples, but this automated check does not grade the artistic smoothness of every transition. A final human watch-through remains necessary before publication.
 
