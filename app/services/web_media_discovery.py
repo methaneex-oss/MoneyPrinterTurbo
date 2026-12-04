@@ -52,6 +52,26 @@ def _source_retrieved_at() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _license_restrictions(license_name: str) -> list[str]:
+    normalized = str(license_name or "").casefold()
+    restrictions = []
+    if "noncommercial" in normalized or re.search(r"\\b(?:nc)\\b", normalized):
+        restrictions.append("noncommercial")
+    if "no derivatives" in normalized or re.search(r"\\bnd\\b", normalized):
+        restrictions.append("no_derivatives")
+    if "share alike" in normalized or re.search(r"\\bsa\\b", normalized):
+        restrictions.append("share_alike")
+    return restrictions
+
+
+def _license_rights_status(license_name: str, license_url: str) -> str:
+    if _license_restrictions(license_name):
+        return "license_restrictions_require_review"
+    if license_url:
+        return "asset_license_metadata_present"
+    return "rights_review_required"
+
+
 def _duration_seconds(value: str) -> float | None:
     raw = str(value or "").strip()
     iso = _ISO_DURATION.fullmatch(raw)
@@ -140,6 +160,9 @@ def search_videos_wikimedia_commons(
                 "source_page": "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_"), safe=":/"),
                 "license_name": _metadata_text(metadata.get("LicenseShortName")),
                 "license_url": _safe_metadata_url(metadata.get("LicenseUrl")),
+                "license_restrictions": _license_restrictions(
+                    _metadata_text(metadata.get("LicenseShortName"))
+                ),
                 "attribution_text": (
                     _metadata_text(metadata.get("Attribution"))
                     or _metadata_text(metadata.get("Artist"))
@@ -153,10 +176,9 @@ def search_videos_wikimedia_commons(
                            for token in ("cc by", "creative commons attribution"))
                     else None
                 ),
-                "rights_status": (
-                    "asset_license_metadata_present"
-                    if _safe_metadata_url(metadata.get("LicenseUrl"))
-                    else "rights_review_required"
+                "rights_status": _license_rights_status(
+                    _metadata_text(metadata.get("LicenseShortName")),
+                    _safe_metadata_url(metadata.get("LicenseUrl")),
                 ),
                 "source_retrieved_at": _source_retrieved_at(),
                 "third_party_rights_review_required": True,
@@ -256,17 +278,19 @@ def search_videos_internet_archive(
                     "license_url": _safe_metadata_url(
                         (metadata_payload.get("metadata") or {}).get("licenseurl")
                     ),
+                    "license_restrictions": _license_restrictions(
+                        _metadata_text((metadata_payload.get("metadata") or {}).get("license"))
+                    ),
                     "attribution_text": _metadata_text(
                         (metadata_payload.get("metadata") or {}).get("creator")
                         or document.get("creator")
                     ),
                     "attribution_required": None,
-                    "rights_status": (
-                        "asset_license_metadata_present"
-                        if _safe_metadata_url(
+                    "rights_status": _license_rights_status(
+                        _metadata_text((metadata_payload.get("metadata") or {}).get("license")),
+                        _safe_metadata_url(
                             (metadata_payload.get("metadata") or {}).get("licenseurl")
-                        )
-                        else "rights_review_required"
+                        ),
                     ),
                     "source_retrieved_at": _source_retrieved_at(),
                     "third_party_rights_review_required": True,
