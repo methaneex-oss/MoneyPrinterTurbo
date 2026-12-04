@@ -74,7 +74,7 @@ def parse_srt_cues(subtitle_path: str) -> list[tuple[float, float, str]]:
     path = Path(subtitle_path)
     text = path.read_text(encoding="utf-8-sig")
     cues = []
-    for block in re.split(r"\\r?\\n\\s*\\r?\\n", text.strip()):
+    for block in re.split(r"\r?\n\s*\r?\n", text.strip()):
         lines = [line.strip() for line in block.splitlines() if line.strip()]
         timing_index = next(
             (index for index, line in enumerate(lines) if "-->" in line), None
