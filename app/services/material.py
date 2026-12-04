@@ -175,6 +175,10 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
         record["license_url"] = license_url
     if isinstance(source.get("attribution_required"), bool):
         record["attribution_required"] = source["attribution_required"]
+    if isinstance(source.get("third_party_rights_review_required"), bool):
+        record["third_party_rights_review_required"] = source[
+            "third_party_rights_review_required"
+        ]
     source_retrieved_at = source.get("source_retrieved_at")
     if isinstance(source_retrieved_at, str) and source_retrieved_at.strip():
         record["source_retrieved_at"] = source_retrieved_at.strip()[:80]
@@ -539,6 +543,12 @@ def search_videos_pexels(
                 item.provider = "pexels"
                 item.url = video_url
                 item.duration = duration
+                creator_value = v.get("user") or {}
+                creator_name = (
+                    creator_value.get("name", "")
+                    if isinstance(creator_value, dict)
+                    else str(creator_value or "")
+                )
                 item.source_info = {
                     "provider": "pexels",
                     "search_term": search_term,
@@ -550,7 +560,7 @@ def search_videos_pexels(
                     "license_url": "https://www.pexels.com/license/",
                     "attribution_required": False,
                     "attribution_text": (
-                        f"Video by {str((v.get('user') or {}).get('name') or 'Pexels contributor')} via Pexels"
+                        f"Video by {creator_name or 'Pexels contributor'} via Pexels"
                     ),
                     "rights_status": "provider_license_reference",
                     "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
