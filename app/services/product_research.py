@@ -427,6 +427,22 @@ class ProductResearchService:
 
     def resolve_product_identity(self, query: str) -> ProductIdentity:
         query = _clean_text(query)
+        explicit_urls = re.findall(r"https?://[^\\s)]+", query, flags=re.IGNORECASE)
+        if len(explicit_urls) == 1:
+            supplied_url = _canonical_url(explicit_urls[0].rstrip(".,;"))
+            if _safe_public_url(supplied_url):
+                supplied_domain = _registrable_domain(_host(supplied_url))
+                if supplied_domain and supplied_domain not in _SEARCH_HOSTS:
+                    product_name = _clean_text(query.replace(explicit_urls[0], "")) or supplied_domain
+                    return ProductIdentity(
+                        query=query,
+                        canonical_name=product_name,
+                        official_url=supplied_url,
+                        official_domain=supplied_domain,
+                        status="resolved",
+                        confidence="user_supplied_official_domain",
+                        candidates=[{"domain": supplied_domain, "url": supplied_url}],
+                    )
         search_results: list[SearchResult] = []
         warnings: list[str] = []
         for search_query in (
@@ -842,7 +858,10 @@ class ProductResearchService:
         page_urls = [identity.official_url]
         page_urls.extend(
             result.url
-            for result in self.discover_official_pages(identity.official_domain, query)
+            for result in self.discover_official_pages(
+                identity.official_domain,
+                identity.canonical_name or query,
+            )
         )
         seen: set[str] = set()
         for url in page_urls:
