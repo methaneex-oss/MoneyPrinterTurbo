@@ -42,6 +42,7 @@ class TestTaskService(unittest.TestCase):
             voice_name="en-US-AriaNeural-Female",
         )
         with (
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
             patch.object(tm.sm.state, "update_task"),
             patch.object(tm.generation_progress, "stage"),
             patch.object(tm, "_mark_task_failed", return_value={"failed_stage": "preflight"}) as fail,
@@ -61,6 +62,7 @@ class TestTaskService(unittest.TestCase):
             bgm_type="elevenlabs",
         )
         with (
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
             patch.object(tm.sm.state, "update_task"),
             patch.object(tm.generation_progress, "stage"),
             patch.object(tm, "_mark_task_failed", return_value={"failed_stage": "preflight"}) as fail,
@@ -79,6 +81,7 @@ class TestTaskService(unittest.TestCase):
             voice_name="elevenlabs:Rachel",
         )
         with (
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
             patch.object(tm.sm.state, "update_task"),
             patch.object(tm.generation_progress, "stage"),
             patch.object(tm, "_mark_task_failed", return_value={"failed_stage": "preflight"}) as fail,
