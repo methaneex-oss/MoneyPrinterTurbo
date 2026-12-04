@@ -20,13 +20,12 @@ def enabled(settings: dict | None = None) -> bool:
 def is_loopback_http_url(value: str) -> bool:
     try:
         parsed = urlsplit(str(value or "").strip())
-        port = parsed.port
+        _ = parsed.port
     except (TypeError, ValueError):
         return False
     return (
         parsed.scheme == "http"
         and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
-        and port in (None, 80, 11434, 4123, 8880, 8000, 8080)
         and parsed.username is None
         and parsed.password is None
     )
