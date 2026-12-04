@@ -14,6 +14,10 @@ services:
       TORCH_HOME: /data/MoneyPrinterTurbo/model-cache/torch
       OLLAMA_MODELS: /data/MoneyPrinterTurbo/model-cache/ollama
       XDG_CACHE_HOME: /data/MoneyPrinterTurbo/cache
+      SOLO_STACK_VISION_VERIFY: "1"
+      SOLO_STACK_REQUIRE_FINAL_SCENE_QA: "1"
+      SOLO_STACK_ASR_MODEL_PATH: /data/MoneyPrinterTurbo/models/faster-whisper-base
+      SOLO_STACK_REQUIRE_ASR_ALIGNMENT: "1"
       STREAMLIT_SERVER_HEADLESS: "true"
     volumes:
       - ${MPT_DATA_DIR:-./data}:/data/MoneyPrinterTurbo
