@@ -867,7 +867,7 @@ def _safe_task_source_url(value, *, https_only=False):
         or parsed.password is not None
     ):
         return ""
-    return value.strip()
+    return parsed._replace(query="", fragment="").geturl()
 
 
 def _render_task_source_provenance(task_path):
