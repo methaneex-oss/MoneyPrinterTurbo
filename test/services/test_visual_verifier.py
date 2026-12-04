@@ -145,6 +145,35 @@ class TestVisualVerifier(unittest.TestCase):
         self.assertTrue(encoded)
         self.assertLess(len(encoded), 20000)
 
+    @patch.object(verifier, "_vision_settings", return_value={
+        "provider_id": "openrouter",
+        "base_url": "https://openrouter.ai/api/v1",
+        "api_key": "test-key",
+        "model": "nvidia/nemotron-3.5-super-vl:free",
+    })
+    @patch("app.services.visual_verifier.OpenAI")
+    def test_openrouter_vision_request_has_zero_price_cap(
+        self, mock_openai, _settings
+    ):
+        create = mock_openai.return_value.chat.completions.create
+        create.return_value.choices[0].message.content = (
+            '{"match":true,"confidence":0.99,"rationale":"relevant",'
+            '"observed_subjects":["software interface"],'
+            '"authenticity_hint":"screen_recording"}'
+        )
+        verifier._request_scene_verdict(
+            ["c2FtcGxl"],
+            "A genuine software pricing page",
+            "",
+        )
+        request = create.call_args.kwargs
+        provider_policy = request["extra_body"]["provider"]
+        self.assertFalse(provider_policy["allow_fallbacks"])
+        self.assertEqual(
+            provider_policy["max_price"],
+            {"prompt": 0, "completion": 0},
+        )
+
     def test_image_scene_uses_configured_local_verifier(self):
         from PIL import Image
         import tempfile
