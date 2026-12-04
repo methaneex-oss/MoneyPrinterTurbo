@@ -2286,6 +2286,22 @@ def _render_product_research_report(task_id):
                     st.caption(
                         f"{review_status} · Source page: {source_page} · Checked {checked}"
                     )
+                download_status = html.escape(str(asset.get("download_status") or "not_downloaded"))
+                rights_status = html.escape(str(asset.get("rights_status") or "unverified"))
+                st.caption(
+                    f"Download: {download_status} · Rights: {rights_status} · "
+                    "Not automatically eligible for use in the video."
+                )
+                local_path = asset.get("local_path")
+                if isinstance(local_path, str) and local_path:
+                    task_root = Path(utils.task_dir(task_id)).resolve()
+                    image_path = (task_root / local_path).resolve()
+                    if task_root in image_path.parents and image_path.is_file():
+                        dimensions = f"{asset.get('width', '?')} × {asset.get('height', '?')}"
+                        st.image(
+                            str(image_path),
+                            caption=f"{asset_type} · {dimensions} · unverified visual candidate",
+                        )
 
         topic_sources = report.get("topic_sources", [])
         if isinstance(topic_sources, list) and topic_sources:
