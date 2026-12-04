@@ -83,6 +83,9 @@ class _FakeResponse:
     def raise_for_status(self):
         return None
 
+    def close(self):
+        return None
+
     def iter_content(self, chunk_size=65536):
         for offset in range(0, len(self.content), chunk_size):
             yield self.content[offset:offset + chunk_size]
@@ -514,6 +517,22 @@ class TestPinnedAddressTransport(unittest.TestCase):
         self.assertEqual(pool.host, "93.184.216.34")
         self.assertEqual(pool.port, 80)
 
+    def test_ipv6_host_header_is_bracketed(self):
+        from app.services.product_research import _PinnedAddressAdapter
+        from requests import Request
+
+        adapter = _PinnedAddressAdapter(
+            "2001:4860:4860::8888", "2001:4860:4860::8888", 443, "https"
+        )
+        prepared = requests.Session().prepare_request(
+            Request("GET", "https://[2001:4860:4860::8888]/")
+        )
+        with patch.object(HTTPAdapter, "send", return_value=Mock()):
+            adapter.send(
+                prepared, stream=True, timeout=1, verify=True, cert=None, proxies=None
+            )
+        self.assertEqual(prepared.headers["Host"], "[2001:4860:4860::8888]")
+
     def test_pinned_adapter_sets_original_host_header(self):
         from app.services.product_research import _PinnedAddressAdapter
         from requests import Request
@@ -532,6 +551,37 @@ class TestPinnedAddressTransport(unittest.TestCase):
         self.assertIs(result, sentinel)
         self.assertEqual(prepared.headers["Host"], "vendor.example")
         send.assert_called_once()
+
+    @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
+    @patch("requests.Session.get")
+    def test_default_service_uses_pinned_adapter_and_disables_environment_proxies(
+        self, get, _resolve
+    ):
+        from app.services.product_research import _PinnedAddressAdapter
+
+        response = _FakeResponse(
+            "<html><title>Acme</title><body>Acme product page.</body></html>",
+            "https://acme.com/",
+        )
+        captured = {}
+
+        def fake_get(session, url, **kwargs):
+            captured["trust_env"] = session.trust_env
+            captured["adapter"] = session.get_adapter(url)
+            captured["url"] = url
+            return response
+
+        get.side_effect = fake_get
+        service = ProductResearchService()
+        page, source, warning = service.fetch_page("https://acme.com/", "acme.com")
+        self.assertIsNone(warning)
+        self.assertIsNotNone(page)
+        self.assertIsNotNone(source)
+        self.assertFalse(captured["trust_env"])
+        self.assertIsInstance(captured["adapter"], _PinnedAddressAdapter)
+        self.assertEqual(captured["adapter"].address, "93.184.216.34")
+        self.assertEqual(captured["adapter"].hostname, "acme.com")
+        self.assertEqual(captured["url"], "https://acme.com/")
 
     def test_pinned_adapter_rejects_proxy_and_origin_mismatch(self):
         from app.services.product_research import _PinnedAddressAdapter
