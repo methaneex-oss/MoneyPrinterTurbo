@@ -2017,6 +2017,14 @@ def _run_pipeline(
         task_id, params, video_script, sub_maker, audio_file
     )
 
+    if params.subtitle_enabled and not subtitle_path:
+        return _mark_task_failed(
+            task_id,
+            "subtitle",
+            "subtitles are enabled but no valid subtitle file was generated; "
+            "check the subtitle provider and narration timeline",
+        )
+
     if stop_at == "subtitle":
         if not subtitle_path:
             return _mark_task_failed(
