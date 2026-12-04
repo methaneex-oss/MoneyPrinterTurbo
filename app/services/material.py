@@ -176,6 +176,34 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
     if creator:
         record["creator"] = creator
 
+    license_name = source.get("license_name")
+    license_url = _safe_public_url(source.get("license_url"))
+    if isinstance(license_name, str) and license_name.strip():
+        record["license_name"] = license_name.strip()[:160]
+    if license_url and urlsplit(license_url).scheme == "https":
+        record["license_url"] = license_url
+    attribution = source.get("attribution")
+    if isinstance(attribution, str) and attribution.strip() and not re.search(r"[\\x00-\\x1f\\x7f-\\x9f]", attribution):
+        record["attribution"] = attribution.strip()[:300]
+    restrictions = source.get("restrictions")
+    if isinstance(restrictions, str) and restrictions.strip() and not re.search(r"[\\x00-\\x1f\\x7f-\\x9f]", restrictions):
+        record["restrictions"] = restrictions.strip()[:500]
+    attribution_required = source.get("attribution_required")
+    if isinstance(attribution_required, bool):
+        record["attribution_required"] = attribution_required
+
+    external_media_providers = {
+        "pexels", "pixabay", "coverr", "wikimedia_commons",
+        "internet_archive", "official_product_page",
+    }
+    if record["provider"] in external_media_providers:
+        record["rights_state"] = (
+            "pending_review" if record.get("license_name") and record.get("license_url")
+            else "unknown"
+        )
+        # Provider metadata is provenance, not publication clearance.
+        record["publication_eligible"] = False
+
     verification = source.get("visual_verification")
     if isinstance(verification, dict):
         # Persist only bounded, typed verifier output. Never copy arbitrary model
@@ -530,6 +558,10 @@ def search_videos_pexels(
                     ),
                     "source_page": _safe_public_url(v.get("url")),
                     "creator": _creator_info(v.get("user")),
+                    "license_name": "Pexels License",
+                    "license_url": "https://www.pexels.com/license/",
+                    "attribution_required": False,
+                    "restrictions": "Review the Pexels licence and asset-specific restrictions before publication.",
                     "rendition": {
                         "id": (
                             str(video.get("id"))
@@ -682,6 +714,10 @@ def search_videos_pixabay(
                             str(v.get("id")) if v.get("id") is not None else None
                         ),
                         "source_page": _safe_public_url(v.get("pageURL")),
+                        "license_name": "Pixabay Content License",
+                        "license_url": "https://pixabay.com/service/license-summary/",
+                        "attribution_required": False,
+                        "restrictions": "Review the Pixabay Content License and asset-specific restrictions before publication.",
                         "creator": _creator_info(
                             {
                                 "id": v.get("user_id"),
@@ -802,6 +838,10 @@ def search_videos_coverr(
                 "asset_id": str(video_id),
                 "source_page": _safe_public_url(v.get("canonical_url") or v.get("url")),
                 "creator": _creator_info(v.get("creator") or v.get("author")),
+                "license_name": "Coverr License",
+                "license_url": "https://coverr.co/license",
+                "attribution_required": False,
+                "restrictions": "Review the Coverr licence and asset-specific restrictions before publication.",
                 "rendition": {
                     "id": "mp4_download",
                     "width": v.get("max_width"),
