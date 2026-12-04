@@ -169,7 +169,53 @@ class TestProductResearchEvidence(unittest.TestCase):
         self.assertEqual(pricing[0].plan.lower(), "pro")
         self.assertEqual(pricing[0].billing_cadence, "monthly")
         self.assertIn("$20", pricing[0].matched_values)
+        self.assertIsNone(pricing[0].currency_code)
+        self.assertEqual(pricing[0].currency_status, "ambiguous_symbol")
+        self.assertIsNone(pricing[0].region_context)
         self.assertTrue(any("10 projects" in claim.matched_values for claim in limits))
+
+    def test_currency_metadata_requires_explicit_currency_or_unambiguous_symbol(self):
+        self.assertEqual(
+            self.service._currency_metadata("The Pro plan costs US$20 per month for users in United States."),
+            ("USD", "explicit_symbol_prefix", "United States"),
+        )
+        self.assertEqual(
+            self.service._currency_metadata("The Pro plan costs $20 per month."),
+            (None, "ambiguous_symbol", None),
+        )
+        self.assertEqual(
+            self.service._currency_metadata("The Pro plan costs NGN 5,000 per month for users in Nigeria."),
+            ("NGN", "explicit_code", "Nigeria"),
+        )
+        self.assertEqual(
+            self.service._currency_metadata("The Pro plan costs ₦5,000 per month."),
+            ("NGN", "unambiguous_symbol", None),
+        )
+
+    def test_currency_variants_are_not_misreported_as_conflicting_prices(self):
+        report = ProductResearchReport(
+            query="Acme",
+            status="research_partial",
+            identity=ProductIdentity(
+                "Acme", "Acme", "https://acme.com", "acme.com", "resolved", "high"
+            ),
+            pricing_claims=[
+                EvidenceClaim(
+                    "pricing", "The Pro plan costs $20 per month.", ["$20"],
+                    "Pro", "https://acme.com/us", "2026-12-04T10:00:00Z",
+                    "official_pricing", billing_cadence="monthly",
+                    currency_status="ambiguous_symbol",
+                ),
+                EvidenceClaim(
+                    "pricing", "The Pro plan costs CA$20 per month.", ["CA$20"],
+                    "Pro", "https://acme.com/ca", "2026-12-04T10:00:00Z",
+                    "official_pricing", billing_cadence="monthly",
+                    currency_code="CAD", currency_status="explicit_symbol_prefix",
+                ),
+            ],
+        )
+        self.service._flag_conflicts(report)
+        self.assertFalse(any("Conflicting official values" in warning for warning in report.warnings))
 
     def test_product_research_records_official_logo_and_screenshot_urls(self):
         identity = ProductIdentity(
