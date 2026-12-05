@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import os
+import tempfile
 import warnings
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
@@ -705,6 +707,97 @@ def build_script_traceability(
             item["trace_status"] == "no_lexical_match" for item in traced_paragraphs
         ),
     }
+
+
+def record_official_visual_review(
+    report_path: str | Path,
+    asset_index: int,
+    *,
+    rights_basis: str,
+    rights_reference: str,
+    authenticity_confirmed: bool,
+    selected_for_manual_review: bool,
+) -> dict[str, Any]:
+    """Persist an explicit operator attestation without granting automatic timeline use."""
+    allowed_bases = {
+        "user_owned",
+        "permission_granted",
+        "public_domain",
+        "license_allows_commercial_reuse",
+    }
+    if rights_basis not in allowed_bases:
+        raise ValueError("A recognized rights basis is required.")
+    reference = str(rights_reference or "").strip()
+    if not reference or len(reference) > 500:
+        raise ValueError("Provide a concise rights reference or licence detail (1–500 characters).")
+    if not authenticity_confirmed or not selected_for_manual_review:
+        raise ValueError("Confirm authenticity review and explicit manual selection before saving.")
+
+    path = Path(report_path).resolve()
+    with path.open("r", encoding="utf-8") as handle:
+        report = json.load(handle)
+    assets = report.get("official_visual_assets")
+    if not isinstance(assets, list) or isinstance(asset_index, bool) or not isinstance(asset_index, int):
+        raise ValueError("The selected visual asset does not exist.")
+    if asset_index < 0 or asset_index >= len(assets) or not isinstance(assets[asset_index], dict):
+        raise ValueError("The selected visual asset does not exist.")
+
+    asset = assets[asset_index]
+    if asset.get("download_status") != "downloaded_for_review":
+        raise ValueError("Only successfully downloaded review candidates can be attested.")
+    relative_path = asset.get("local_path")
+    if not isinstance(relative_path, str) or not relative_path:
+        raise ValueError("The candidate has no verified local review file.")
+    task_root = path.parent.resolve()
+    image_path = (task_root / relative_path).resolve()
+    if task_root not in image_path.parents or not image_path.is_file():
+        raise ValueError("The candidate file is missing or outside the task directory.")
+    digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
+    if digest != asset.get("content_sha256"):
+        raise ValueError("The candidate file changed after download; review it again.")
+
+    reviewed_at = _now()
+    asset["rights_status"] = "user_attested"
+    asset["rights_basis"] = rights_basis
+    asset["rights_reference"] = reference
+    asset["visual_authenticity_status"] = "user_attested_against_source"
+    asset["selected_for_manual_timeline_review"] = True
+    asset["rights_eligible_for_auto_use"] = False
+    asset["visual_review"] = {
+        "status": "user_attested",
+        "reviewed_at": reviewed_at,
+        "rights_basis": rights_basis,
+        "rights_reference": reference,
+        "authenticity_confirmed": True,
+        "selected_for_manual_review": True,
+        "content_sha256": digest,
+        "automatic_timeline_insertion": False,
+    }
+
+    temp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=task_root,
+            prefix=".product_research.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temp_name = handle.name
+            json.dump(report, handle, ensure_ascii=False, indent=2)
+            handle.write("\\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, path)
+    except OSError:
+        if temp_name:
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
+        raise
+    return asset
 
 
 class ProductResearchService:
