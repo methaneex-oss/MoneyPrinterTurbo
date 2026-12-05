@@ -160,8 +160,16 @@ class TestTaskService(unittest.TestCase):
                     ["Pricing"],
                     audio_duration=10,
                 )
+                # The task pipeline invokes the attachment step once more after
+                # get_video_materials returns. The second pass must reuse the
+                # already rendered task-local clip instead of encoding it again.
+                repeated = tm._append_operator_approved_official_visuals(
+                    "official-only-task", result, params
+                )
 
+        render_image.assert_called_once()
         self.assertEqual(result, [str(rendered_path)])
+        self.assertEqual(repeated, result)
 
     def test_official_visual_is_not_inserted_when_scene_provenance_cannot_be_saved(self):
         with tempfile.TemporaryDirectory() as directory:
