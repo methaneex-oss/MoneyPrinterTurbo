@@ -101,3 +101,17 @@ Additional corrections:
 The double invocation was confirmed in source: the local fallback in `get_video_materials()` attaches the image, then the task pipeline invokes the attachment step again after `get_video_materials()` returns.
 
 **Verification boundary:** these tests are authored, not executed. This remains source-level Builder self-review. No runtime, CI, render or independent verification is claimed. The current exact branch head is recorded in the latest PR discussion after this checkpoint commit.
+
+
+## Builder correction — topic-aware presenter wardrobe (2026-12-05)
+
+A review against the approved presenter requirements found that the director defined wardrobe cue patterns for studio, business and creative episodes, but never used them: `plan_performance()` hard-coded `base`. An existing integration test also enforced the same outfit across unrelated topics, contrary to the requirement for a recognizable recurring host with context-sensitive clothing.
+
+Corrected:
+
+- Added deterministic wardrobe selection using the existing studio, smart/business and creative context cues.
+- Kept Stack's character identity, face, hair, body silhouette and signature branding unchanged; only the outfit palette changes.
+- Scene-level performance inherits the episode wardrobe for neutral scene labels and can use a relevant scene-specific wardrobe cue.
+- Replaced the contradictory test with coverage for distinct smart, creative and studio outfits plus deterministic repeatability for the same episode.
+
+**Verification boundary:** director and test source were re-fetched and inspected. The test is authored but not executed. No rendered-frame or full-video visual acceptance is claimed.
