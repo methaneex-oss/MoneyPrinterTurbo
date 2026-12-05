@@ -61,6 +61,8 @@ class TestTaskService(unittest.TestCase):
                     "local_path": "solo_stack_assets/official.png",
                     "content_sha256": hashlib.sha256(image_bytes).hexdigest(),
                     "rights_status": "user_attested",
+                    "rights_basis": "user_owned",
+                    "rights_reference": "operator confirmed ownership",
                     "rights_eligible_for_auto_use": False,
                     "visual_authenticity_status": "user_attested_against_source",
                     "selected_for_manual_timeline_review": True,
@@ -72,6 +74,8 @@ class TestTaskService(unittest.TestCase):
                         "automatic_timeline_insertion": False,
                         "scene_label": "Pricing",
                         "content_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                        "rights_basis": "user_owned",
+                        "rights_reference": "operator confirmed ownership",
                         "reviewed_at": "2026-12-05T10:00:00Z",
                     },
                 }]
