@@ -47,3 +47,24 @@ The earlier visual-review ledger recorded an operator's rights/authenticity atte
 5. Complete independent persistent-host runtime verification.
 
 No merge, rebase, retarget, deployment, independent review, blind fresh test, or Project Director acceptance is performed or implied. Preserve PR #19 and all existing history.
+
+
+## Builder self-review correction — preserve standard MoneyPrinterTurbo behavior (2026-12-05)
+
+The PR's own requirements state that free-only restrictions apply only when Solo Stack mode is enabled and ordinary MoneyPrinterTurbo must retain its existing provider/source choices. A source review found that several defaults and UI restrictions had been applied globally rather than conditionally.
+
+Corrected on the same PR branch:
+
+- Restored the standard LLM provider default to `moonshot`.
+- Restored standard `VideoParams` defaults: Pexels source, script matching disabled, and no forced English voice.
+- Restored the standard API voice fallback to the original Xiaoxiao Edge voice.
+- Restored the `VideoTermsParams` script-matching default to disabled.
+- The LLM provider selector now exposes the full provider registry when Solo Stack is off, and only the free-policy allowlist when Solo Stack is on. When entering Solo Stack with an incompatible saved provider, it selects OpenRouter if available.
+- The TTS selector now exposes the full existing provider list when Solo Stack is off and Edge TTS only when Solo Stack is on.
+- The saved non-Edge voice is preserved in standard mode; Solo Stack defaults an unset or disallowed voice to `en-US-AriaNeural-Female`.
+- The video-source selector now defaults to `pexels` in standard mode and `free_multi` in Solo Stack mode. Existing valid saved choices remain preserved.
+- Added a regression test for the standard provider, source, script-matching and voice defaults, including the VideoTermsParams default.
+
+**Verification boundary:** source files were re-fetched after each commit and the changed blocks were inspected. This is source-level self-review only. The new regression test, full suite, Ruff, compile checks, GitHub Actions, Streamlit behavior, Docker runtime and production render have NOT been executed. No independent review, blind test or Director acceptance is claimed.
+
+The corrections are on the PR branch; the exact final source SHA will be recorded after this checkpoint update.
