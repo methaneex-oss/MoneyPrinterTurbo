@@ -2529,9 +2529,9 @@ def _render_product_research_report(task_id):
                         with st.form(f"script_evidence_review_{candidate_key}"):
                             verdict_options = {
                                 "not_reviewed": "Choose an assessment",
-                                "supports_paragraph": "Source supports this paragraph",
-                                "does_not_support": "Source does not support this paragraph",
-                                "requires_script_revision": "Script paragraph needs revision",
+                                "supports_paragraph": "I judge this source supports the paragraph",
+                                "does_not_support": "I judge this source does not support the paragraph",
+                                "requires_script_revision": "I judge the script paragraph needs revision",
                             }
                             default_verdict = (
                                 existing_review.get("verdict")
