@@ -1,0 +1,49 @@
+# Solo Stack Builder Checkpoint — Scene-Mapped Official Visual Integration
+
+**Repository:** `methaneex-oss/MoneyPrinterTurbo`  
+**Branch:** `feat/solo-stack-verified-production-v1-20261204`  
+**PR:** [#19](https://github.com/methaneex-oss/MoneyPrinterTurbo/pull/19)  
+**Base:** `feat/solo-stack-visual-intelligence`  
+**Checkpoint date:** 2026-12-05  
+**Status:** Builder implementation only. Not independently verified, production-tested, or accepted.
+
+## Scope completed in this checkpoint
+
+The earlier visual-review ledger recorded an operator's rights/authenticity attestation but did not connect an approved image to the actual render. This checkpoint adds that missing handoff.
+
+- The review form now requires the operator to choose an exact generated script scene, state the rights basis, provide a rights/evidence reference, confirm the downloaded file against its cited source, and explicitly approve insertion into the current video's render.
+- `record_official_visual_review` rejects scene labels that do not exactly match `expected_visual_scenes` in the task's `script.json`. It rechecks the image's task-local path and SHA-256 before saving.
+- The task material stage persists the expected scene list for every material source, including local materials.
+- The render preparation stage considers only assets whose rights and authenticity fields, operator approval, scene assignment, and reviewed SHA-256 all match. It revalidates the local path and file hash immediately before use.
+- Approved images are converted through the existing `video.render_image_zoom_video` implementation using the task's configured clip duration and image-motion setting.
+- The resulting MP4 is added to the material list. A provenance entry records the original source page, rights attestation, reviewed image hash, approval mode, and exact scene label.
+- The existing material-source grouping mechanism passes the scene label into the combined timeline manifest, so approved visuals become traceable scene-labelled segments. Explicit scene labels remain available when generic stock matching is disabled.
+- If local or stock footage returns no usable materials, a valid explicitly approved official visual can serve as the material fallback. Without such an asset, the existing failure path remains.
+- Existing reviewed render clips are reused on retries instead of silently disappearing from the material list.
+- The UI clarifies that approval must be saved before material preparation. A completed render is not modified retroactively.
+
+## Safety and authority boundaries
+
+- `rights_eligible_for_auto_use` remains false. This feature does not grant legal clearance; it records the operator's attestation and supporting reference.
+- Insertion is not automatic discovery-based insertion. It requires an explicit per-asset approval for the current render and an exact scene assignment.
+- Changed files, missing files, path escapes, invalid scene labels, incomplete attestations, or mismatched rights evidence are skipped.
+- The original downloaded image remains a review candidate. The render uses a derived MP4 generated locally by the existing image-motion renderer.
+- The implementation does not claim that source attribution, commercial-use permission, or authenticity has been independently verified.
+
+## Regression tests authored
+
+- `test/services/test_product_research.py`: **53 test methods**.
+- `test/services/test_task.py`: **86 test methods**.
+- Added coverage for exact scene assignment, explicit current-render approval, reviewed image-to-MP4 integration, timeline scene mapping, hash mismatch rejection, and use of an approved visual when local materials are otherwise empty.
+
+**Execution status:** tests are authored but not executed. The execution container cannot resolve GitHub, and the connected GitHub actions do not expose workflow dispatch. No Ruff, compileall, full test suite, Actions pass, UI session, Docker run, persistent-host session, production render, or human editorial review is claimed.
+
+## Remaining Builder work
+
+1. Execute the focused tests, full test suite, Ruff and compile checks in an environment with the repository checkout and dependencies.
+2. Verify the Streamlit review form during an active task and confirm the approval timing works as described.
+3. Produce a real render with one operator-approved official visual and inspect the resulting `.timeline.json` and final MP4 frame-by-frame.
+4. Continue the remaining narration, presenter, editing, thumbnail, metadata and publishing workflow gaps.
+5. Complete independent persistent-host runtime verification.
+
+No merge, rebase, retarget, deployment, independent review, blind fresh test, or Project Director acceptance is performed or implied. Preserve PR #19 and all existing history.
