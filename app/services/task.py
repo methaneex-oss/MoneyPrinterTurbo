@@ -916,7 +916,10 @@ def get_video_materials(
     loomloom_video_request: loomloom.LoomLoomConfirmedVideoRequest | None = None,
     jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
     codex_image_context: codex_image.CodexImageContext | None = None,
+    approval_snapshot: dict | None = None,
 ):
+    if approval_snapshot is None and bool(config.app.get("solo_stack_mode", False)):
+        approval_snapshot = _snapshot_operator_approved_official_visuals(task_id)
     expected_visual_scenes = list(dict.fromkeys(
         term.strip() for term in (video_terms or [])
         if isinstance(term, str) and term.strip()
@@ -939,7 +942,7 @@ def get_video_materials(
     if params.video_source == "local":
         if not local_materials:
             reviewed_visuals = _append_operator_approved_official_visuals(
-                task_id, [], params
+                task_id, [], params, approval_snapshot=approval_snapshot
             )
             if reviewed_visuals:
                 return reviewed_visuals
@@ -1154,7 +1157,7 @@ def get_video_materials(
             return None
         if not downloaded_videos and not local_materials:
             reviewed_visuals = _append_operator_approved_official_visuals(
-                task_id, [], params
+                task_id, [], params, approval_snapshot=approval_snapshot
             )
             if reviewed_visuals:
                 return reviewed_visuals
@@ -1215,29 +1218,93 @@ def _record_loomloom_run_reference(
     return None
 
 
-def _append_operator_approved_official_visuals(task_id, downloaded_videos, params):
-    """Render only explicitly approved, hash-matching official images into scene-labelled clips."""
-    if not bool(config.app.get("solo_stack_mode", False)):
-        return downloaded_videos
-
+def _snapshot_operator_approved_official_visuals(task_id):
+    """Freeze the official-visual review state before material preparation begins."""
     task_root = Path(utils.task_dir(task_id)).resolve()
+    task_root.mkdir(parents=True, exist_ok=True)
     report_path = task_root / "product_research.json"
-    script_path = task_root / "script.json"
+    snapshot_path = task_root / "official_visual_approval_snapshot.json"
+
     try:
         with report_path.open("r", encoding="utf-8") as handle:
             report = json.load(handle)
+    except (OSError, ValueError, TypeError):
+        report = {}
+
+    assets = report.get("official_visual_assets", []) if isinstance(report, dict) else []
+    if not isinstance(assets, list):
+        assets = []
+    snapshot = {
+        "schema_version": 1,
+        "captured_at_unix": time.time(),
+        "assets": [asset for asset in assets if isinstance(asset, dict)],
+    }
+
+    descriptor = None
+    temporary_path = None
+    try:
+        descriptor, temporary_path = tempfile.mkstemp(
+            prefix=".official-visual-approval-",
+            suffix=".tmp",
+            dir=str(task_root),
+        )
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            descriptor = None
+            json.dump(snapshot, handle, ensure_ascii=False, sort_keys=True)
+        os.replace(temporary_path, snapshot_path)
+    except Exception as exc:
+        if descriptor is not None:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+        if temporary_path:
+            try:
+                os.remove(temporary_path)
+            except OSError:
+                pass
+        raise RuntimeError(
+            "could not persist the official-visual approval snapshot before "
+            "material preparation"
+        ) from exc
+
+    logger.info(
+        "captured immutable official-visual approval snapshot before material "
+        f"preparation: task_id={task_id}, assets={len(snapshot['assets'])}"
+    )
+    return snapshot
+
+
+def _append_operator_approved_official_visuals(
+    task_id,
+    downloaded_videos,
+    params,
+    *,
+    approval_snapshot=None,
+):
+    """Render only assets approved in the immutable pre-material snapshot."""
+    if not bool(config.app.get("solo_stack_mode", False)):
+        return downloaded_videos
+    if approval_snapshot is None:
+        approval_snapshot = _snapshot_operator_approved_official_visuals(task_id)
+    if not isinstance(approval_snapshot, dict):
+        return downloaded_videos
+
+    task_root = Path(utils.task_dir(task_id)).resolve()
+    script_path = task_root / "script.json"
+    try:
         with script_path.open("r", encoding="utf-8") as handle:
             script_data = json.load(handle)
     except (OSError, ValueError, TypeError) as exc:
         logger.info(
-            "no reviewed official visuals attached to this render: "
+            "no scene metadata for reviewed official visuals: "
             f"task_id={task_id}, reason={type(exc).__name__}"
         )
         return downloaded_videos
 
-    if not isinstance(report, dict) or not isinstance(script_data, dict):
+    if not isinstance(script_data, dict):
         return downloaded_videos
-    assets = report.get("official_visual_assets", [])
+    assets = approval_snapshot.get("assets", [])
     expected_scenes = script_data.get("expected_visual_scenes", [])
     existing_sources = script_data.get("material_sources", [])
     if not isinstance(assets, list) or not isinstance(expected_scenes, list):
@@ -2544,7 +2611,14 @@ def _run_pipeline(
     sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=40)
 
     generation_progress.stage("materials")
-    # 5. Get video materials
+    # 5. Freeze operator approvals before the first material-provider call.
+    # Reviews submitted after this boundary apply to a later task run, not this render.
+    approval_snapshot = (
+        _snapshot_operator_approved_official_visuals(task_id)
+        if bool(config.app.get("solo_stack_mode", False))
+        else None
+    )
+    # 6. Get video materials using that same immutable approval snapshot.
     downloaded_videos = get_video_materials(
         task_id,
         params,
@@ -2555,9 +2629,13 @@ def _run_pipeline(
            if codex_image_context is not None else {}),
         **({"jalapeno_video_endpoint": jalapeno_video_endpoint}
            if jalapeno_video_endpoint is not None else {}),
+        approval_snapshot=approval_snapshot,
     )
     downloaded_videos = _append_operator_approved_official_visuals(
-        task_id, downloaded_videos, params
+        task_id,
+        downloaded_videos,
+        params,
+        approval_snapshot=approval_snapshot,
     )
     if not downloaded_videos:
         return _mark_task_failed(
