@@ -192,3 +192,18 @@ Corrected:
 This is fail-closed behavior: if scene-labelled material is unavailable, the operator must add scene labels or explicitly disable the presenter. Test coverage is authored, not executed; actual MP4 presenter placement remains unverified.
 
 The required-overlay wrapper also rejects `None` results, in addition to an unchanged input clip, so an empty return cannot be mistaken for a successful presenter render.
+
+
+## Builder correction — spoken narration cadence and pause cues (2026-12-05)
+
+A review of the Solo Stack script prompt found that it specified hook/evidence/verdict/CTA structure but did not instruct the model to write for natural spoken delivery or use the existing pause-aware TTS path. In addition, `generate_script()` stripped every bracketed group, which silently deleted any pause tags before synthesis.
+
+Corrected:
+
+- Solo Stack research-backed script prompts now require conversational spoken English, active voice, varied sentence length, clean transitions, accurate product-name spelling and bounded silent pauses.
+- The prompt requests 2–4 `[pause: 0.2–0.6s]` timing tags at meaningful transitions, not arbitrary stage directions.
+- Script formatting now preserves recognized pause tags while still stripping unrelated bracketed/parenthesized stage directions.
+- Existing Edge TTS pause parsing, audio concatenation and subtitle timeline-offset logic is reused; the tags are production timing metadata, not spoken/subtitle text.
+- Added tests for prompt requirements and pause-tag preservation alongside stage-direction removal. Existing voice tests already cover pause parsing, segmented synthesis and subtitle timing.
+
+**Verification boundary:** tests are authored, not executed. No generated narration sample, pronunciation review, audio QA or subtitle-sync acceptance is claimed.
