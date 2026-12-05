@@ -298,3 +298,16 @@ Corrected:
 - Added tests for the factual boundary and pause-tag removal, including normalized whitespace.
 
 This is a prompt-level guardrail, not semantic verification of generated metadata. The metadata remains subject to operator review/editing before publishing. Tests authored, not executed.
+
+## Builder evidence-review workflow — 2026-12-05
+
+The lexical script trace previously displayed candidate claims but offered no durable operator adjudication. Added a separate, explicit review workflow without changing the meaning of the lexical trace or silently approving script content.
+
+- Added `record_script_evidence_review()` in `app/services/product_research.py`. It accepts only an exact paragraph/claim candidate present in the current `script_evidence_trace.json`, requires a recognized verdict and a 3–1000 character rationale, and writes a separate `script_evidence_review.json` ledger using a same-directory temporary file, fsync and atomic replacement.
+- The three verdicts are `supports_paragraph`, `does_not_support` and `requires_script_revision`. The UI requires an explicit selection; no verdict is preselected as an approval.
+- Each record includes paragraph, claim and trace SHA-256 fingerprints, timestamp and `review_type=operator_attestation`. Existing records are updated by paragraph/claim identity rather than duplicated.
+- The task review panel now shows the evidence source and candidate context, allows an operator assessment plus rationale, and displays a saved assessment only when its trace fingerprint still matches the current trace. A changed trace therefore makes prior assessments visibly stale rather than silently current.
+- The ledger explicitly states that operator assessments are editorial attestations, not automated semantic verification, independent review or proof that a source is accurate. The feature does not create an automatic script approval gate or claim semantic support.
+- Added four regression tests for recording/fingerprints, idempotent updates, invalid/missing candidate inputs, and preserving a corrupt existing ledger. `test/services/test_product_research.py` now contains 57 test methods; `test/services/test_task.py` remains at 93.
+
+**Verification boundary:** source files and exact PR head were re-fetched for Builder self-review. Tests are authored but NOT executed. No Ruff, compileall, Streamlit session, Docker run, real render, independent review, blind fresh test or Project Director acceptance is claimed. PR #19 remains draft/unmerged. Continue with exact-HEAD independent review and blind testing; no merge, rebase, retarget or reset.
