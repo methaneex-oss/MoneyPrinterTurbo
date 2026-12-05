@@ -246,3 +246,16 @@ Corrected:
 ### Approval boundary/UI alignment follow-up
 
 Moved the visible `materials` stage transition until after the approval snapshot has been persisted. The review panel now names the immutable snapshot as the exact cutoff: approvals saved after it apply to a later task run. This removes the window where the UI could show “materials” before the snapshot was actually frozen.
+
+### Script-evidence trace persistence is now fail-closed
+
+**Exact implementation commits:** `cdacaaf86d2494b1b1127454e5909626715c433b` and `4ce3fb2d9f66121d5d2d7dceeaf64711dbb08491`.
+
+- The Solo Stack script-generation path no longer treats failure to write `script_evidence_trace.json` as a warning and then continues.
+- If trace construction or persistence raises, the task is marked failed at `research_trace`, records the existing `product_research.json` artifact reference, and returns no script to downstream stages.
+- Ordinary MoneyPrinterTurbo mode remains outside this branch because it does not produce a Solo Stack research report.
+- Added a task regression test that simulates an `OSError` specifically when writing the trace and checks the task fails closed.
+- This makes the audit artifact mandatory; it does **not** upgrade lexical overlap into semantic claim verification. Candidate matches still require human review, and unmatched paragraphs are not automatically proven unsupported.
+
+**Verification boundary:** the implementation and regression test are committed. The test has not been executed in this environment. No repository test pass, CI pass, independent review, blind test, production render or acceptance is claimed.
+
