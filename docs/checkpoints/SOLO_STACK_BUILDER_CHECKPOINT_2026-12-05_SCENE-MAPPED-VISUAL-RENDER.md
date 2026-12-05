@@ -241,3 +241,8 @@ Corrected:
 - Corrected the official-visual test fixture to include the required matching rights basis/reference attestation, so its approval state reflects the production validation contract.
 
 **Verification boundary:** snapshot tests are authored, not executed. No concurrent WebUI/task runtime test or actual render is claimed.
+
+
+### Approval boundary/UI alignment follow-up
+
+Moved the visible `materials` stage transition until after the approval snapshot has been persisted. The review panel now names the immutable snapshot as the exact cutoff: approvals saved after it apply to a later task run. This removes the window where the UI could show “materials” before the snapshot was actually frozen.
