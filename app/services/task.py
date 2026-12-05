@@ -827,30 +827,81 @@ def generate_subtitle(task_id, params, video_script, sub_maker, audio_file):
         return final_subtitle_path
 
 
+def _ordered_scene_for_local_material(
+    material_index: int,
+    material_count: int,
+    expected_scenes: list[str],
+) -> str:
+    """Distribute local uploads across script-ordered scenes without guessing content."""
+    scenes = [
+        scene.strip()
+        for scene in expected_scenes
+        if isinstance(scene, str) and scene.strip()
+    ]
+    if not scenes or material_count <= 0 or material_index < 0:
+        return ""
+    if material_count == 1:
+        return scenes[0]
+    bounded_index = min(material_index, material_count - 1)
+    scene_index = round(
+        bounded_index * (len(scenes) - 1) / (material_count - 1)
+    )
+    return scenes[scene_index]
+
+
 def _append_local_material_source_records(task_id, local_materials):
-    """Merge user-supplied material provenance with remote provider records."""
+    """Merge user uploads and assign unlabeled clips across script scenes in upload order."""
     manifest_path = path.join(utils.task_dir(task_id), "script.json")
     try:
         with open(manifest_path, encoding="utf-8") as manifest_file:
             payload = json.load(manifest_file)
         existing = payload.get("material_sources", []) if isinstance(payload, dict) else []
+        expected_scenes = (
+            payload.get("expected_visual_scenes", [])
+            if isinstance(payload, dict)
+            else []
+        )
         if not isinstance(existing, list):
             existing = []
+        if not isinstance(expected_scenes, list):
+            expected_scenes = []
     except (OSError, ValueError, TypeError):
         existing = []
+        expected_scenes = []
 
     merged = list(existing)
-    known = {
-        (record.get("provider"), record.get("local_file"))
+    existing_by_identity = {
+        (record.get("provider"), record.get("local_file")): record
         for record in merged
         if isinstance(record, dict)
     }
-    for item in local_materials:
+    assigned_count = 0
+    for index, item in enumerate(local_materials):
         record = material._material_source_record(item, item.url)
+        if not record.get("search_term"):
+            scene_label = _ordered_scene_for_local_material(
+                index, len(local_materials), expected_scenes
+            )
+            if scene_label:
+                record["search_term"] = scene_label
+                record["scene_assignment"] = "ordered_upload_distribution"
+                assigned_count += 1
         identity = (record.get("provider"), record.get("local_file"))
-        if identity not in known:
-            merged.append(record)
-            known.add(identity)
+        existing_record = existing_by_identity.get(identity)
+        if existing_record is not None:
+            if not existing_record.get("search_term") and record.get("search_term"):
+                existing_record["search_term"] = record["search_term"]
+                existing_record["scene_assignment"] = record.get(
+                    "scene_assignment", "user_supplied"
+                )
+            continue
+        merged.append(record)
+        existing_by_identity[identity] = record
+    if assigned_count:
+        logger.info(
+            "assigned unlabeled user uploads across expected narration scenes "
+            f"in upload order: task_id={task_id}, count={assigned_count}"
+        )
     material._persist_material_sources(task_id, merged)
 
 
