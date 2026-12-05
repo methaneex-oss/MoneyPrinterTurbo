@@ -8907,20 +8907,10 @@ def _render_audio_settings(panel, params):
                 ("fish_audio", "Fish Audio TTS"),
                 ("voxcpm", "VoxCPM TTS"),
             ]
-            solo_stack_tts_servers = [
-                ("azure-tts-v1", "Azure TTS V1 (Edge TTS)"),
-            ]
-            kokoro_runtime_url = (
-                st.session_state.get("kokoro_base_url_input")
-                or config.kokoro.get("base_url")
-                or DEFAULT_KOKORO_BASE_URL
-            )
-            if solo_stack_policy.is_local_runtime_url(kokoro_runtime_url):
-                solo_stack_tts_servers.append(
-                    ("kokoro", "Kokoro TTS (self-hosted, local)")
-                )
             tts_servers = (
-                solo_stack_tts_servers if solo_stack_mode_for_audio else all_tts_servers
+                [("azure-tts-v1", "Azure TTS V1 (Edge TTS)")]
+                if solo_stack_mode_for_audio
+                else all_tts_servers
             )
 
             tts_server_values = [server_value for server_value, _ in tts_servers]
@@ -8960,18 +8950,15 @@ def _render_audio_settings(panel, params):
             # 根据选择的TTS服务器获取声音列表
             filtered_voices = []
             saved_voice_name = config.ui.get("voice_name", "")
-            if solo_stack_mode_for_audio and selected_tts_server == "kokoro":
-                if not voice.is_kokoro_voice(saved_voice_name):
-                    saved_voice_name = "kokoro:am_michael"
-            elif solo_stack_mode_for_audio:
-                if not saved_voice_name:
-                    saved_voice_name = "en-US-AriaNeural-Female"
-                if (
-                    saved_voice_name
-                    and not voice.is_no_voice(saved_voice_name)
-                    and not solo_stack_policy.is_free_edge_voice(saved_voice_name)
-                ):
-                    saved_voice_name = "en-US-AriaNeural-Female"
+            if solo_stack_mode_for_audio and not saved_voice_name:
+                saved_voice_name = "en-US-AriaNeural-Female"
+            if (
+                solo_stack_mode_for_audio
+                and saved_voice_name
+                and not voice.is_no_voice(saved_voice_name)
+                and not solo_stack_policy.is_free_edge_voice(saved_voice_name)
+            ):
+                saved_voice_name = "en-US-AriaNeural-Female"
             elevenlabs_api_key_rendered = False
 
             if not tts_mode_enabled:
