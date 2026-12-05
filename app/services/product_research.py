@@ -24,6 +24,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 
 import requests
+from filelock import FileLock
 from requests.adapters import HTTPAdapter
 from urllib3 import HTTPConnectionPool, HTTPSConnectionPool
 from PIL import Image
@@ -769,77 +770,82 @@ def record_script_evidence_review(
         raise ValueError("The selected evidence candidate is no longer present.")
 
     ledger_path = path.with_name("script_evidence_review.json")
-    try:
-        ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {
-            "schema_version": 1,
-            "interpretation": (
-                "Operator assessments are editorial attestations, not automated semantic "
-                "verification, independent review, or proof that a source is accurate."
-            ),
-            "reviews": [],
+    lock_path = ledger_path.with_name(ledger_path.name + ".lock")
+    # Serialize the read-modify-atomic-replace cycle across processes. Atomic
+    # replacement alone prevents partial JSON, but not lost concurrent updates.
+    with FileLock(str(lock_path), timeout=10):
+        try:
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {
+                "schema_version": 1,
+                "interpretation": (
+                    "Operator assessments are editorial attestations, not automated semantic "
+                    "verification, independent review, or proof that a source is accurate."
+                ),
+                "reviews": [],
+            }
+        except (OSError, ValueError, TypeError) as exc:
+            raise ValueError("The existing evidence-review ledger is invalid; preserve it for inspection.") from exc
+        if (
+            not isinstance(ledger, dict)
+            or ledger.get("schema_version") != 1
+            or not isinstance(ledger.get("reviews"), list)
+        ):
+            raise ValueError("The existing evidence-review ledger has an unsupported structure.")
+    
+        record = {
+            "paragraph_index": paragraph_index,
+            "claim_id": claim_id,
+            "paragraph_sha256": hashlib.sha256(
+                str(paragraph.get("paragraph_text") or "").encode("utf-8")
+            ).hexdigest(),
+            "claim_sha256": hashlib.sha256(
+                str(candidate.get("claim_text") or "").encode("utf-8")
+            ).hexdigest(),
+            "trace_sha256": hashlib.sha256(trace_bytes).hexdigest(),
+            "verdict": verdict,
+            "rationale": note,
+            "reviewed_at": datetime.now(timezone.utc).isoformat(),
+            "review_type": "operator_attestation",
         }
-    except (OSError, ValueError, TypeError) as exc:
-        raise ValueError("The existing evidence-review ledger is invalid; preserve it for inspection.") from exc
-    if (
-        not isinstance(ledger, dict)
-        or ledger.get("schema_version") != 1
-        or not isinstance(ledger.get("reviews"), list)
-    ):
-        raise ValueError("The existing evidence-review ledger has an unsupported structure.")
-
-    record = {
-        "paragraph_index": paragraph_index,
-        "claim_id": claim_id,
-        "paragraph_sha256": hashlib.sha256(
-            str(paragraph.get("paragraph_text") or "").encode("utf-8")
-        ).hexdigest(),
-        "claim_sha256": hashlib.sha256(
-            str(candidate.get("claim_text") or "").encode("utf-8")
-        ).hexdigest(),
-        "trace_sha256": hashlib.sha256(trace_bytes).hexdigest(),
-        "verdict": verdict,
-        "rationale": note,
-        "reviewed_at": datetime.now(timezone.utc).isoformat(),
-        "review_type": "operator_attestation",
-    }
-    reviews = ledger["reviews"]
-    key = (paragraph_index, claim_id)
-    existing_index = next(
-        (
-            index for index, item in enumerate(reviews)
-            if isinstance(item, dict)
-            and (item.get("paragraph_index"), item.get("claim_id")) == key
-        ),
-        None,
-    )
-    if existing_index is None:
-        reviews.append(record)
-    else:
-        reviews[existing_index] = record
-
-    temp_name = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=".script_evidence_review.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            temp_name = handle.name
-            json.dump(ledger, handle, ensure_ascii=False, indent=2)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp_name, ledger_path)
-    except OSError:
-        if temp_name:
-            try:
-                os.unlink(temp_name)
-            except OSError:
-                pass
-        raise
+        reviews = ledger["reviews"]
+        key = (paragraph_index, claim_id)
+        existing_index = next(
+            (
+                index for index, item in enumerate(reviews)
+                if isinstance(item, dict)
+                and (item.get("paragraph_index"), item.get("claim_id")) == key
+            ),
+            None,
+        )
+        if existing_index is None:
+            reviews.append(record)
+        else:
+            reviews[existing_index] = record
+    
+        temp_name = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=path.parent,
+                prefix=".script_evidence_review.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temp_name = handle.name
+                json.dump(ledger, handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_name, ledger_path)
+        except OSError:
+            if temp_name:
+                try:
+                    os.unlink(temp_name)
+                except OSError:
+                    pass
+            raise
+        return record
     return record
 
 
