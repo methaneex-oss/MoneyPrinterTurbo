@@ -1358,11 +1358,9 @@ def generate_final_videos(
     # common single-video case. The previous batch-only lookup left hashed
     # download filenames as the only available labels, so motion graphics
     # silently skipped meaningful scene headings.
-    source_groups = (
-        _get_material_source_groups(task_id, downloaded_videos)
-        if params.match_materials_to_script
-        else {}
-    )
+    # Explicit operator scene assignments remain meaningful even when generic
+    # stock-material matching is disabled.
+    source_groups = _get_material_source_groups(task_id, downloaded_videos)
     video_music_provider = _VIDEO_MUSIC_PROVIDERS.get(params.bgm_type)
     video_music_requested = (
         video_music_provider is not None
