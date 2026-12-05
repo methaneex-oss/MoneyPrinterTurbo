@@ -15,11 +15,11 @@
 - JSON persistence uses a same-directory temporary file, flush/fsync and atomic replace.
 - WebUI exposes the attestation controls beside each downloaded visual candidate.
 - The record explicitly keeps `rights_eligible_for_auto_use=false` and `automatic_timeline_insertion=false`. A saved attestation is a user/operator statement, not independent legal clearance, and does not insert the candidate into the render timeline.
-- Added five regression tests for successful attestation, required authenticity/manual selection, invalid or missing rights evidence, modified image bytes, and path traversal.
+- Added six regression tests for successful attestation, required authenticity/manual selection, invalid or missing rights evidence, modified image bytes, and path traversal.
 
 ## Verification boundary
 
-- Current research test module contains **51 test methods**. Task service test module remains at **83 test methods**.
+- Current research test module contains **52 test methods**. Task service test module remains at **83 test methods**.
 - These tests are authored but **not executed**. No local checkout is mounted in this execution environment, and no GitHub Actions workflow dispatch capability is available through the connected GitHub actions.
 - No Ruff, compileall, full test suite, Streamlit runtime, Docker build/start, independent-host session, production render, or human video review has been performed.
 - No independent legal/licence verification is performed by this feature. It records the operator's attestation and evidence reference only.
