@@ -2174,13 +2174,7 @@ def _run_pipeline(
 
         if stop_at in {"audio", "subtitle", "materials", "video"}:
             try:
-                solo_stack_policy.validate_tts_voice(
-                    params.voice_name,
-                    kokoro_base_url=(
-                        config.kokoro.get("base_url")
-                        or "http://127.0.0.1:8880/v1"
-                    ),
-                )
+                solo_stack_policy.validate_tts_voice(params.voice_name)
             except ValueError as exc:
                 return _mark_task_failed(task_id, "preflight", str(exc))
 
