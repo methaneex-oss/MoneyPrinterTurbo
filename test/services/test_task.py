@@ -171,6 +171,55 @@ class TestTaskService(unittest.TestCase):
         self.assertEqual(result, [str(rendered_path)])
         self.assertEqual(repeated, result)
 
+    def test_tampered_cached_official_visual_clip_is_rerendered_and_rehashed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            rendered_path = Path(directory) / "official-scene.mp4"
+            rendered_path.write_bytes(b"rendered-clip")
+            params = VideoParams(
+                video_subject="AI software",
+                video_clip_duration=4,
+                image_motion="zoom",
+            )
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.video,
+                    "render_image_zoom_video",
+                    return_value=str(rendered_path),
+                ) as render_image,
+            ):
+                first = tm._append_operator_approved_official_visuals(
+                    "tampered-rendered-visual", [], params
+                )
+                self.assertEqual(first, [str(rendered_path)])
+
+                rendered_path.write_bytes(b"tampered-rendered-clip")
+
+                def restore_rendered_clip(*args, **kwargs):
+                    rendered_path.write_bytes(b"rendered-clip-restored")
+                    return str(rendered_path)
+
+                render_image.side_effect = restore_rendered_clip
+                second = tm._append_operator_approved_official_visuals(
+                    "tampered-rendered-visual", [], params
+                )
+                script_data = json.loads(
+                    (Path(directory) / "script.json").read_text(encoding="utf-8")
+                )
+
+        self.assertEqual(second, [str(rendered_path)])
+        self.assertEqual(render_image.call_count, 2)
+        record = next(
+            item for item in script_data["material_sources"]
+            if item.get("provider") == "official_visual_review"
+        )
+        self.assertEqual(
+            record["rendered_sha256"],
+            hashlib.sha256(b"rendered-clip-restored").hexdigest(),
+        )
+
     def test_official_visual_is_not_inserted_when_scene_provenance_cannot_be_saved(self):
         with tempfile.TemporaryDirectory() as directory:
             self._write_operator_approved_visual_task(directory)
