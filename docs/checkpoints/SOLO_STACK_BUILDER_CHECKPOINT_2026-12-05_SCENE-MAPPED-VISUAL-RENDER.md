@@ -261,3 +261,18 @@ Moved the visible `materials` stage transition until after the approval snapshot
 
 - Added a second task-level regression test proving the pipeline preserves the specific `research_trace` failure stage rather than replacing it with the generic script failure. Source inspection confirmed `_mark_task_failed()` already preserves an existing structured failure; no unnecessary production-code change was made for that path.
 
+
+
+## Builder correction — enable the visual-pipeline workflow for PR #19's actual base branch (2026-12-05)
+
+Live PR metadata showed PR #19 targets `feat/solo-stack-visual-intelligence`, while `.github/workflows/solo-stack-visual-pipeline.yml` had a `pull_request.branches` filter containing only `feat/solo-stack-scene-relevance`. Because this filter matches the PR base branch, PR #19 was excluded from this workflow despite the head branch being included under `push`.
+
+Corrected the pull-request filter to include both:
+- `feat/solo-stack-scene-relevance`
+- `feat/solo-stack-visual-intelligence`
+
+The generic `.github/workflows/ci.yml` pull-request trigger and Docker E2E pull-request path trigger are separate workflows and were not changed.
+
+**Exact commit:** `c1d1213019fbbc745108a4a9934e1a54dfa87921`.
+
+**Verification boundary:** fetched the committed workflow at the exact PR HEAD and confirmed the base branch is now listed. Immediate exact-HEAD Actions queries returned zero push runs, zero pull-request runs and zero commit statuses. Therefore workflow execution, test results and MP4 generation remain unverified; do not interpret the trigger correction as a CI pass.
