@@ -67,4 +67,4 @@ Corrected on the same PR branch:
 
 **Verification boundary:** source files were re-fetched after each commit and the changed blocks were inspected. This is source-level self-review only. The new regression test, full suite, Ruff, compile checks, GitHub Actions, Streamlit behavior, Docker runtime and production render have NOT been executed. No independent review, blind test or Director acceptance is claimed.
 
-The corrections are on the PR branch; the exact final source SHA will be recorded after this checkpoint update.
+The standard-mode correction commits are recorded in the PR discussion. The checkpoint update itself is committed; see the current PR head and verification status in the latest PR discussion comment.
