@@ -135,3 +135,8 @@ Corrected:
 - Added policy tests for local/private Kokoro acceptance and public/empty endpoint rejection, plus scene wardrobe inheritance.
 
 **Verification boundary:** source and test files were re-fetched and inspected. These tests are authored but unexecuted. No Kokoro server runtime, voice sample, presenter frame render, full video, or MP4 visual/audio acceptance is claimed. The exact current head is recorded in the latest PR discussion after this checkpoint commit.
+
+
+### Builder self-review follow-up — freelancer wardrobe cue coverage
+
+A source-level check caught that the original `freelance` word-boundary pattern did not match `freelancer` or `freelancers`. Expanded the smart/business wardrobe cue to match all three forms. A focused Python regex check confirmed those forms match; this is not a substitute for the repository integration test.
