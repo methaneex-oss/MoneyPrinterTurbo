@@ -283,3 +283,18 @@ The generic `.github/workflows/ci.yml` pull-request trigger and Docker E2E pull-
 Extended `test_generate_script_fails_closed_when_evidence_trace_cannot_be_saved` to assert that `product_research.json` remains present and parseable with the resolved identity after the mandatory trace write fails. This distinguishes the intended fail-closed script-generation behavior from accidental loss of the research artifact needed to diagnose/recover the task.
 
 The regression remains authored, not executed.
+
+
+## Builder correction — publishing metadata inherits script evidence boundaries (2026-12-05)
+
+Review of the existing YouTube Shorts/social metadata path found two issues:
+- The metadata prompt asked for engaging copy but did not explicitly forbid introducing factual claims, prices, plan limits, features, rankings, comparisons or results absent from the approved narration.
+- Narration pause tags could be passed into the metadata prompt and potentially leak into the generated title/caption fallback.
+
+Corrected:
+
+- Social metadata generation now strips pause tags before prompt construction and fallback generation.
+- The prompt requires titles, captions and hashtags to remain within the factual claims explicitly supported by the supplied script; it forbids unsupported superlatives, urgency and first-person experience.
+- Added tests for the factual boundary and pause-tag removal, including normalized whitespace.
+
+This is a prompt-level guardrail, not semantic verification of generated metadata. The metadata remains subject to operator review/editing before publishing. Tests authored, not executed.
