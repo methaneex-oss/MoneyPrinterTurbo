@@ -1303,14 +1303,21 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
         seen_files.add(local_file)
 
     if additions:
-        task_artifacts.patch_script_data(
+        saved = task_artifacts.patch_script_data(
             task_id,
             material_sources=existing_sources + additions,
         )
-        logger.info(
-            "attached operator-approved official visuals to scene timeline: "
-            f"task_id={task_id}, count={len(additions)}"
-        )
+        if not saved:
+            logger.warning(
+                "skip newly rendered official visuals because scene provenance "
+                f"could not be persisted: task_id={task_id}"
+            )
+            rendered_paths = []
+        else:
+            logger.info(
+                "attached operator-approved official visuals to scene timeline: "
+                f"task_id={task_id}, count={len(additions)}"
+            )
     return list(downloaded_videos or []) + rendered_paths
 
 
