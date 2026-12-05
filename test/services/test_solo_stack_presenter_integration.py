@@ -66,6 +66,15 @@ class TestPresenterStoryBeatSelection(unittest.TestCase):
             3,
         )
 
+    def test_neutral_scene_inherits_episode_wardrobe(self):
+        episode = plan_performance(
+            "This helps freelancers manage clients and pricing.",
+            "Business software for freelancers",
+        )
+        scene = plan_scene_performance("Hook", 0, episode)
+        self.assertEqual(episode["wardrobe"], "smart")
+        self.assertEqual(scene["wardrobe"], "smart")
+
     def test_presenter_scene_selection_handles_one_or_two_available_scenes(self):
         one = [SimpleNamespace(source_file_path="/media/one.mp4")]
         two = [
