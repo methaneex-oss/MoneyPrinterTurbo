@@ -127,6 +127,34 @@ class TestTaskService(unittest.TestCase):
         render_image.assert_not_called()
         self.assertEqual(result, ["stock.mp4"])
 
+    def test_approved_official_visual_can_supply_local_material_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            rendered_path = Path(directory) / "official-only.mp4"
+            rendered_path.write_bytes(b"rendered-clip")
+            params = VideoParams(
+                video_subject="AI software",
+                video_source="local",
+                video_materials=[],
+            )
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.video,
+                    "render_image_zoom_video",
+                    return_value=str(rendered_path),
+                ),
+            ):
+                result = tm.get_video_materials(
+                    "official-only-task",
+                    params,
+                    ["Pricing"],
+                    audio_duration=10,
+                )
+
+        self.assertEqual(result, [str(rendered_path)])
+
     def test_pipeline_blocks_paid_video_source_before_script_generation(self):
         params = VideoParams(
             video_subject="AI software",
