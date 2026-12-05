@@ -1,4 +1,6 @@
 import unittest
+import hashlib
+import json
 import os
 import shutil
 import sys
@@ -12,7 +14,7 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from app.services import task as tm
-from app.models.schema import MaterialInfo, VideoParams
+from app.models.schema import MaterialInfo, VideoParams, VideoTermsParams
 from app.services.state import MemoryState, RedisState
 from app.utils import utils
 
@@ -34,6 +36,433 @@ class TestTaskService(unittest.TestCase):
     def tearDown(self):
         with tm._cross_post_registry_lock:
             tm._cross_post_futures.clear()
+
+    def _write_operator_approved_visual_task(self, directory):
+        task_root = Path(directory)
+        image_path = task_root / "solo_stack_assets" / "official.png"
+        image_path.parent.mkdir(parents=True)
+        image_bytes = b"approved-official-visual"
+        image_path.write_bytes(image_bytes)
+        (task_root / "script.json").write_text(
+            json.dumps({
+                "expected_visual_scenes": ["Pricing", "Features"],
+                "material_sources": [{
+                    "provider": "pexels",
+                    "local_file": "stock.mp4",
+                    "search_term": "Features",
+                }],
+            }),
+            encoding="utf-8",
+        )
+        (task_root / "product_research.json").write_text(
+            json.dumps({
+                "official_visual_assets": [{
+                    "download_status": "downloaded_for_review",
+                    "local_path": "solo_stack_assets/official.png",
+                    "content_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                    "rights_status": "user_attested",
+                    "rights_basis": "user_owned",
+                    "rights_reference": "operator confirmed ownership",
+                    "rights_eligible_for_auto_use": False,
+                    "visual_authenticity_status": "user_attested_against_source",
+                    "selected_for_manual_timeline_review": True,
+                    "scene_label": "Pricing",
+                    "visual_review": {
+                        "status": "user_attested",
+                        "authenticity_confirmed": True,
+                        "approved_for_current_render": True,
+                        "automatic_timeline_insertion": False,
+                        "scene_label": "Pricing",
+                        "content_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                        "rights_basis": "user_owned",
+                        "rights_reference": "operator confirmed ownership",
+                        "reviewed_at": "2026-12-05T10:00:00Z",
+                    },
+                }]
+            }),
+            encoding="utf-8",
+        )
+        return image_path
+
+    def test_operator_approved_visual_is_rendered_and_mapped_to_exact_scene(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            rendered_path = Path(directory) / "official-scene.mp4"
+            rendered_path.write_bytes(b"rendered-clip")
+            params = VideoParams(
+                video_subject="AI software",
+                video_clip_duration=4,
+                image_motion="zoom",
+            )
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.video,
+                    "render_image_zoom_video",
+                    return_value=str(rendered_path),
+                ) as render_image,
+            ):
+                result = tm._append_operator_approved_official_visuals(
+                    "approved-visual-task", ["stock.mp4"], params
+                )
+                groups = tm._get_material_source_groups(
+                    "approved-visual-task", result
+                )
+                script_data = json.loads(
+                    (Path(directory) / "script.json").read_text(encoding="utf-8")
+                )
+
+        render_image.assert_called_once()
+        self.assertEqual(result, [str(rendered_path), "stock.mp4"])
+        self.assertEqual(groups[str(rendered_path)], "Pricing")
+        self.assertEqual(groups["stock.mp4"], "Features")
+        self.assertEqual(
+            script_data["material_sources"][0]["timeline_approval"],
+            "operator_approved_manual",
+        )
+
+    def test_changed_or_unapproved_visual_is_never_rendered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            image_path = self._write_operator_approved_visual_task(directory)
+            image_path.write_bytes(b"changed-after-approval")
+            params = VideoParams(video_subject="AI software")
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(tm.video, "render_image_zoom_video") as render_image,
+            ):
+                result = tm._append_operator_approved_official_visuals(
+                    "changed-visual-task", ["stock.mp4"], params
+                )
+
+        render_image.assert_not_called()
+        self.assertEqual(result, ["stock.mp4"])
+
+    def test_approval_added_after_material_boundary_is_not_used_in_current_render(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            report_path = Path(directory) / "product_research.json"
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            report["official_visual_assets"][0]["visual_review"][
+                "approved_for_current_render"
+            ] = False
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            params = VideoParams(video_subject="AI software")
+
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(tm.video, "render_image_zoom_video") as render_image,
+            ):
+                snapshot = tm._snapshot_operator_approved_official_visuals(
+                    "approval-boundary-task"
+                )
+
+                # Approval arrives after the material-preparation boundary.
+                report["official_visual_assets"][0]["visual_review"][
+                    "approved_for_current_render"
+                ] = True
+                report_path.write_text(json.dumps(report), encoding="utf-8")
+
+                result = tm._append_operator_approved_official_visuals(
+                    "approval-boundary-task",
+                    ["stock.mp4"],
+                    params,
+                    approval_snapshot=snapshot,
+                )
+                persisted_snapshot = json.loads(
+                    (
+                        Path(directory)
+                        / "official_visual_approval_snapshot.json"
+                    ).read_text(encoding="utf-8")
+                )
+
+        render_image.assert_not_called()
+        self.assertEqual(result, ["stock.mp4"])
+        self.assertFalse(
+            persisted_snapshot["assets"][0]["visual_review"][
+                "approved_for_current_render"
+            ]
+        )
+        self.assertIn("captured_at_unix", persisted_snapshot)
+
+    def test_approval_snapshot_persistence_failure_aborts_material_boundary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            with (
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.tempfile,
+                    "mkstemp",
+                    side_effect=OSError("disk full"),
+                ),
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError, "could not persist the official-visual approval snapshot"
+                ):
+                    tm._snapshot_operator_approved_official_visuals(
+                        "approval-snapshot-write-failure"
+                    )
+
+    def test_local_uploads_are_distributed_across_script_scenes_in_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "script.json").write_text(
+                json.dumps({
+                    "expected_visual_scenes": [
+                        "Hook", "Problem", "Feature", "Verdict", "CTA"
+                    ],
+                    "material_sources": [],
+                }),
+                encoding="utf-8",
+            )
+            local_materials = [
+                type("LocalMaterial", (), {
+                    "provider": "local",
+                    "url": str(Path(directory) / f"clip-{index}.mp4"),
+                    "duration": 4,
+                    "source_info": (
+                        {"search_term": "Operator-selected scene"}
+                        if index == 1 else {}
+                    ),
+                })()
+                for index in range(3)
+            ]
+            with (
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(tm.material, "_persist_material_sources") as persist,
+            ):
+                tm._append_local_material_source_records(
+                    "local-scene-assignment", local_materials
+                )
+
+        records = persist.call_args.args[1]
+        self.assertEqual(
+            [record["search_term"] for record in records],
+            ["Hook", "Operator-selected scene", "CTA"],
+        )
+        self.assertEqual(
+            records[0]["scene_assignment"],
+            "ordered_upload_distribution",
+        )
+        self.assertNotIn("scene_assignment", records[1])
+        self.assertEqual(
+            records[2]["scene_assignment"],
+            "ordered_upload_distribution",
+        )
+
+    def test_approved_official_visual_can_supply_local_material_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            rendered_path = Path(directory) / "official-only.mp4"
+            rendered_path.write_bytes(b"rendered-clip")
+            params = VideoParams(
+                video_subject="AI software",
+                video_source="local",
+                video_materials=[],
+            )
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.video,
+                    "render_image_zoom_video",
+                    return_value=str(rendered_path),
+                ),
+            ):
+                result = tm.get_video_materials(
+                    "official-only-task",
+                    params,
+                    ["Pricing"],
+                    audio_duration=10,
+                )
+                # The task pipeline invokes the attachment step once more after
+                # get_video_materials returns. The second pass must reuse the
+                # already rendered task-local clip instead of encoding it again.
+                repeated = tm._append_operator_approved_official_visuals(
+                    "official-only-task", result, params
+                )
+
+        render_image.assert_called_once()
+        self.assertEqual(result, [str(rendered_path)])
+        self.assertEqual(repeated, result)
+
+    def test_tampered_cached_official_visual_clip_is_rerendered_and_rehashed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            rendered_path = Path(directory) / "official-scene.mp4"
+            rendered_path.write_bytes(b"rendered-clip")
+            params = VideoParams(
+                video_subject="AI software",
+                video_clip_duration=4,
+                image_motion="zoom",
+            )
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.video,
+                    "render_image_zoom_video",
+                    return_value=str(rendered_path),
+                ) as render_image,
+            ):
+                first = tm._append_operator_approved_official_visuals(
+                    "tampered-rendered-visual", [], params
+                )
+                self.assertEqual(first, [str(rendered_path)])
+
+                rendered_path.write_bytes(b"tampered-rendered-clip")
+
+                def restore_rendered_clip(*args, **kwargs):
+                    rendered_path.write_bytes(b"rendered-clip-restored")
+                    return str(rendered_path)
+
+                render_image.side_effect = restore_rendered_clip
+                second = tm._append_operator_approved_official_visuals(
+                    "tampered-rendered-visual", [], params
+                )
+                script_data = json.loads(
+                    (Path(directory) / "script.json").read_text(encoding="utf-8")
+                )
+
+        self.assertEqual(second, [str(rendered_path)])
+        self.assertEqual(render_image.call_count, 2)
+        record = next(
+            item for item in script_data["material_sources"]
+            if item.get("provider") == "official_visual_review"
+        )
+        self.assertEqual(
+            record["rendered_sha256"],
+            hashlib.sha256(b"rendered-clip-restored").hexdigest(),
+        )
+
+    def test_official_visual_is_not_inserted_when_scene_provenance_cannot_be_saved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            rendered_path = Path(directory) / "not-inserted.mp4"
+            rendered_path.write_bytes(b"rendered-clip")
+            params = VideoParams(video_subject="AI software")
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.video,
+                    "render_image_zoom_video",
+                    return_value=str(rendered_path),
+                ),
+                patch.object(
+                    tm.task_artifacts,
+                    "patch_script_data",
+                    return_value=False,
+                ),
+            ):
+                result = tm._append_operator_approved_official_visuals(
+                    "provenance-save-failure", ["stock.mp4"], params
+                )
+
+        self.assertEqual(result, ["stock.mp4"])
+
+    def test_pipeline_blocks_paid_video_source_before_script_generation(self):
+        params = VideoParams(
+            video_subject="AI software",
+            video_source="wavespeed",
+            voice_name="en-US-AriaNeural-Female",
+        )
+        with (
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
+            patch.object(tm.sm.state, "update_task"),
+            patch.object(tm.generation_progress, "stage"),
+            patch.object(tm, "_mark_task_failed", return_value={"failed_stage": "preflight"}) as fail,
+            patch.object(tm, "generate_script") as generate_script,
+        ):
+            result = tm._run_pipeline("blocked-paid-video-source", params)
+
+        self.assertEqual(result["failed_stage"], "preflight")
+        self.assertIn("free-only policy", fail.call_args.args[2])
+        generate_script.assert_not_called()
+
+    def test_pipeline_blocks_paid_background_music_before_render(self):
+        params = VideoParams(
+            video_subject="AI software",
+            video_source="free_multi",
+            voice_name="en-US-AriaNeural-Female",
+            bgm_type="elevenlabs",
+        )
+        with (
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
+            patch.object(tm.sm.state, "update_task"),
+            patch.object(tm.generation_progress, "stage"),
+            patch.object(tm, "_mark_task_failed", return_value={"failed_stage": "preflight"}) as fail,
+            patch.object(tm, "generate_script") as generate_script,
+        ):
+            result = tm._run_pipeline("blocked-paid-music", params)
+
+        self.assertEqual(result["failed_stage"], "preflight")
+        self.assertIn("blocks paid AI music", fail.call_args.args[2])
+        generate_script.assert_not_called()
+
+    def test_pipeline_blocks_paid_tts_voice_before_synthesis(self):
+        params = VideoParams(
+            video_subject="AI software",
+            video_source="free_multi",
+            voice_name="elevenlabs:Rachel",
+        )
+        with (
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
+            patch.object(tm.sm.state, "update_task"),
+            patch.object(tm.generation_progress, "stage"),
+            patch.object(tm, "_mark_task_failed", return_value={"failed_stage": "preflight"}) as fail,
+            patch.object(tm, "generate_script") as generate_script,
+        ):
+            result = tm._run_pipeline("blocked-paid-tts", params)
+
+        self.assertEqual(result["failed_stage"], "preflight")
+        self.assertIn("free-only policy", fail.call_args.args[2])
+        generate_script.assert_not_called()
+
+    def test_solo_stack_defaults_to_script_matched_visuals_and_english_voice(self):
+        params = VideoParams(video_subject="Solo Stack")
+        self.assertTrue(params.match_materials_to_script)
+        self.assertTrue(VideoTermsParams().match_materials_to_script)
+        self.assertEqual(params.voice_name, "en-US-AriaNeural-Female")
+
+    def test_free_multi_combines_user_recordings_with_stock_broll(self):
+        local_item = MaterialInfo(
+            provider="local",
+            url="/storage/local_videos/screen-recording.mp4",
+            duration=30,
+            source_info={
+                "license_name": "User-owned or permission-confirmed material",
+                "rights_status": "user_confirmed",
+                "rights_eligible_for_auto_use": True,
+            },
+        )
+        params = VideoParams(
+            video_subject="AI software walkthrough",
+            video_source="free_multi",
+            video_materials=[local_item],
+        )
+        with (
+            patch.object(tm.video, "preprocess_video", return_value=[local_item]) as preprocess,
+            patch.object(tm.material, "download_videos", return_value=["stock-broll.mp4"]) as download,
+            patch.object(tm, "_append_local_material_source_records") as persist_local,
+        ):
+            result = tm.get_video_materials(
+                "solo-stack-mixed-media",
+                params,
+                ["AI software dashboard"],
+                30,
+            )
+
+        self.assertEqual(
+            result,
+            ["/storage/local_videos/screen-recording.mp4", "stock-broll.mp4"],
+        )
+        preprocess.assert_called_once()
+        download.assert_called_once()
+        persist_local.assert_called_once_with(
+            "solo-stack-mixed-media", [local_item]
+        )
 
     def test_is_task_busy_covers_generation_and_cross_posting(self):
         """删除入口必须同时识别视频生成和跨平台发布的活跃状态。"""
@@ -71,24 +500,234 @@ class TestTaskService(unittest.TestCase):
             video_subject="咖啡",
             video_script="",
             video_language="zh-CN",
-            paragraph_number=2,
+            paragraph_number=4,
             video_script_prompt="语气轻松",
             custom_system_prompt="Only write short narration.",
         )
 
-        with patch.object(
-            tm.llm, "generate_script", return_value="生成的文案"
-        ) as generate:
-            result = tm.generate_script("task-id", params)
+        research = MagicMock()
+        research.identity.status = "resolved"
+        research.to_dict.return_value = {
+            "status": "research_ready",
+            "query": "咖啡",
+            "identity": {"status": "resolved"},
+        }
+        research.to_prompt_context.return_value = "Official evidence: source and checked date."
+        research.checked_at = "2026-12-04T22:00:00Z"
+        research.pricing_claims = [
+            tm.product_research.EvidenceClaim(
+                "pricing",
+                "Coffee Pro costs $20 per month.",
+                ["$20"],
+                "Pro",
+                "https://coffee.example/pricing",
+                "2026-12-04T22:00:00Z",
+                "official_pricing",
+            )
+        ]
+        research.plan_limit_claims = []
+        research.feature_claims = []
+        research.topic_claims = []
+        research_service = MagicMock()
+        research_service.research_product.return_value = research
 
-        self.assertEqual(result, "生成的文案")
+        with (
+            tempfile.TemporaryDirectory() as task_directory,
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
+            patch.dict(os.environ, {"SOLO_STACK_RESEARCH_ENABLED": "1"}),
+            patch.object(tm.utils, "task_dir", return_value=task_directory),
+            patch.object(
+                tm.product_research,
+                "ProductResearchService",
+                return_value=research_service,
+            ),
+            patch.object(
+                tm.llm, "generate_script", return_value="Coffee Pro costs $20 per month."
+            ) as generate,
+        ):
+            result = tm.generate_script("task-id", params)
+            report_path = Path(task_directory) / "product_research.json"
+            self.assertTrue(report_path.is_file())
+            trace_path = Path(task_directory) / "script_evidence_trace.json"
+            self.assertTrue(trace_path.is_file())
+            trace = json.loads(trace_path.read_text(encoding="utf-8"))
+            self.assertEqual(trace["candidate_count"], 1)
+            self.assertEqual(
+                trace["paragraphs"][0]["candidate_claims"][0]["claim_id"],
+                research.pricing_claims[0].claim_id,
+            )
+
+        self.assertEqual(result, "Coffee Pro costs $20 per month.")
+        research_service.download_official_visuals.assert_called_once_with(
+            research, Path(task_directory)
+        )
         generate.assert_called_once_with(
             video_subject="咖啡",
             language="zh-CN",
-            paragraph_number=2,
+            paragraph_number=4,
             video_script_prompt="语气轻松",
             custom_system_prompt="Only write short narration.",
+            research_context="Official evidence: source and checked date.",
         )
+
+    def test_generate_script_fails_closed_when_evidence_trace_cannot_be_saved(self):
+        params = VideoParams(video_subject="Coffee", video_script="")
+        research = MagicMock()
+        research.identity.status = "resolved"
+        research.status = "research_ready"
+        research.to_dict.return_value = {
+            "status": "research_ready",
+            "query": "Coffee",
+            "identity": {"status": "resolved"},
+        }
+        research.to_prompt_context.return_value = "Official evidence context."
+        research.checked_at = "2026-12-05T00:00:00Z"
+        research.pricing_claims = []
+        research.plan_limit_claims = []
+        research.feature_claims = []
+        research.topic_claims = []
+        research_service = MagicMock()
+        research_service.research_product.return_value = research
+        original_write_text = Path.write_text
+
+        def fail_trace_write(path, data, *args, **kwargs):
+            if path.name == "script_evidence_trace.json":
+                raise OSError("simulated trace storage failure")
+            return original_write_text(path, data, *args, **kwargs)
+
+        with (
+            tempfile.TemporaryDirectory() as task_directory,
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
+            patch.dict(os.environ, {"SOLO_STACK_RESEARCH_ENABLED": "1"}),
+            patch.object(tm.utils, "task_dir", return_value=task_directory),
+            patch.object(
+                tm.product_research,
+                "ProductResearchService",
+                return_value=research_service,
+            ),
+            patch.object(
+                tm.llm, "generate_script", return_value="Coffee is a useful tool."
+            ) as generate,
+            patch.object(Path, "write_text", autospec=True, side_effect=fail_trace_write),
+            patch.object(tm, "_mark_task_failed", return_value=None) as fail,
+        ):
+            result = tm.generate_script("trace-write-failure", params)
+            # The research report is retained as diagnostic context even though
+            # the mandatory script-to-evidence trace could not be persisted.
+            research_report_path = Path(task_directory) / "product_research.json"
+            self.assertTrue(research_report_path.is_file())
+            saved_report = json.loads(
+                research_report_path.read_text(encoding="utf-8")
+            )
+            self.assertEqual(saved_report["identity"]["status"], "resolved")
+
+        self.assertIsNone(result)
+        generate.assert_called_once()
+        fail.assert_called_once()
+        self.assertEqual(fail.call_args.args[1], "research_trace")
+        self.assertIn("audit artifact", fail.call_args.args[2])
+        self.assertEqual(
+            fail.call_args.kwargs["details"],
+            {"research_report": "product_research.json"},
+        )
+
+    def test_pipeline_preserves_specific_script_generation_failure_stage(self):
+        state = MemoryState()
+        params = VideoParams(video_subject="Coffee")
+
+        def fail_with_trace_error(task_id, _params):
+            tm._mark_task_failed(task_id, "research_trace", "trace artifact unavailable")
+            return None
+
+        with (
+            patch.object(tm.sm, "state", state),
+            patch.object(tm, "generate_script", side_effect=fail_with_trace_error),
+        ):
+            result = tm.start("trace-stage-preservation", params, stop_at="script")
+
+        self.assertEqual(result["state"], tm.const.TASK_STATE_FAILED)
+        self.assertEqual(result["failed_stage"], "research_trace")
+        self.assertEqual(result["error"], "trace artifact unavailable")
+
+    def test_generate_script_preserves_ordinary_mpt_when_solo_stack_mode_is_off(self):
+        params = VideoParams(video_subject="Coffee")
+        with (
+            patch.dict(tm.config.app, {"solo_stack_mode": False}),
+            patch.dict(os.environ, {"SOLO_STACK_RESEARCH_ENABLED": "1"}),
+            patch.object(tm.product_research, "ProductResearchService") as research,
+            patch.object(tm.llm, "generate_script", return_value="Ordinary script.") as generate,
+        ):
+            result = tm.generate_script("ordinary-mpt-task", params)
+
+        self.assertEqual(result, "Ordinary script.")
+        research.assert_not_called()
+        self.assertEqual(generate.call_args.kwargs["research_context"], "")
+
+    def test_generate_script_falls_back_to_broad_topic_research(self):
+        params = VideoParams(video_subject="AI tools for freelancers")
+        product_report = MagicMock()
+        product_report.identity.status = "unresolved"
+        topic_report = MagicMock()
+        topic_report.identity.status = "topic"
+        topic_report.status = "topic_research_ready"
+        topic_report.to_dict.return_value = {
+            "status": "topic_research_ready",
+            "query": "AI tools for freelancers",
+            "identity": {"status": "topic"},
+            "topic_sources": [],
+        }
+        topic_report.to_prompt_context.return_value = "Three independent topic sources."
+
+        research_service = MagicMock()
+        research_service.research_product.return_value = product_report
+        research_service.research_topic.return_value = topic_report
+
+        with (
+            tempfile.TemporaryDirectory() as task_directory,
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
+            patch.dict(os.environ, {"SOLO_STACK_RESEARCH_ENABLED": "1"}),
+            patch.object(tm.utils, "task_dir", return_value=task_directory),
+            patch.object(
+                tm.product_research,
+                "ProductResearchService",
+                return_value=research_service,
+            ),
+            patch.object(tm.llm, "generate_script", return_value="Topic script.") as generate,
+        ):
+            result = tm.generate_script("topic-task", params)
+
+        self.assertEqual(result, "Topic script.")
+        research_service.research_topic.assert_called_once_with("AI tools for freelancers")
+        self.assertEqual(generate.call_args.kwargs["research_context"], "Three independent topic sources.")
+
+    def test_generate_script_stops_when_product_identity_is_ambiguous(self):
+        params = VideoParams(video_subject="Acme")
+        research = MagicMock()
+        research.identity.status = "ambiguous"
+        research.to_dict.return_value = {
+            "status": "identity_unresolved",
+            "query": "Acme",
+            "identity": {"status": "ambiguous"},
+        }
+
+        with (
+            tempfile.TemporaryDirectory() as task_directory,
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
+            patch.dict(os.environ, {"SOLO_STACK_RESEARCH_ENABLED": "1"}),
+            patch.object(tm.utils, "task_dir", return_value=task_directory),
+            patch.object(
+                tm.product_research,
+                "ProductResearchService",
+                return_value=MagicMock(research_product=MagicMock(return_value=research)),
+            ),
+            patch.object(tm, "_mark_task_failed", return_value=None) as fail,
+            patch.object(tm.llm, "generate_script") as generate,
+        ):
+            result = tm.generate_script("ambiguous-product", params)
+
+        self.assertIsNone(result)
+        self.assertEqual(fail.call_args.args[1], "research")
+        generate.assert_not_called()
 
     def test_generate_final_videos_forwards_clip_speed_and_fit_mode(self):
         """任务编排层必须把画面速度和适配模式传给视频合成服务。"""
@@ -1916,6 +2555,28 @@ class TestTaskService(unittest.TestCase):
         self.assertEqual(
             failed["cross_post_results"][0]["request_id"], "request-lost"
         )
+
+    def test_start_stops_before_materials_when_requested_subtitles_are_missing(self):
+        params = VideoParams(
+            video_subject="AI software",
+            subtitle_enabled=True,
+        )
+        with (
+            patch.object(tm, "generate_script", return_value="A supplied script."),
+            patch.object(tm, "generate_terms", return_value=["software workflow"]),
+            patch.object(tm, "save_script_data"),
+            patch.object(
+                tm, "generate_audio", return_value=("audio.mp3", 5, object())
+            ),
+            patch.object(tm, "generate_subtitle", return_value=""),
+            patch.object(tm, "get_video_materials") as get_materials,
+            patch.object(tm.sm.state, "update_task"),
+        ):
+            result = tm.start("missing-requested-subtitles", params)
+
+        self.assertEqual(result.get("failed_stage"), "subtitle")
+        self.assertIn("no valid subtitle file", result.get("error", ""))
+        get_materials.assert_not_called()
 
     def test_start_returns_cross_post_scheduling_failure(self):
         """同步调度失败必须同时体现在任务状态和 start() 返回快照中。"""

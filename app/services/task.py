@@ -1,3 +1,4 @@
+import hashlib
 import json
 import math
 import os
@@ -8,6 +9,7 @@ import time
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from functools import partial
 from os import path
+from pathlib import Path
 from uuid import uuid4
 
 from loguru import logger
@@ -28,10 +30,13 @@ from app.services import (
     loomloom,
     material,
     metaso_minimax,
+    product_research,
     muapi,
     ofox,
     render_backend,
     sonilo,
+    solo_stack_director,
+    solo_stack_policy,
     subtitle,
     task_artifacts,
     twelvelabs,
@@ -371,15 +376,85 @@ def _stage_progress_reporter(task_id: str, stage_start: float, stage_end: float)
 
 
 def generate_script(task_id, params):
-    logger.info("\n\n## generating video script")
+    logger.info("\n\n## researching product and generating video script")
+    research_report = None
+    solo_stack_mode = bool(config.app.get("solo_stack_mode", False))
+    research_enabled = os.getenv("SOLO_STACK_RESEARCH_ENABLED", "1").strip().lower()
+    if solo_stack_mode and research_enabled not in {"0", "false", "no", "off"}:
+        try:
+            research_service = product_research.ProductResearchService()
+            research_report = research_service.research_product(params.video_subject)
+            if research_report.identity.status == "unresolved":
+                research_report = research_service.research_topic(params.video_subject)
+            task_directory = Path(utils.task_dir(task_id))
+            task_directory.mkdir(parents=True, exist_ok=True)
+            research_service.download_official_visuals(research_report, task_directory)
+            research_path = task_directory / "product_research.json"
+            research_path.write_text(
+                json.dumps(research_report.to_dict(), ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        except Exception as exc:
+            logger.exception(f"product research failed before script generation: {exc}")
+            _mark_task_failed(
+                task_id,
+                "research",
+                f"Product research could not complete safely ({type(exc).__name__}).",
+            )
+            return None
+
+        if research_report.identity.status == "ambiguous":
+            _mark_task_failed(
+                task_id,
+                "research",
+                "Several possible products matched this name. Confirm the exact product "
+                "or provide its official website; no pricing or features were guessed.",
+                details={"research_report": "product_research.json"},
+            )
+            return None
+        if research_report.status in {
+            "research_failed",
+            "topic_research_failed",
+            "topic_research_partial",
+        }:
+            _mark_task_failed(
+                task_id,
+                "research",
+                "Research coverage is insufficient for a factual script. "
+                "Review the saved research report and retry when authoritative or "
+                "independent sources are available.",
+                details={"research_report": "product_research.json"},
+            )
+            return None
+        if research_report.identity.status not in {"resolved", "topic"}:
+            _mark_task_failed(
+                task_id,
+                "research",
+                "Product or topic identity could not be established safely. "
+                "No pricing or feature claims were guessed.",
+                details={"research_report": "product_research.json"},
+            )
+            return None
+    else:
+        logger.warning(
+            "product research is disabled for this explicitly isolated test run; "
+            "do not use this override for production content"
+        )
+
     video_script = params.video_script.strip()
     if not video_script:
         video_script = llm.generate_script(
             video_subject=params.video_subject,
             language=params.video_language,
-            paragraph_number=params.paragraph_number,
+            paragraph_number=(
+                max(4, params.paragraph_number)
+                if solo_stack_mode else params.paragraph_number
+            ),
             video_script_prompt=params.video_script_prompt,
             custom_system_prompt=params.custom_system_prompt,
+            research_context=(
+                research_report.to_prompt_context() if research_report is not None else ""
+            ),
         )
     else:
         logger.debug(f"video script: \n{video_script}")
@@ -387,6 +462,33 @@ def generate_script(task_id, params):
     if not video_script:
         _mark_task_failed(task_id, "script", "failed to generate video script")
         return None
+
+    if research_report is not None:
+        try:
+            traceability = product_research.build_script_traceability(
+                video_script, research_report
+            )
+            task_directory = Path(utils.task_dir(task_id))
+            task_directory.mkdir(parents=True, exist_ok=True)
+            traceability_path = task_directory / "script_evidence_trace.json"
+            traceability_path.write_text(
+                json.dumps(traceability, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        except Exception as exc:
+            logger.exception(
+                "failed to persist required candidate-only script evidence trace: "
+                f"task_id={task_id}, error={type(exc).__name__}, detail={exc}"
+            )
+            _mark_task_failed(
+                task_id,
+                "research_trace",
+                "The script evidence trace could not be saved. "
+                "The Solo Stack task was stopped rather than continuing without "
+                "its required research-to-script audit artifact.",
+                details={"research_report": "product_research.json"},
+            )
+            return None
 
     return video_script
 
@@ -734,6 +836,87 @@ def generate_subtitle(task_id, params, video_script, sub_maker, audio_file):
         return final_subtitle_path
 
 
+def _ordered_scene_for_local_material(
+    material_index: int,
+    material_count: int,
+    expected_scenes: list[str],
+) -> str:
+    """Distribute local uploads across script-ordered scenes without guessing content."""
+    scenes = [
+        scene.strip()
+        for scene in expected_scenes
+        if isinstance(scene, str) and scene.strip()
+    ]
+    if not scenes or material_count <= 0 or material_index < 0:
+        return ""
+    if material_count == 1:
+        return scenes[0]
+    bounded_index = min(material_index, material_count - 1)
+    scene_index = round(
+        bounded_index * (len(scenes) - 1) / (material_count - 1)
+    )
+    return scenes[scene_index]
+
+
+def _append_local_material_source_records(task_id, local_materials):
+    """Merge user uploads and assign unlabeled clips across script scenes in upload order."""
+    manifest_path = path.join(utils.task_dir(task_id), "script.json")
+    try:
+        with open(manifest_path, encoding="utf-8") as manifest_file:
+            payload = json.load(manifest_file)
+        existing = payload.get("material_sources", []) if isinstance(payload, dict) else []
+        expected_scenes = (
+            payload.get("expected_visual_scenes", [])
+            if isinstance(payload, dict)
+            else []
+        )
+        if not isinstance(existing, list):
+            existing = []
+        if not isinstance(expected_scenes, list):
+            expected_scenes = []
+    except (OSError, ValueError, TypeError):
+        existing = []
+        expected_scenes = []
+
+    merged = list(existing)
+    existing_by_identity = {
+        (record.get("provider"), record.get("local_file")): record
+        for record in merged
+        if isinstance(record, dict)
+    }
+    assigned_count = 0
+    for index, item in enumerate(local_materials):
+        record = material._material_source_record(item, item.url)
+        if not record.get("search_term"):
+            scene_label = _ordered_scene_for_local_material(
+                index, len(local_materials), expected_scenes
+            )
+            if scene_label:
+                record["search_term"] = scene_label
+                record["scene_assignment"] = "ordered_upload_distribution"
+        identity = (record.get("provider"), record.get("local_file"))
+        existing_record = existing_by_identity.get(identity)
+        if existing_record is not None:
+            if not existing_record.get("search_term") and record.get("search_term"):
+                existing_record["search_term"] = record["search_term"]
+                existing_record["scene_assignment"] = record.get(
+                    "scene_assignment", "user_supplied"
+                )
+                if record.get("scene_assignment") == "ordered_upload_distribution":
+                    assigned_count += 1
+            continue
+        merged.append(record)
+        existing_by_identity[identity] = record
+        if record.get("scene_assignment") == "ordered_upload_distribution":
+            assigned_count += 1
+    if assigned_count:
+        logger.info(
+            "assigned unlabeled user uploads across expected narration scenes "
+            f"in upload order: task_id={task_id}, count={assigned_count}"
+        )
+    material._persist_material_sources(task_id, merged)
+
+
 def get_video_materials(
     task_id,
     params,
@@ -742,22 +925,44 @@ def get_video_materials(
     loomloom_video_request: loomloom.LoomLoomConfirmedVideoRequest | None = None,
     jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
     codex_image_context: codex_image.CodexImageContext | None = None,
+    approval_snapshot: dict | None = None,
 ):
-    if params.video_source == "local":
-        logger.info("\n\n## preprocess local materials")
-        materials = video.preprocess_video(
+    if approval_snapshot is None and bool(config.app.get("solo_stack_mode", False)):
+        approval_snapshot = _snapshot_operator_approved_official_visuals(task_id)
+    expected_visual_scenes = list(dict.fromkeys(
+        term.strip() for term in (video_terms or [])
+        if isinstance(term, str) and term.strip()
+    ))
+    if expected_visual_scenes:
+        task_artifacts.patch_script_data(
+            task_id,
+            expected_visual_scenes=expected_visual_scenes,
+        )
+
+    local_materials = []
+    if params.video_source in {"local", "free_multi"} and params.video_materials:
+        logger.info("\n\n## preprocess user-supplied local materials")
+        local_materials = video.preprocess_video(
             materials=params.video_materials,
             clip_duration=params.video_clip_duration,
             image_motion=params.image_motion,
         )
-        if not materials:
+
+    if params.video_source == "local":
+        if not local_materials:
+            reviewed_visuals = _append_operator_approved_official_visuals(
+                task_id, [], params, approval_snapshot=approval_snapshot
+            )
+            if reviewed_visuals:
+                return reviewed_visuals
             _mark_task_failed(
                 task_id,
                 "materials",
                 "no valid local video materials were found",
             )
             return None
-        return [material_info.url for material_info in materials]
+        _append_local_material_source_records(task_id, local_materials)
+        return [material_info.url for material_info in local_materials]
     elif params.video_source == "loomloom":
         if not isinstance(
             loomloom_video_request, loomloom.LoomLoomConfirmedVideoRequest
@@ -959,13 +1164,23 @@ def get_video_materials(
                 details=details,
             )
             return None
-        if not downloaded_videos:
+        if not downloaded_videos and not local_materials:
+            reviewed_visuals = _append_operator_approved_official_visuals(
+                task_id, [], params, approval_snapshot=approval_snapshot
+            )
+            if reviewed_visuals:
+                return reviewed_visuals
             _mark_task_failed(
                 task_id,
                 "materials",
                 f"failed to download video materials from {params.video_source}",
             )
             return None
+        if local_materials:
+            _append_local_material_source_records(task_id, local_materials)
+            downloaded_videos = [
+                material_info.url for material_info in local_materials
+            ] + (downloaded_videos or [])
         return downloaded_videos
 
 
@@ -1010,6 +1225,329 @@ def _record_loomloom_run_reference(
         return updated
 
     return None
+
+
+def _snapshot_operator_approved_official_visuals(task_id):
+    """Freeze the official-visual review state before material preparation begins."""
+    task_root = Path(utils.task_dir(task_id)).resolve()
+    task_root.mkdir(parents=True, exist_ok=True)
+    report_path = task_root / "product_research.json"
+    snapshot_path = task_root / "official_visual_approval_snapshot.json"
+
+    try:
+        with report_path.open("r", encoding="utf-8") as handle:
+            report = json.load(handle)
+    except (OSError, ValueError, TypeError):
+        report = {}
+
+    assets = report.get("official_visual_assets", []) if isinstance(report, dict) else []
+    if not isinstance(assets, list):
+        assets = []
+    snapshot = {
+        "schema_version": 1,
+        "captured_at_unix": time.time(),
+        "assets": [asset for asset in assets if isinstance(asset, dict)],
+    }
+
+    descriptor = None
+    temporary_path = None
+    try:
+        descriptor, temporary_path = tempfile.mkstemp(
+            prefix=".official-visual-approval-",
+            suffix=".tmp",
+            dir=str(task_root),
+        )
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            descriptor = None
+            json.dump(snapshot, handle, ensure_ascii=False, sort_keys=True)
+        os.replace(temporary_path, snapshot_path)
+    except Exception as exc:
+        if descriptor is not None:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+        if temporary_path:
+            try:
+                os.remove(temporary_path)
+            except OSError:
+                pass
+        raise RuntimeError(
+            "could not persist the official-visual approval snapshot before "
+            "material preparation"
+        ) from exc
+
+    logger.info(
+        "captured immutable official-visual approval snapshot before material "
+        f"preparation: task_id={task_id}, assets={len(snapshot['assets'])}"
+    )
+    return snapshot
+
+
+def _append_operator_approved_official_visuals(
+    task_id,
+    downloaded_videos,
+    params,
+    *,
+    approval_snapshot=None,
+):
+    """Render only assets approved in the immutable pre-material snapshot."""
+    if not bool(config.app.get("solo_stack_mode", False)):
+        return downloaded_videos
+    if approval_snapshot is None:
+        approval_snapshot = _snapshot_operator_approved_official_visuals(task_id)
+    if not isinstance(approval_snapshot, dict):
+        return downloaded_videos
+
+    task_root = Path(utils.task_dir(task_id)).resolve()
+    script_path = task_root / "script.json"
+    try:
+        with script_path.open("r", encoding="utf-8") as handle:
+            script_data = json.load(handle)
+    except (OSError, ValueError, TypeError) as exc:
+        logger.info(
+            "no scene metadata for reviewed official visuals: "
+            f"task_id={task_id}, reason={type(exc).__name__}"
+        )
+        return downloaded_videos
+
+    if not isinstance(script_data, dict):
+        return downloaded_videos
+    assets = approval_snapshot.get("assets", [])
+    expected_scenes = script_data.get("expected_visual_scenes", [])
+    existing_sources = script_data.get("material_sources", [])
+    if not isinstance(assets, list) or not isinstance(expected_scenes, list):
+        return downloaded_videos
+    if not isinstance(existing_sources, list):
+        existing_sources = []
+
+    additions = []
+    rendered_paths = []
+    seen_files = {
+        str(record.get("local_file"))
+        for record in existing_sources
+        if isinstance(record, dict) and record.get("local_file")
+    }
+    # A local-material fallback can attach the approved visual inside
+    # get_video_materials(), then the task pipeline calls this function again.
+    # Reuse a previously rendered, task-local clip only when its source digest,
+    # scene, duration and motion settings all match this render.
+    existing_rendered_visuals = {}
+    existing_sources_changed = False
+    requested_duration = int(params.video_clip_duration)
+    requested_motion = getattr(params.image_motion, "value", params.image_motion)
+    for record in existing_sources:
+        if not isinstance(record, dict) or record.get("provider") != "official_visual_review":
+            continue
+        local_file = record.get("local_file")
+        if (
+            not isinstance(local_file, str)
+            or not local_file
+            or Path(local_file).name != local_file
+            or "/" in local_file
+            or "\\" in local_file
+            or record.get("duration") != requested_duration
+            or record.get("image_motion") != requested_motion
+        ):
+            continue
+        existing_clip = (task_root / local_file).resolve()
+        if task_root not in existing_clip.parents or not existing_clip.is_file():
+            continue
+        try:
+            rendered_digest = hashlib.sha256(existing_clip.read_bytes()).hexdigest()
+        except OSError:
+            continue
+        if rendered_digest != record.get("rendered_sha256"):
+            continue
+        key = (
+            record.get("content_sha256"),
+            record.get("scene_label"),
+            requested_duration,
+            requested_motion,
+        )
+        existing_rendered_visuals[key] = str(existing_clip)
+
+    for asset_index, asset in enumerate(assets):
+        if not isinstance(asset, dict):
+            continue
+        review = asset.get("visual_review")
+        if (
+            asset.get("rights_status") != "user_attested"
+            or not asset.get("selected_for_manual_timeline_review")
+            or not isinstance(review, dict)
+            or review.get("status") != "user_attested"
+            or review.get("approved_for_current_render") is not True
+            or review.get("authenticity_confirmed") is not True
+            or review.get("automatic_timeline_insertion") is not False
+            or review.get("scene_label") != asset.get("scene_label")
+            or asset.get("visual_authenticity_status") != "user_attested_against_source"
+            or asset.get("rights_eligible_for_auto_use") is not False
+            or not isinstance(asset.get("rights_basis"), str)
+            or asset.get("rights_basis") not in {
+                "user_owned",
+                "permission_granted",
+                "public_domain",
+                "license_allows_commercial_reuse",
+            }
+            or not isinstance(asset.get("rights_reference"), str)
+            or not asset.get("rights_reference").strip()
+            or review.get("rights_basis") != asset.get("rights_basis")
+            or review.get("rights_reference") != asset.get("rights_reference")
+        ):
+            continue
+
+        scene_label = asset.get("scene_label")
+        if not isinstance(scene_label, str) or scene_label not in expected_scenes:
+            logger.warning(
+                "skip operator-approved official visual with invalid scene mapping: "
+                f"task_id={task_id}, asset_index={asset_index}"
+            )
+            continue
+        relative_path = asset.get("local_path")
+        if not isinstance(relative_path, str) or not relative_path:
+            continue
+        image_path = (task_root / relative_path).resolve()
+        if task_root not in image_path.parents or not image_path.is_file():
+            logger.warning(
+                "skip operator-approved official visual outside task directory: "
+                f"task_id={task_id}, asset_index={asset_index}"
+            )
+            continue
+        try:
+            digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        except OSError as exc:
+            logger.warning(
+                "cannot re-read operator-approved official visual: "
+                f"task_id={task_id}, asset_index={asset_index}, "
+                f"error={type(exc).__name__}"
+            )
+            continue
+        if digest != asset.get("content_sha256") or digest != review.get("content_sha256"):
+            logger.warning(
+                "skip changed official visual after review: "
+                f"task_id={task_id}, asset_index={asset_index}"
+            )
+            continue
+
+        existing_render = existing_rendered_visuals.get(
+            (digest, scene_label, requested_duration, requested_motion)
+        )
+        if existing_render:
+            if existing_render not in (downloaded_videos or []) and existing_render not in rendered_paths:
+                rendered_paths.append(existing_render)
+            continue
+
+        try:
+            rendered_path = video.render_image_zoom_video(
+                str(image_path),
+                clip_duration=params.video_clip_duration,
+                image_motion=params.image_motion,
+            )
+        except Exception as exc:
+            logger.warning(
+                "failed to render operator-approved official visual: "
+                f"task_id={task_id}, asset_index={asset_index}, "
+                f"error={type(exc).__name__}"
+            )
+            continue
+
+        if not isinstance(rendered_path, str) or not os.path.isfile(rendered_path):
+            logger.warning(
+                "official visual renderer returned no file: "
+                f"task_id={task_id}, asset_index={asset_index}"
+            )
+            continue
+        try:
+            rendered_digest = hashlib.sha256(Path(rendered_path).read_bytes()).hexdigest()
+        except OSError as exc:
+            logger.warning(
+                "cannot verify rendered official visual: "
+                f"task_id={task_id}, asset_index={asset_index}, "
+                f"error={type(exc).__name__}"
+            )
+            continue
+        local_file = path.basename(rendered_path)
+        if local_file in seen_files:
+            matching_record = next(
+                (
+                    record for record in existing_sources
+                    if isinstance(record, dict)
+                    and record.get("provider") == "official_visual_review"
+                    and record.get("local_file") == local_file
+                    and record.get("content_sha256") == digest
+                    and record.get("scene_label") == scene_label
+                    and record.get("duration") == requested_duration
+                    and record.get("image_motion") == requested_motion
+                ),
+                None,
+            )
+            if matching_record is None:
+                logger.warning(
+                    "skip official visual whose rendered basename collides with "
+                    f"an unrelated material: task_id={task_id}, asset_index={asset_index}"
+                )
+                continue
+            if matching_record.get("rendered_sha256") != rendered_digest:
+                matching_record["rendered_sha256"] = rendered_digest
+                existing_sources_changed = True
+            if rendered_path not in (downloaded_videos or []) and rendered_path not in rendered_paths:
+                rendered_paths.append(rendered_path)
+            continue
+        rendered_paths.append(rendered_path)
+        additions.append({
+            "provider": "official_visual_review",
+            "local_file": local_file,
+            "duration": requested_duration,
+            "image_motion": requested_motion,
+            "rendered_sha256": rendered_digest,
+            "search_term": scene_label,
+            "source_page_url": asset.get("source_page_url"),
+            "rights_status": "user_attested",
+            "rights_basis": asset.get("rights_basis"),
+            "rights_reference": asset.get("rights_reference"),
+            "content_sha256": digest,
+            "visual_reviewed_at": review.get("reviewed_at"),
+            "timeline_approval": "operator_approved_manual",
+            "scene_label": scene_label,
+        })
+        seen_files.add(local_file)
+
+    if additions or existing_sources_changed:
+        saved = task_artifacts.patch_script_data(
+            task_id,
+            material_sources=existing_sources + additions,
+        )
+        if not saved:
+            logger.warning(
+                "skip newly rendered official visuals because scene provenance "
+                f"could not be persisted: task_id={task_id}"
+            )
+            rendered_paths = []
+        elif additions:
+            logger.info(
+                "attached operator-approved official visuals to scene timeline: "
+                f"task_id={task_id}, count={len(additions)}"
+            )
+    combined_paths = list(downloaded_videos or []) + rendered_paths
+    if params.match_materials_to_script and combined_paths:
+        scene_order = {
+            scene: index
+            for index, scene in enumerate(expected_scenes)
+            if isinstance(scene, str) and scene
+        }
+        scene_groups = _get_material_source_groups(task_id, combined_paths)
+        indexed_paths = list(enumerate(combined_paths))
+        indexed_paths.sort(
+            key=lambda pair: (
+                scene_order.get(
+                    scene_groups.get(pair[1], ""),
+                    len(scene_order),
+                ),
+                pair[0],
+            )
+        )
+        combined_paths = [file_path for _, file_path in indexed_paths]
+    return combined_paths
 
 
 def _get_material_source_groups(task_id: str, video_paths: list[str]) -> dict[str, str]:
@@ -1060,9 +1598,15 @@ def generate_final_videos(
     # common single-video case. The previous batch-only lookup left hashed
     # download filenames as the only available labels, so motion graphics
     # silently skipped meaningful scene headings.
+    # Explicit operator scene assignments remain meaningful in Solo Stack
+    # even when generic stock-material matching is disabled. Preserve the
+    # ordinary local-material behavior when Solo Stack mode is off.
     source_groups = (
         _get_material_source_groups(task_id, downloaded_videos)
-        if (params.match_materials_to_script and params.video_source != "local")
+        if (
+            (params.match_materials_to_script and params.video_source != "local")
+            or bool(config.app.get("solo_stack_mode", False))
+        )
         else {}
     )
     video_music_provider = _VIDEO_MUSIC_PROVIDERS.get(params.bgm_type)
@@ -1099,12 +1643,25 @@ def generate_final_videos(
         # 每条视频占 50% 进度中的一份，合成与最终编码各占一半。片段处理是
         # 合成里最耗时的部分，逐段推进这一半的进度。
         combine_share = 50 / params.video_count / 2
+        presenter_options = {}
+        if (
+            bool(config.app.get("solo_stack_mode", False))
+            and bool(config.app.get("solo_stack_presenter_enabled", True))
+        ):
+            presenter_options = {
+                "solo_stack_presenter_enabled": True,
+                "presenter_direction": solo_stack_director.plan_performance(
+                    video_script, params.video_subject
+                ),
+            }
         _render_backend.combine_videos(
             combined_video_path=combined_video_path,
             video_paths=downloaded_videos,
             audio_file=audio_file,
             video_aspect=params.video_aspect,
             video_fit_mode=params.video_fit_mode,
+            local_video_zoom=params.local_video_zoom,
+            local_video_zoom_amount=params.local_video_zoom_amount,
             video_concat_mode=video_concat_mode,
             video_transition_mode=video_transition_mode,
             max_clip_duration=params.video_clip_duration,
@@ -1114,6 +1671,7 @@ def generate_final_videos(
                 task_id, _progress, _progress + combine_share
             ),
             **batch_options,
+            **presenter_options,
         )
         if allocate_batch_materials:
             selected_sources = list(dict.fromkeys(used_video_paths))
@@ -1737,6 +2295,25 @@ def _run_pipeline(
             task_id, "preflight", f"unsupported video source: {params.video_source!r}"
         )
 
+    if bool(config.app.get("solo_stack_mode", False)):
+        if stop_at in {"materials", "video"}:
+            try:
+                solo_stack_policy.validate_video_source(params.video_source)
+            except ValueError as exc:
+                return _mark_task_failed(task_id, "preflight", str(exc))
+
+        if stop_at in {"audio", "subtitle", "materials", "video"}:
+            try:
+                solo_stack_policy.validate_tts_voice(params.voice_name)
+            except ValueError as exc:
+                return _mark_task_failed(task_id, "preflight", str(exc))
+
+        if stop_at == "video":
+            try:
+                solo_stack_policy.validate_bgm_source(params.bgm_type)
+            except ValueError as exc:
+                return _mark_task_failed(task_id, "preflight", str(exc))
+
     if stop_at in {"materials", "video"} and params.video_source == "aigei" and not aigei.api_key():
         error = aigei.AigeiError("key_required")
         return _mark_task_failed(
@@ -2017,6 +2594,14 @@ def _run_pipeline(
         task_id, params, video_script, sub_maker, audio_file
     )
 
+    if params.subtitle_enabled and not subtitle_path:
+        return _mark_task_failed(
+            task_id,
+            "subtitle",
+            "subtitles are enabled but no valid subtitle file was generated; "
+            "check the subtitle provider and narration timeline",
+        )
+
     if stop_at == "subtitle":
         if not subtitle_path:
             return _mark_task_failed(
@@ -2034,8 +2619,15 @@ def _run_pipeline(
 
     sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=40)
 
+    # 5. Freeze operator approvals before exposing the material-preparation stage.
+    # Reviews submitted after this boundary apply to a later task run, not this render.
+    approval_snapshot = (
+        _snapshot_operator_approved_official_visuals(task_id)
+        if bool(config.app.get("solo_stack_mode", False))
+        else None
+    )
     generation_progress.stage("materials")
-    # 5. Get video materials
+    # 6. Get video materials using that same immutable approval snapshot.
     downloaded_videos = get_video_materials(
         task_id,
         params,
@@ -2046,6 +2638,13 @@ def _run_pipeline(
            if codex_image_context is not None else {}),
         **({"jalapeno_video_endpoint": jalapeno_video_endpoint}
            if jalapeno_video_endpoint is not None else {}),
+        approval_snapshot=approval_snapshot,
+    )
+    downloaded_videos = _append_operator_approved_official_visuals(
+        task_id,
+        downloaded_videos,
+        params,
+        approval_snapshot=approval_snapshot,
     )
     if not downloaded_videos:
         return _mark_task_failed(

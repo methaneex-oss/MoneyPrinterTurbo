@@ -17,6 +17,7 @@ from loguru import logger
 from moviepy import (
     ImageClip,
     VideoFileClip,
+    VideoClip,
 )
 
 # add project root to python path
@@ -606,6 +607,22 @@ class TestVideoService(unittest.TestCase):
         finally:
             if os.path.exists(safe_img_path):
                 os.remove(safe_img_path)
+
+    def test_smooth_zoom_video_clip_preserves_canvas_and_changes_frames(self):
+        frame = np.zeros((64, 64, 3), dtype=np.uint8)
+        frame[:8, :, :] = 255
+        frame[:, :8, :] = 255
+        source = VideoClip(lambda _time: frame.copy(), duration=1).with_fps(5)
+        zoomed = vd._smooth_zoom_video_clip(source, 0.1)
+        try:
+            self.assertEqual(zoomed.size, source.size)
+            self.assertAlmostEqual(zoomed.duration, source.duration)
+            first = zoomed.get_frame(0)
+            last = zoomed.get_frame(1)
+            self.assertFalse(np.array_equal(first, last))
+        finally:
+            zoomed.close()
+            source.close()
 
     def test_image_zoom_renders_keep_distinct_clip_durations(self):
         """Two tasks must not overwrite one image render with another duration."""

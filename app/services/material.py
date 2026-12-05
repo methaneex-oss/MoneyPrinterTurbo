@@ -1,12 +1,14 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from datetime import datetime, timezone
 from functools import partial
 import io
 import math
 import operator
 import os
 import random
+import re
 import tempfile
 import threading
 import time
@@ -161,6 +163,34 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
         "local_file": Path(local_path).name,
         "duration": int(item.duration),
     }
+
+    # Persist a strict allowlist of source/licensing metadata. Cached or
+    # externally constructed MaterialInfo objects are not trusted wholesale.
+    for field in ("license_name", "attribution_text", "rights_status", "license_restrictions"):
+        value = source.get(field)
+        if isinstance(value, str) and value.strip():
+            record[field] = value.strip()[:2000]
+    license_url = _safe_public_url(source.get("license_url"))
+    if license_url:
+        record["license_url"] = license_url
+    if isinstance(source.get("attribution_required"), bool):
+        record["attribution_required"] = source["attribution_required"]
+    restrictions = source.get("license_restrictions")
+    if isinstance(restrictions, list):
+        record["license_restrictions"] = [
+            str(value)[:80]
+            for value in restrictions
+            if isinstance(value, str) and value.strip()
+        ]
+    if isinstance(source.get("third_party_rights_review_required"), bool):
+        record["third_party_rights_review_required"] = source[
+            "third_party_rights_review_required"
+        ]
+    if isinstance(source.get("rights_eligible_for_auto_use"), bool):
+        record["rights_eligible_for_auto_use"] = source["rights_eligible_for_auto_use"]
+    source_retrieved_at = source.get("source_retrieved_at")
+    if isinstance(source_retrieved_at, str) and source_retrieved_at.strip():
+        record["source_retrieved_at"] = source_retrieved_at.strip()[:80]
 
     search_term = source.get("search_term")
     asset_id = source.get("asset_id")
@@ -522,6 +552,12 @@ def search_videos_pexels(
                 item.provider = "pexels"
                 item.url = video_url
                 item.duration = duration
+                creator_value = v.get("user") or {}
+                creator_name = (
+                    creator_value.get("name", "")
+                    if isinstance(creator_value, dict)
+                    else str(creator_value or "")
+                )
                 item.source_info = {
                     "provider": "pexels",
                     "search_term": search_term,
@@ -529,6 +565,16 @@ def search_videos_pexels(
                         str(v.get("id")) if v.get("id") is not None else None
                     ),
                     "source_page": _safe_public_url(v.get("url")),
+                    "license_name": "Pexels License",
+                    "license_url": "https://www.pexels.com/license/",
+                    "attribution_required": False,
+                    "attribution_text": (
+                        f"Video by {creator_name or 'Pexels contributor'} via Pexels"
+                    ),
+                    "rights_status": "provider_license_reference",
+                    "rights_eligible_for_auto_use": True,
+                    "third_party_rights_review_required": True,
+                    "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     "creator": _creator_info(v.get("user")),
                     "rendition": {
                         "id": (
@@ -682,6 +728,20 @@ def search_videos_pixabay(
                             str(v.get("id")) if v.get("id") is not None else None
                         ),
                         "source_page": _safe_public_url(v.get("pageURL")),
+                        "license_name": "Pixabay Content License",
+                        "license_url": "https://pixabay.com/service/license-summary/",
+                        "attribution_required": False,
+                        "attribution_text": (
+                            f"Video by {str(v.get('user') or 'Pixabay contributor')} via Pixabay"
+                        ),
+                        "rights_status": "provider_license_reference",
+                        "rights_eligible_for_auto_use": True,
+                        "third_party_rights_review_required": True,
+                        "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        # Preserve Pixabay's descriptive tags as evidence for
+                        # narration-scene matching; untagged providers are not
+                        # assigned fabricated relevance metadata.
+                        "tags": str(v.get("tags") or ""),
                         "creator": _creator_info(
                             {
                                 "id": v.get("user_id"),
@@ -738,13 +798,16 @@ def search_videos_coverr(
         "page_size": 20,
         "urls": "true",
         "sort": "popular",
+        # Solo Stack only accepts free stock assets; exclude premium and AI-generated
+        # library items rather than relying on API-key tier defaults.
+        "filter": "is_premium:false,is_ai_generated:false",
     }
     # 服务端方向筛选可以直接从完整搜索结果中返回目标素材，避免先取热门结果再
     # 本地过滤导致竖屏候选为空。方形素材没有对应布尔条件，继续依赖本地宽高校验。
     if aspect == VideoAspect.portrait:
-        params["filter"] = "is_vertical:true"
+        params["filter"] += ",is_vertical:true"
     elif aspect == VideoAspect.landscape:
-        params["filter"] = "is_vertical:false"
+        params["filter"] += ",is_vertical:false"
     query_url = f"https://api.coverr.co/videos?{urlencode(params)}"
     logger.info(f"searching videos on coverr: term={search_term!r}")
 
@@ -796,11 +859,28 @@ def search_videos_coverr(
             item.provider = "coverr"
             item.url = mp4_download_url
             item.duration = duration
+            creator_value = v.get("creator") or v.get("author") or {}
+            creator_name = (
+                creator_value.get("name", "")
+                if isinstance(creator_value, dict)
+                else str(creator_value or "")
+            )
             item.source_info = {
                 "provider": "coverr",
                 "search_term": search_term,
                 "asset_id": str(video_id),
                 "source_page": _safe_public_url(v.get("canonical_url") or v.get("url")),
+                "license_name": "Coverr Stock Library License",
+                "license_url": "https://coverr.co/license",
+                # Coverr's free API Demo tier requires crediting Coverr and the creator.
+                "attribution_required": True,
+                "attribution_text": (
+                    f"Video by {creator_name or 'Coverr contributor'} on Coverr"
+                ),
+                "rights_status": "provider_license_reference_attribution_required",
+                "rights_eligible_for_auto_use": True,
+                "third_party_rights_review_required": True,
+                "source_retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "creator": _creator_info(v.get("creator") or v.get("author")),
                 "rendition": {
                     "id": "mp4_download",
@@ -3802,6 +3882,30 @@ def _download_videos_metaso_minimax_on_demand(
     return video_paths
 
 
+def _material_tag_relevance(search_term: str, item: MaterialInfo) -> float | None:
+    """Return lexical scene/tag coverage, or None when a provider has no tags."""
+    source_info = item.source_info if isinstance(item.source_info, dict) else {}
+    raw_tags = source_info.get("tags")
+    if not isinstance(raw_tags, str) or not raw_tags.strip():
+        return None
+
+    stop_words = {
+        "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
+        "in", "into", "is", "it", "of", "on", "or", "the", "to", "with",
+    }
+    query_terms = {
+        token for token in re.findall(r"[a-z0-9]+", str(search_term).casefold())
+        if len(token) > 1 and token not in stop_words
+    }
+    tag_terms = {
+        token for token in re.findall(r"[a-z0-9]+", raw_tags.casefold())
+        if len(token) > 1 and token not in stop_words
+    }
+    if not query_terms or not tag_terms:
+        return None
+    return len(query_terms & tag_terms) / len(query_terms)
+
+
 def _download_videos_by_script_order(
     task_id: str,
     search_terms: List[str],
@@ -3835,6 +3939,28 @@ def _download_videos_by_script_order(
         minimum_duration=max_clip_duration,
         video_aspect=video_aspect,
     ):
+        # When a provider exposes descriptive tags, reject candidates with zero
+        # lexical evidence for this scene. Providers without tags retain their
+        # native search order because no local relevance evidence is available.
+        scored_items = [
+            (_material_tag_relevance(search_term, item), item)
+            for item in video_items
+        ]
+        if any(score is not None for score, _item in scored_items):
+            relevant_items = [
+                (score, item) for score, item in scored_items
+                if score is not None and score > 0
+            ]
+            if not relevant_items:
+                logger.warning(
+                    "discarding stock results with no tag overlap for script scene: "
+                    f"{search_term!r}"
+                )
+                video_items = []
+            else:
+                relevant_items.sort(key=lambda pair: pair[0], reverse=True)
+                video_items = [item for _score, item in relevant_items]
+
         # A topic the script returns to gets the same search results again. Dedupe
         # only within one term, so the repeated term keeps its slot on the timeline;
         # candidates another term already took are skipped when a round is built.

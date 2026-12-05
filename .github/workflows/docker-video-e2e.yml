@@ -39,7 +39,7 @@ jobs:
       - name: Check out exact commit
         uses: actions/checkout@v4
 
-      - name: Validate Colab notebook code and provider configuration
+      - name: Validate Colab initializer and independent-runtime contract
         run: |
           python3 - <<'PY'
           import json
@@ -51,21 +51,43 @@ jobs:
               for index, cell in enumerate(notebook.get("cells", []))
               if cell.get("cell_type") == "code"
           ]
+          if not code_cells:
+              raise SystemExit("Colab initializer has no executable setup cells")
           for index, source in code_cells:
               compile(source, f"MoneyPrinterTurbo.ipynb:cell-{index}", "exec")
-          cell_sources = {
-              index: source for index, source in code_cells
-          }
-          if 'saved_app_config = saved_config.get("app", {})' not in cell_sources.get(4, ""):
-              raise SystemExit("Colab preflight must read provider credentials from [app]")
-          if 'app_config.get("openrouter_api_key", "")' not in cell_sources.get(8, ""):
-              raise SystemExit("Colab generation must read the OpenRouter key from [app]")
-          if '"--match-materials-to-script"' not in cell_sources.get(8, ""):
-              raise SystemExit("Colab generation must enable script-matched materials for final scene QA")
-          if 'scene_qa = qa_checks.get("final_scene_timeline", {})' not in cell_sources.get(10, ""):
-              raise SystemExit("Colab artifact inspection must require the final scene QA report")
-          print(f"Validated {len(code_cells)} executable Colab code cells and provider config paths.")
+          all_source = "\\n".join(source for _, source in code_cells)
+          required = (
+              "drive.mount",
+              '["uv", "sync"',
+              "free_only_preflight_passed",
+              'app_settings["solo_stack_mode"] = True',
+              'app_settings["solo_stack_presenter_enabled"] = True',
+              "faster-whisper-base",
+              "handoff_manifest.json",
+              "docker-compose.solo-stack.yml",
+              '"production_ui_started": False',
+              '"production_jobs_started": False',
+              '"ngrok_started": False',
+          )
+          missing = [item for item in required if item not in all_source]
+          if missing:
+              raise SystemExit(f"Colab initialization contract is incomplete: {missing}")
+          forbidden = (
+              "streamlit run",
+              "ngrok.connect",
+              "cli.py",
+              "scripts/ci_video_e2e.py",
+              "generation_result =",
+              "VIDEO_SOURCE_MODE",
+          )
+          present = [item for item in forbidden if item in all_source]
+          if present:
+              raise SystemExit(f"Colab notebook must not launch production or render jobs: {present}")
+          print(f"Validated {len(code_cells)} Colab initialization code cells.")
           PY
+
+      - name: Validate independent production Compose configuration
+        run: docker compose -f docker-compose.solo-stack.yml config --quiet
 
       - name: Build production Docker image
         run: |
@@ -76,17 +98,19 @@ jobs:
             --tag solo-stack-video-e2e:${{ github.sha }} \
             .
 
-      - name: Compile application and run visual pipeline regression tests
+      - name: Compile application and run Solo Stack regression tests
         run: |
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m compileall -q app cli.py main.py webui scripts
-          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_task_source_registry.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_solo_stack_policy.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_product_research.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_llm.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_task.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_solo_stack_presenter_integration.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_material.py' -v
-          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_material_openai_image.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_visual_verifier.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_video_qa.py' -v
           docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_web_media_discovery.py' -v
-          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_video_timeline.py' -v
-          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_visual_timeline.py' -v
+          docker run --rm --entrypoint python solo-stack-video-e2e:${{ github.sha }} -m unittest discover -s test/services -p 'test_combine_clip_isolation.py' -v
 
       - name: Generate an actual narrated and subtitled 9:16 MP4 in Docker
         run: |

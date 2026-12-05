@@ -3,11 +3,45 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.config import config
-from app.models.schema import VideoAspect
+from app.models.schema import MaterialInfo, VideoAspect
 from app.services import web_media_discovery as discovery
 
 
 class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
+    def test_license_metadata_flags_restrictive_terms_for_review(self):
+        self.assertEqual(
+            discovery._license_restrictions("CC BY-NC-SA 4.0"),
+            ["noncommercial", "share_alike"],
+        )
+        self.assertEqual(
+            discovery._license_restrictions("CC BY-ND 4.0"),
+            ["no_derivatives"],
+        )
+        self.assertEqual(
+            discovery._license_rights_status(
+                "CC BY-NC 4.0",
+                "https://creativecommons.org/licenses/by-nc/4.0/",
+            ),
+            "license_restrictions_require_review",
+        )
+        self.assertEqual(
+            discovery._license_rights_status("", ""),
+            "rights_review_required",
+        )
+        self.assertTrue(
+            discovery._attribution_required(
+                "license metadata",
+                "https://creativecommons.org/licenses/by/4.0/",
+            )
+        )
+        self.assertEqual(
+            discovery._license_restrictions(
+                "unknown license",
+                "https://creativecommons.org/licenses/by-nc/4.0/",
+            ),
+            ["noncommercial"],
+        )
+
     def test_duration_parser(self):
         self.assertEqual(discovery._duration_seconds("0:00:12.500"), 12.5)
         self.assertEqual(discovery._duration_seconds("1:02:03"), 3723)
@@ -26,7 +60,12 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
                             "url": "https://upload.wikimedia.org/example.mp4",
                             "width": 720,
                             "height": 1280,
-                            "extmetadata": {"Duration": {"value": "0:00:12.000"}},
+                            "extmetadata": {
+                                "Duration": {"value": "0:00:12.000"},
+                                "LicenseShortName": {"value": "CC BY 4.0"},
+                                "LicenseUrl": {"value": "https://creativecommons.org/licenses/by/4.0/"},
+                                "Artist": {"value": "Example Author"},
+                            },
                         }],
                     }
                 }
@@ -45,6 +84,37 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         self.assertEqual(results[0].provider, "wikimedia_commons")
         self.assertEqual(results[0].duration, 12.0)
         self.assertIn("commons.wikimedia.org/wiki/File:", results[0].source_info["source_page"])
+        self.assertEqual(results[0].source_info["license_name"], "CC BY 4.0")
+        self.assertEqual(
+            results[0].source_info["license_url"],
+            "https://creativecommons.org/licenses/by/4.0/",
+        )
+        self.assertTrue(results[0].source_info["attribution_required"])
+        self.assertEqual(results[0].source_info["attribution_text"], "Example Author")
+        self.assertTrue(results[0].source_info["rights_eligible_for_auto_use"])
+
+    def test_authorized_web_search_excludes_assets_without_clear_license(self):
+        licensed = MaterialInfo(
+            provider="internet_archive",
+            url="https://archive.org/download/sample/video.mp4",
+            duration=12,
+            source_info={"rights_eligible_for_auto_use": True},
+        )
+        unlicensed = MaterialInfo(
+            provider="wikimedia_commons",
+            url="https://upload.wikimedia.org/example.mp4",
+            duration=12,
+            source_info={"rights_eligible_for_auto_use": False},
+        )
+        with (
+            patch.object(discovery, "search_videos_wikimedia_commons", return_value=[unlicensed]),
+            patch.object(discovery, "search_videos_internet_archive", return_value=[licensed]),
+            patch.object(discovery, "search_videos_official_pages", return_value=[unlicensed]),
+        ):
+            results = discovery.search_authorized_web_videos(
+                "product demo", 5, VideoAspect.portrait
+            )
+        self.assertEqual(results, [licensed])
 
     def test_commons_api_rejects_nonvideo_and_wrong_aspect(self):
         payload = {
@@ -85,7 +155,11 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         )
         metadata_response = SimpleNamespace(
             json=lambda: {
-                "metadata": {"creator": "Archive creator"},
+                "metadata": {
+                    "creator": "Archive creator",
+                    "license": "Creative Commons Attribution 4.0",
+                    "licenseurl": "https://creativecommons.org/licenses/by/4.0/",
+                },
                 "files": [
                     {"name": "demo.mp4", "length": "12.5", "width": "720", "height": "1280"},
                     {"name": "private.mp4", "length": "12", "width": "720", "height": "1280", "private": "true"},
@@ -105,6 +179,15 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         self.assertEqual(results[0].duration, 12)
         self.assertEqual(results[0].source_info["rendition"], {"width": 720, "height": 1280})
         self.assertEqual(get.call_count, 2)
+        self.assertEqual(
+            results[0].source_info["license_url"],
+            "https://creativecommons.org/licenses/by/4.0/",
+        )
+        self.assertEqual(
+            results[0].source_info["license_name"],
+            "Creative Commons Attribution 4.0",
+        )
+        self.assertTrue(results[0].source_info["rights_eligible_for_auto_use"])
 
     def test_official_page_extracts_only_allowlisted_direct_mp4(self):
         config.app["official_media_pages"] = ["https://product.example/demo"]
@@ -133,6 +216,8 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].url, "https://product.example/assets/demo.mp4")
         self.assertEqual(results[0].provider, "official_product_page")
+        self.assertEqual(results[0].source_info["rights_status"], "rights_review_required")
+        self.assertFalse(results[0].source_info["rights_eligible_for_auto_use"])
 
 
 

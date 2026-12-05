@@ -14,7 +14,7 @@ _CONFIG_BASE = {
     "upload_post_enabled": True,
     "upload_post_api_key": "test-key",
     "upload_post_username": "testuser",
-    "upload_post_platforms": ["tiktok", "instagram", "youtube"],
+    "upload_post_platforms": ["youtube", "instagram"],
     "upload_post_auto_upload": True,
     "upload_post_youtube_privacy_status": "unlisted",
 }
@@ -379,12 +379,12 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
 
     @patch("app.services.upload_post.config.app", {
         **_CONFIG_BASE,
-        "upload_post_platforms": ["tiktok", "instagram"],
+        "upload_post_platforms": ["instagram"],
     })
     @patch("app.services.upload_post.os.path.exists", return_value=True)
     @patch("builtins.open", mock_open(read_data=b"fake"))
     @patch("app.services.upload_post.requests.post")
-    def test_tiktok_instagram_sin_youtube_fields(self, mock_post, _exists):
+    def test_instagram_sin_youtube_fields(self, mock_post, _exists):
         mock_post.return_value = _mock_response()
         svc = UploadPostService()
         svc.upload_video("/fake/v.mp4", "T")
@@ -396,7 +396,7 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
 
     @patch("app.services.upload_post.config.app", {
         **_CONFIG_BASE,
-        "upload_post_platforms": ["tiktok"],
+        "upload_post_platforms": ["instagram"],
     })
     @patch("app.services.upload_post.os.path.exists", return_value=True)
     @patch("builtins.open", mock_open(read_data=b"fake"))
@@ -408,6 +408,19 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
 
         data = mock_post.call_args[1]["data"]
         self.assertFalse(_has_key(data, "youtube_title"))
+
+    @patch("app.services.upload_post.config.app", {
+        **_CONFIG_BASE,
+        "solo_stack_mode": True,
+        "upload_post_platforms": ["tiktok"],
+    })
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("app.services.upload_post.requests.post")
+    def test_tiktok_is_blocked_before_upload_request(self, mock_post, _exists):
+        result = UploadPostService().upload_video("/fake/v.mp4", "T")
+        self.assertFalse(result["success"])
+        self.assertIn("YouTube and Instagram only", result["error"])
+        mock_post.assert_not_called()
 
     @patch("app.services.upload_post.config.app", _CONFIG_BASE)
     @patch("app.services.upload_post.os.path.exists", return_value=True)
@@ -423,7 +436,7 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
 
         data = mock_post.call_args[1]["data"]
         platforms = _get_all(data, "platform[]")
-        self.assertIn("tiktok", platforms)
+        self.assertNotIn("tiktok", platforms)
         self.assertIn("instagram", platforms)
         self.assertIn("youtube", platforms)
 
@@ -452,7 +465,7 @@ class TestUploadPostServiceDynamicConfig(unittest.TestCase):
             test_app_config["upload_post_auto_upload"] = True
             test_app_config["upload_post_api_key"] = "test-key"
             test_app_config["upload_post_username"] = "test-user"
-            test_app_config["upload_post_platforms"] = ["tiktok", "instagram"]
+            test_app_config["upload_post_platforms"] = ["youtube", "instagram"]
             
             self.assertTrue(service.enabled)
             self.assertTrue(service.auto_upload)

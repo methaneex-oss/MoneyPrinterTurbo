@@ -8,6 +8,7 @@ on:
       - main
       - feat/solo-stack-presenter-free-motion-graphics
       - feat/solo-stack-scene-relevance
+      - feat/solo-stack-verified-production-v1-20261204
 
 jobs:
   tests:

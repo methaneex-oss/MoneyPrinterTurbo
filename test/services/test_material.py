@@ -64,6 +64,56 @@ class TestMaterialTlsVerification(unittest.TestCase):
         config.proxy.clear()
         config.proxy.update(self.original_proxy_config)
 
+    def test_material_tag_relevance_scores_and_rejects_unrelated_stock(self):
+        relevant = SimpleNamespace(
+            source_info={"tags": "software developer coding laptop"}
+        )
+        unrelated = SimpleNamespace(
+            source_info={"tags": "water dam river landscape"}
+        )
+        untagged = SimpleNamespace(source_info={})
+
+        self.assertGreater(
+            material._material_tag_relevance(
+                "software developer coding assistant", relevant
+            ),
+            0,
+        )
+        self.assertEqual(
+            material._material_tag_relevance(
+                "software developer coding assistant", unrelated
+            ),
+            0,
+        )
+        self.assertIsNone(
+            material._material_tag_relevance(
+                "software developer coding assistant", untagged
+            )
+        )
+
+    def test_material_source_record_preserves_license_provenance(self):
+        item = MaterialInfo(
+            provider="coverr",
+            duration=12,
+            source_info={
+                "provider": "coverr",
+                "source_page": "https://coverr.co/video/demo",
+                "license_name": "Coverr Stock Library License",
+                "license_url": "https://coverr.co/license",
+                "attribution_required": True,
+                "attribution_text": "Video by Example Creator on Coverr",
+                "rights_status": "provider_license_reference_attribution_required",
+                "third_party_rights_review_required": True,
+                "source_retrieved_at": "2026-12-04T12:00:00+00:00",
+            },
+        )
+        record = material._material_source_record(item, "/tmp/demo.mp4")
+        self.assertEqual(record["license_name"], "Coverr Stock Library License")
+        self.assertEqual(record["license_url"], "https://coverr.co/license")
+        self.assertTrue(record["attribution_required"])
+        self.assertTrue(record["third_party_rights_review_required"])
+        self.assertEqual(record["local_file"], "demo.mp4")
+
     def test_search_pexels_uses_tls_verification_by_default(self):
         """
         默认路径必须开启 TLS 校验，避免素材 API key 和返回的素材 URL
@@ -113,6 +163,18 @@ class TestMaterialTlsVerification(unittest.TestCase):
             "https://www.pexels.com/@creator/",
         )
         self.assertEqual(results[0].source_info["rendition"]["id"], "987")
+        self.assertEqual(results[0].source_info["license_name"], "Pexels License")
+        self.assertEqual(results[0].source_info["license_url"], "https://www.pexels.com/license/")
+        self.assertFalse(results[0].source_info["attribution_required"])
+        self.assertTrue(results[0].source_info["third_party_rights_review_required"])
+        self.assertTrue(results[0].source_info["rights_eligible_for_auto_use"])
+        self.assertEqual(results[0].source_info["license_name"], "Pexels License")
+        self.assertEqual(
+            results[0].source_info["license_url"],
+            "https://www.pexels.com/license/",
+        )
+        self.assertFalse(results[0].source_info["attribution_required"])
+        self.assertTrue(results[0].source_info["source_retrieved_at"])
 
     def test_search_pexels_skips_malformed_entries_without_losing_good_videos(self):
         config.app["pexels_api_keys"] = ["pexels-key"]
@@ -191,6 +253,9 @@ class TestMaterialTlsVerification(unittest.TestCase):
                     {
                         "id": 2,
                         "duration": 8,
+                        "pageURL": "https://pixabay.com/videos/example-2/",
+                        "user": "Pixabay Creator",
+                        "tags": "cat pet animal",
                         "videos": {
                             "large": {
                                 "width": 1080,
@@ -210,6 +275,10 @@ class TestMaterialTlsVerification(unittest.TestCase):
             [item.url for item in results],
             ["https://example.com/pixabay-good.mp4"],
         )
+        self.assertEqual(results[0].source_info["tags"], "cat pet animal")
+        self.assertEqual(results[0].source_info["license_name"], "Pixabay Content License")
+        self.assertTrue(results[0].source_info["rights_eligible_for_auto_use"])
+        self.assertTrue(results[0].source_info["third_party_rights_review_required"])
 
     def test_search_coverr_skips_malformed_hit_without_losing_good_video(self):
         config.app["coverr_api_keys"] = ["coverr-key"]
@@ -421,7 +490,9 @@ class TestMaterialTlsVerification(unittest.TestCase):
         self.assertIn("/v1/videos/search?", pexels_url)
         self.assertIn("orientation=portrait", pexels_url)
         self.assertIn("page_size=20", coverr_url)
-        self.assertIn("filter=is_vertical%3Atrue", coverr_url)
+        self.assertIn("is_premium%3Afalse", coverr_url)
+        self.assertIn("is_ai_generated%3Afalse", coverr_url)
+        self.assertIn("is_vertical%3Atrue", coverr_url)
         for results in (pexels_results, pixabay_results, coverr_results):
             self.assertEqual(
                 [item.url for item in results],
@@ -485,8 +556,8 @@ class TestMaterialTlsVerification(unittest.TestCase):
         config.proxy.clear()
         fake_response = SimpleNamespace(json=lambda: {"hits": []})
         cases = (
-            (material.VideoAspect.portrait, "filter=is_vertical%3Atrue"),
-            (material.VideoAspect.landscape, "filter=is_vertical%3Afalse"),
+            (material.VideoAspect.portrait, "is_vertical%3Atrue"),
+            (material.VideoAspect.landscape, "is_vertical%3Afalse"),
             (material.VideoAspect.square, None),
         )
 
@@ -1981,6 +2052,11 @@ class TestCoverrProvider(unittest.TestCase):
             item.source_info["creator"]["profile_page"],
             "https://coverr.co/creators/example",
         )
+        self.assertEqual(item.source_info["license_name"], "Coverr Stock Library License")
+        self.assertEqual(item.source_info["license_url"], "https://coverr.co/license")
+        self.assertTrue(item.source_info["attribution_required"])
+        self.assertIn("Coverr Creator", item.source_info["attribution_text"])
+        self.assertTrue(item.source_info["third_party_rights_review_required"])
         # Bearer auth + TLS verify on by default
         self.assertEqual(
             get.call_args.kwargs["headers"]["Authorization"], "Bearer coverr-key"

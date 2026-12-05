@@ -59,6 +59,7 @@ from app.services import (
     infistar_video,
     jalapeno_video,
     ofox,
+    solo_stack_policy,
     subtitle,
     useapi,
     video,
@@ -138,9 +139,7 @@ VOICE_MODE_NONE = "none"
 LOOMLOOM_MAX_POLL_FAILURES = 5
 AIGEI_WEBUI_UTM = "utm_source=webui&utm_medium=sponsorship&utm_campaign=moneyprinterturbo"
 # WebUI 按素材能力分组展示视频来源，但底层仍保存原有 video_source 值。
-# AI 视频组与设置页共用同一业务顺序：合作服务商优先，并按秘塔、OFox、胜算云、
-# 火山引擎、无限星河排列；其余服务随后展示。这样两个入口的顺序一致，同时
-# 不改变 config.toml、历史任务和 API 请求中的字段语义，旧用户无需迁移配置。
+# 普通 MoneyPrinterTurbo 保留原有全部素材来源；Solo Stack 模式只暴露免费素材和本地上传。
 VIDEO_SOURCE_GROUPS = {
     "stock_video": ("free_multi", "pexels", "pixabay", "coverr", "aigei"),
     "ai_video": (
@@ -155,6 +154,12 @@ VIDEO_SOURCE_GROUPS = {
         "useapi",
     ),
     "ai_image": ("openai_image", "codex_image", "useapi_image"),
+    "local": ("local",),
+}
+SOLO_STACK_VIDEO_SOURCE_GROUPS = {
+    "stock_video": ("free_multi", "pexels", "pixabay", "coverr"),
+    "ai_video": (),
+    "ai_image": (),
     "local": ("local",),
 }
 # Upload-Post 的 API Key 与发布用户分别在两个页面管理，并且发布用户名称
@@ -642,7 +647,7 @@ def _build_uploaded_file_path(uploaded_file, target_dir, allowed_extensions, pre
     return file_path
 
 
-def _save_uploaded_local_materials(uploaded_files):
+def _save_uploaded_local_materials(uploaded_files, *, rights_confirmed=False):
     """Validate a WebUI material batch and undo earlier files on failure."""
     local_videos_dir = utils.storage_dir("local_videos", create=True)
     materials = []
@@ -658,12 +663,27 @@ def _save_uploaded_local_materials(uploaded_files):
             material_info = MaterialInfo()
             material_info.provider = "local"
             material_info.url = file_path
+            material_info.source_info = {
+                "provider": "local",
+                "license_name": (
+                    "User-owned or permission-confirmed material"
+                    if rights_confirmed
+                    else "User rights confirmation required"
+                ),
+                "rights_status": (
+                    "user_confirmed" if rights_confirmed else "user_confirmation_required"
+                ),
+                "rights_eligible_for_auto_use": bool(rights_confirmed),
+                "attribution_required": False if rights_confirmed else None,
+                "third_party_rights_review_required": True,
+            }
             materials.append(material_info)
             persisted.append(
                 {
                     "provider": material_info.provider,
                     "url": material_info.url,
                     "duration": material_info.duration,
+                    "source_info": material_info.source_info,
                 }
             )
     except Exception:
@@ -1595,7 +1615,7 @@ def _apply_restored_params(params):
     )
 
     # 视频设置。素材上传控件不能由服务端写入，因此本地素材需要用户重新选择。
-    video_source = params.get("video_source") or "pexels"
+    video_source = params.get("video_source") or "free_multi"
     _set_stable_widget_value("video_source_select", video_source)
     _set_stable_widget_value(
         "video_concat_mode_select", params.get("video_concat_mode") or "random"
@@ -2139,6 +2159,487 @@ def _render_generation_activity(task):
         st.caption(tr("Generation Remote Task").format(task_id=activity["remote_id"]))
 
 
+def _render_product_research_report(task_id):
+    """Display the dated, source-backed research record used for the script."""
+    report_path = Path(utils.task_dir(task_id)) / "product_research.json"
+    try:
+        with report_path.open("r", encoding="utf-8") as report_file:
+            report = json.load(report_file)
+    except (OSError, ValueError, TypeError):
+        return
+
+    if not isinstance(report, Mapping):
+        return
+    identity = report.get("identity") or {}
+    if not isinstance(identity, Mapping):
+        identity = {}
+
+    with st.expander("Product research and evidence", expanded=False):
+        status = html.escape(str(report.get("status") or "unknown"))
+        checked_at = html.escape(str(report.get("checked_at") or "unknown"))
+        st.caption(f"Research status: {status} · Checked: {checked_at}")
+        st.caption("Vendor and external-source claims are evidence, not proof of independent testing or endorsement.")
+        official_url = identity.get("official_url")
+        if isinstance(official_url, str) and official_url.startswith(("https://", "http://")):
+            product_name = html.escape(str(identity.get("canonical_name") or report.get("query") or "Unknown"))
+            st.markdown(f"**Product:** {product_name} · [Official website]({official_url})")
+        elif identity.get("status") == "topic":
+            st.info(
+                "Topic research mode: no single product was selected. "
+                "Product-specific prices and plan limits are intentionally unverified."
+            )
+        else:
+            st.warning("Official product identity was not resolved.")
+
+        for label, key in (
+            ("Pricing", "pricing_claims"),
+            ("Plan limits", "plan_limit_claims"),
+            ("Features", "feature_claims"),
+        ):
+            claims = report.get(key, [])
+            if not isinstance(claims, list):
+                continue
+            st.markdown(f"**{label}**")
+            if not claims:
+                st.caption("No claims were extracted from the available pages.")
+                continue
+            for claim in claims:
+                if not isinstance(claim, Mapping):
+                    continue
+                claim_text = html.escape(str(claim.get("claim_text") or ""))
+                claim_status = html.escape(str(claim.get("status") or "unverified"))
+                checked = html.escape(str(claim.get("checked_at") or "unknown"))
+                plan = html.escape(str(claim.get("plan") or "Plan not identified"))
+                st.markdown(f"- **{plan}** — {claim_text}")
+                method = html.escape(str(claim.get("evidence_method") or "visible_text"))
+                source_role = html.escape(str(claim.get("source_role") or "unclassified"))
+                freshness = html.escape(str(claim.get("source_freshness_status") or "unknown"))
+                published = html.escape(str(claim.get("source_published_at") or "unknown"))
+                try:
+                    corroboration = max(1, int(claim.get("corroboration_count") or 1))
+                except (TypeError, ValueError):
+                    corroboration = 1
+                domains = claim.get("corroborating_domains")
+                if not isinstance(domains, list):
+                    domains = []
+                domains_text = ", ".join(
+                    html.escape(str(domain)) for domain in domains if isinstance(domain, str)
+                )
+                currency = html.escape(str(claim.get("currency_code") or claim.get("currency_status") or "not stated"))
+                region = html.escape(str(claim.get("region_context") or "not stated"))
+                claim_metadata = (
+                    f"{claim_status} · method {method} · role {source_role} · "
+                    f"freshness {freshness} · published {published} · checked {checked}"
+                )
+                if label == "Pricing":
+                    claim_metadata += f" · currency {currency} · region {region}"
+                if corroboration > 1:
+                    claim_metadata += f" · exact repeat on {corroboration} domains: {domains_text}"
+                st.caption(claim_metadata)
+                source_url = claim.get("source_url")
+                if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
+                    st.markdown(f"[Source]({source_url})")
+
+        official_sources = report.get("official_sources", [])
+        if isinstance(official_sources, list) and official_sources:
+            st.markdown("**Official product and pricing pages**")
+            for source in official_sources:
+                if not isinstance(source, Mapping):
+                    continue
+                title = html.escape(str(source.get("title") or "Official page"))
+                url = source.get("url")
+                source_type = html.escape(str(source.get("source_type") or "official_product_page"))
+                checked = html.escape(str(source.get("checked_at") or "unknown"))
+                if isinstance(url, str) and url.startswith(("https://", "http://")):
+                    st.markdown(f"- [{title}]({url})")
+                else:
+                    st.markdown(f"- {title}")
+                role = html.escape(str(source.get("source_role") or "unclassified"))
+                freshness = html.escape(str(source.get("freshness_status") or "unknown"))
+                published = html.escape(str(source.get("modified_at") or source.get("published_at") or "unknown"))
+                age_days = source.get("source_age_days")
+                age_label = f" · Age {age_days} days" if isinstance(age_days, int) else ""
+                st.caption(
+                    f"{source_type} · {role} · freshness {freshness} · "
+                    f"published {published}{age_label} · Checked {checked}"
+                )
+
+        visual_scene_options = []
+        try:
+            with (Path(utils.task_dir(task_id)) / "script.json").open(
+                "r", encoding="utf-8"
+            ) as script_file:
+                script_payload = json.load(script_file)
+            expected_scenes = script_payload.get("expected_visual_scenes", [])
+            if isinstance(expected_scenes, list):
+                visual_scene_options = [
+                    str(scene).strip()
+                    for scene in expected_scenes
+                    if isinstance(scene, str) and scene.strip()
+                ]
+        except (OSError, ValueError, TypeError):
+            visual_scene_options = []
+
+        visual_assets = report.get("official_visual_assets", [])
+        if isinstance(visual_assets, list) and visual_assets:
+            st.markdown("**Official visual assets discovered**")
+            for asset_index, asset in enumerate(visual_assets):
+                if not isinstance(asset, Mapping):
+                    continue
+                asset_type = html.escape(str(asset.get("asset_type") or "official_product_visual"))
+                alt = html.escape(str(asset.get("alt") or "Official product visual"))
+                asset_url = asset.get("url")
+                source_page = asset.get("source_page_url")
+                checked = html.escape(str(asset.get("checked_at") or "unknown"))
+                review_status = html.escape(
+                    str(asset.get("verification_status") or "unverified_candidate")
+                )
+                if isinstance(asset_url, str) and asset_url.startswith(("https://", "http://")):
+                    st.markdown(f"- **{asset_type}** — [{alt}]({asset_url})")
+                else:
+                    st.markdown(f"- **{asset_type}** — {alt}")
+                if isinstance(source_page, str) and source_page.startswith(("https://", "http://")):
+                    st.caption(
+                        f"{review_status} · Source page: {source_page} · Checked {checked}"
+                    )
+                download_status = html.escape(str(asset.get("download_status") or "not_downloaded"))
+                rights_status = html.escape(str(asset.get("rights_status") or "unverified"))
+                st.caption(
+                    f"Download: {download_status} · Rights: {rights_status} · "
+                    "Not automatically eligible for use in the video."
+                )
+                local_path = asset.get("local_path")
+                if isinstance(local_path, str) and local_path:
+                    task_root = Path(utils.task_dir(task_id)).resolve()
+                    image_path = (task_root / local_path).resolve()
+                    if task_root in image_path.parents and image_path.is_file():
+                        dimensions = f"{asset.get('width', '?')} × {asset.get('height', '?')}"
+                        st.image(
+                            str(image_path),
+                            caption=f"{asset_type} · {dimensions} · visual candidate; rights must be reviewed",
+                        )
+
+                if asset.get("download_status") == "downloaded_for_review":
+                    st.caption(
+                        "A saved review is an operator attestation, not independent legal clearance. "
+                        "It is used only if saved before the immutable approval snapshot is captured "
+                        "immediately before material preparation; later approvals apply to a later task run."
+                    )
+                    if not visual_scene_options:
+                        st.warning(
+                            "No generated script scene list is available. This image cannot be "
+                            "approved for timeline use until script scene mapping exists."
+                        )
+                        continue
+                    with st.form(key=f"solo_stack_visual_review_{task_id}_{asset_index}"):
+                        rights_basis = st.selectbox(
+                            "Rights basis you are attesting",
+                            options=[
+                                "user_owned",
+                                "permission_granted",
+                                "public_domain",
+                                "license_allows_commercial_reuse",
+                            ],
+                            format_func=lambda value: {
+                                "user_owned": "I own this image",
+                                "permission_granted": "I have permission to use it",
+                                "public_domain": "I verified it is public domain",
+                                "license_allows_commercial_reuse": "The licence permits commercial reuse",
+                            }[value],
+                            key=f"solo_stack_rights_basis_{task_id}_{asset_index}",
+                        )
+                        rights_reference = st.text_input(
+                            "Permission, licence URL or evidence reference (required)",
+                            max_chars=500,
+                            key=f"solo_stack_rights_reference_{task_id}_{asset_index}",
+                        )
+                        scene_label = st.selectbox(
+                            "Assign this visual to a script scene",
+                            options=visual_scene_options,
+                            key=f"solo_stack_scene_{task_id}_{asset_index}",
+                        )
+                        authenticity_confirmed = st.checkbox(
+                            "I compared this downloaded file with the cited source and confirm it is the intended visual",
+                            key=f"solo_stack_authenticity_{task_id}_{asset_index}",
+                        )
+                        approved_for_current_render = st.checkbox(
+                            "Approve this image for insertion into this video's render (manual approval)",
+                            key=f"solo_stack_manual_select_{task_id}_{asset_index}",
+                        )
+                        submitted = st.form_submit_button("Save user attestation")
+                    if submitted:
+                        try:
+                            tm.product_research.record_official_visual_review(
+                                report_path,
+                                asset_index,
+                                rights_basis=rights_basis,
+                                rights_reference=rights_reference,
+                                scene_label=scene_label,
+                                authenticity_confirmed=authenticity_confirmed,
+                                approved_for_current_render=approved_for_current_render,
+                            )
+                        except (OSError, ValueError, json.JSONDecodeError) as exc:
+                            st.error(f"Visual review was not saved: {html.escape(str(exc))}")
+                        else:
+                            st.success(
+                                "Operator approval saved. The image can enter this render only if it "
+                                "was saved before the material-preparation approval snapshot; otherwise it "
+                                "applies to a later task run."
+                            )
+                            st.rerun()
+
+        topic_sources = report.get("topic_sources", [])
+        if isinstance(topic_sources, list) and topic_sources:
+            st.markdown("**Topic research sources**")
+            for source in topic_sources:
+                if not isinstance(source, Mapping):
+                    continue
+                title = html.escape(str(source.get("title") or "Public source"))
+                url = source.get("url")
+                checked = html.escape(str(source.get("checked_at") or "unknown"))
+                if isinstance(url, str) and url.startswith(("https://", "http://")):
+                    st.markdown(f"- [{title}]({url})")
+                else:
+                    st.markdown(f"- {title}")
+                role = html.escape(str(source.get("source_role") or "unclassified"))
+                freshness = html.escape(str(source.get("freshness_status") or "unknown"))
+                published = html.escape(str(source.get("modified_at") or source.get("published_at") or "unknown"))
+                st.caption(
+                    f"{source.get('source_type') or 'secondary_research'} · {role} · "
+                    f"freshness {freshness} · published {published} · Checked {checked}"
+                )
+                excerpt = str(source.get("excerpt") or "").strip()
+                if excerpt:
+                    st.caption(html.escape(excerpt[:500]))
+
+        topic_claims = report.get("topic_claims", [])
+        if isinstance(topic_claims, list) and topic_claims:
+            st.markdown("**Topic context claims**")
+            for claim in topic_claims:
+                if not isinstance(claim, Mapping):
+                    continue
+                claim_text = html.escape(str(claim.get("claim_text") or ""))
+                source_url = claim.get("source_url")
+                claim_status = html.escape(str(claim.get("status") or "unreviewed"))
+                source_role = html.escape(str(claim.get("source_role") or "unclassified"))
+                freshness = html.escape(str(claim.get("source_freshness_status") or "unknown"))
+                published = html.escape(str(claim.get("source_published_at") or "unknown"))
+                try:
+                    corroboration = max(1, int(claim.get("corroboration_count") or 1))
+                except (TypeError, ValueError):
+                    corroboration = 1
+                domains = claim.get("corroborating_domains")
+                if not isinstance(domains, list):
+                    domains = []
+                domains_text = ", ".join(
+                    html.escape(str(domain)) for domain in domains if isinstance(domain, str)
+                )
+                st.markdown(f"- {claim_text}")
+                st.caption(
+                    f"{claim_status} · {source_role} · freshness {freshness} · "
+                    f"published {published} · exact-repeat count {corroboration}"
+                    + (f" · domains {domains_text}" if domains_text else "")
+                )
+                if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
+                    st.markdown(f"[Source]({source_url})")
+
+        trace_path = Path(utils.task_dir(task_id)) / "script_evidence_trace.json"
+        try:
+            trace_bytes = trace_path.read_bytes()
+            trace = json.loads(trace_bytes.decode("utf-8"))
+            current_trace_sha256 = hashlib.sha256(trace_bytes).hexdigest()
+        except (OSError, ValueError, TypeError):
+            trace = None
+            current_trace_sha256 = None
+        if isinstance(trace, Mapping):
+            st.markdown("**Script-to-evidence trace (lexical candidates only)**")
+            interpretation = html.escape(str(trace.get("interpretation") or "Manual review is required."))
+            st.caption(interpretation)
+            paragraphs = trace.get("paragraphs", [])
+            if isinstance(paragraphs, list):
+                for paragraph in paragraphs:
+                    if not isinstance(paragraph, Mapping):
+                        continue
+                    paragraph_index = html.escape(str(paragraph.get("paragraph_index") or "?"))
+                    paragraph_text = str(paragraph.get("paragraph_text") or "")
+                    trace_status = html.escape(str(paragraph.get("trace_status") or "unknown"))
+                    st.markdown(f"**Script paragraph {paragraph_index}**")
+                    st.text(paragraph_text)
+                    candidates = paragraph.get("candidate_claims", [])
+                    if not isinstance(candidates, list) or not candidates:
+                        st.caption(f"{trace_status} · No lexical candidate found; this is not proof of missing evidence.")
+                        continue
+                    for candidate in candidates:
+                        if not isinstance(candidate, Mapping):
+                            continue
+                        claim_id = html.escape(str(candidate.get("claim_id") or "unknown"))
+                        category = html.escape(str(candidate.get("category") or "claim"))
+                        candidate_text = html.escape(str(candidate.get("claim_text") or ""))
+                        review_status = html.escape(str(candidate.get("review_status") or "requires_manual_review"))
+                        matched_terms = candidate.get("matched_terms", [])
+                        if not isinstance(matched_terms, list):
+                            matched_terms = []
+                        terms_text = ", ".join(
+                            html.escape(str(term)) for term in matched_terms if isinstance(term, str)
+                        )
+                        overlap = candidate.get("lexical_overlap")
+                        overlap_label = (
+                            f"{float(overlap):.0%}" if isinstance(overlap, (int, float)) else "unknown"
+                        )
+                        st.caption(
+                            f"{review_status} · {category} · lexical overlap {overlap_label} · "
+                            f"matched terms: {terms_text} · ID {claim_id}"
+                        )
+                        st.markdown(f"- {candidate_text}")
+                        source_url = candidate.get("source_url")
+                        if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
+                            st.markdown(f"[Evidence source]({source_url})")
+
+                        ledger_path = trace_path.with_name("script_evidence_review.json")
+                        try:
+                            with ledger_path.open("r", encoding="utf-8") as ledger_file:
+                                ledger = json.load(ledger_file)
+                        except (OSError, ValueError, TypeError):
+                            ledger = {}
+                        reviews = ledger.get("reviews", []) if isinstance(ledger, Mapping) else []
+                        existing_review = next(
+                            (
+                                item for item in reviews
+                                if isinstance(item, Mapping)
+                                and item.get("paragraph_index") == paragraph.get("paragraph_index")
+                                and item.get("claim_id") == candidate.get("claim_id")
+                                and item.get("trace_sha256") == current_trace_sha256
+                            ),
+                            None,
+                        )
+                        if isinstance(existing_review, Mapping):
+                            st.caption(
+                                "Saved operator assessment: "
+                                + str(existing_review.get("verdict") or "unknown")
+                                + " · "
+                                + str(existing_review.get("reviewed_at") or "time unavailable")
+                            )
+                            st.caption(str(existing_review.get("rationale") or ""))
+
+                        candidate_key = hashlib.sha256(
+                            f"{task_id}:{paragraph.get('paragraph_index')}:{candidate.get('claim_id')}".encode("utf-8")
+                        ).hexdigest()[:16]
+                        with st.form(f"script_evidence_review_{candidate_key}"):
+                            verdict_options = {
+                                "not_reviewed": "Choose an assessment",
+                                "supports_paragraph": "I judge this source supports the paragraph",
+                                "does_not_support": "I judge this source does not support the paragraph",
+                                "requires_script_revision": "I judge the script paragraph needs revision",
+                            }
+                            default_verdict = (
+                                existing_review.get("verdict")
+                                if isinstance(existing_review, Mapping)
+                                and existing_review.get("verdict") in verdict_options
+                                else "not_reviewed"
+                            )
+                            verdict = st.selectbox(
+                                "Operator assessment",
+                                options=list(verdict_options),
+                                index=list(verdict_options).index(default_verdict),
+                                format_func=lambda value: verdict_options[value],
+                                key=f"script_evidence_verdict_{candidate_key}",
+                            )
+                            rationale = st.text_area(
+                                "Review rationale (required)",
+                                value=str(existing_review.get("rationale") or "") if isinstance(existing_review, Mapping) else "",
+                                max_chars=1000,
+                                key=f"script_evidence_rationale_{candidate_key}",
+                            )
+                            submitted = st.form_submit_button("Save evidence assessment")
+                        if submitted:
+                            try:
+                                tm.product_research.record_script_evidence_review(
+                                    trace_path,
+                                    int(paragraph.get("paragraph_index")),
+                                    str(candidate.get("claim_id") or ""),
+                                    verdict=verdict,
+                                    rationale=rationale,
+                                )
+                                st.success("Operator assessment saved. This is an editorial attestation, not automated verification.")
+                            except (OSError, ValueError, TypeError) as exc:
+                                st.error(f"Evidence assessment was not saved: {exc}")
+
+        unverified = report.get("unverified_fields", [])
+        if isinstance(unverified, list) and unverified:
+            st.warning("Unverified fields: " + ", ".join(html.escape(str(item)) for item in unverified))
+        warnings = report.get("warnings", [])
+        if isinstance(warnings, list) and warnings:
+            st.markdown("**Research warnings**")
+            for warning in warnings:
+                st.warning(str(warning))
+
+
+def _render_material_source_provenance(task_id):
+    """Show the source, license reference and attribution for downloaded media."""
+    manifest_path = Path(utils.task_dir(task_id)) / "script.json"
+    try:
+        with manifest_path.open("r", encoding="utf-8") as manifest_file:
+            manifest = json.load(manifest_file)
+    except (OSError, ValueError, TypeError):
+        return
+
+    records = manifest.get("material_sources", []) if isinstance(manifest, dict) else []
+    if not isinstance(records, list) or not records:
+        return
+
+    with st.expander("Media sources and licensing", expanded=False):
+        for index, record in enumerate(records, start=1):
+            if not isinstance(record, Mapping):
+                continue
+            local_file = str(record.get("local_file") or f"Media asset {index}")
+            provider = str(record.get("provider") or "Unknown provider")
+            st.markdown(f"**{html.escape(local_file)}** · {html.escape(provider)}")
+            search_term = record.get("search_term")
+            if isinstance(search_term, str) and search_term.strip():
+                st.caption(f"Matched scene: {html.escape(search_term.strip())}")
+
+            source_page = record.get("source_page")
+            if isinstance(source_page, str) and source_page.startswith(("https://", "http://")):
+                st.markdown(f"[Original source]({source_page})")
+            else:
+                st.warning("Original source URL was not recorded.")
+
+            license_name = str(record.get("license_name") or "License not verified")
+            license_url = record.get("license_url")
+            if isinstance(license_url, str) and license_url.startswith(("https://", "http://")):
+                st.markdown(f"License reference: **{html.escape(license_name)}** · [Terms]({license_url})")
+            else:
+                st.caption(f"License reference: {html.escape(license_name)}")
+
+            if record.get("attribution_required") is True:
+                credit = str(record.get("attribution_text") or "Attribution required; creator details unavailable.")
+                st.info(f"Required credit: {html.escape(credit)}")
+            elif record.get("attribution_required") is False:
+                st.caption("Provider terms do not require creator attribution; source is still shown.")
+
+            rights_status = record.get("rights_status")
+            if rights_status in {
+                "rights_review_required",
+                "license_restrictions_require_review",
+            }:
+                st.warning(
+                    "Rights are not cleared for publishing. Review the asset license "
+                    "and restrictions before use."
+                )
+            restrictions = record.get("license_restrictions")
+            if isinstance(restrictions, list) and restrictions:
+                st.warning(f"License restrictions: {', '.join(str(item) for item in restrictions)}")
+            if record.get("third_party_rights_review_required") is True:
+                st.warning("Check any people, trademarks, logos or other third-party rights shown in this asset.")
+            if record.get("rights_eligible_for_auto_use") is False:
+                st.warning("This asset was not automatically cleared for use.")
+
+            retrieved_at = record.get("source_retrieved_at")
+            if isinstance(retrieved_at, str) and retrieved_at.strip():
+                st.caption(f"Source retrieved: {html.escape(retrieved_at)}")
+            st.divider()
+
+
 def _render_generation_task_snapshot(task_id, task):
     """根据状态存储中的快照渲染进度、失败原因或最终成片。"""
     if not task:
@@ -2182,6 +2683,9 @@ def _render_generation_task_snapshot(task_id, task):
         if activity.get("remote_id"):
             st.warning(tr("Generation Existing Task Hint").format(task_id=activity["remote_id"]))
         if not video_files:
+            _render_material_source_provenance(task_id)
+    _render_product_research_report(task_id)
+            _render_product_research_report(task_id)
             _render_generation_logs(task_id)
             return
     elif state != const.TASK_STATE_COMPLETE or not video_files:
@@ -2262,6 +2766,7 @@ def _render_generation_task_snapshot(task_id, task):
             f"video_files={video_files}, error={exc}"
         )
 
+    _render_material_source_provenance(task_id)
     _render_generation_logs(task_id)
     if (
         state == const.TASK_STATE_COMPLETE
@@ -3417,9 +3922,9 @@ def _initialize_material_navigation(target, settings):
     groups = {
         group: providers
         for group, providers in VIDEO_SOURCE_GROUPS.items()
-        if group != "local"
+        if group != "local" and providers
     }
-    source = settings.get("video_source", "pexels")
+    source = settings.get("video_source", "free_multi")
     source_group = next(
         (group for group, providers in groups.items() if source in providers), None
     )
@@ -3484,8 +3989,13 @@ def _general_provider_readiness(settings):
             oauth[provider] = bool(read_status())
         except (ValueError, OSError):
             oauth[provider] = False
+    configured_llm = configured_llm_providers(settings, oauth)
+    free_llm = tuple(
+        provider for provider in configured_llm
+        if provider in solo_stack_policy.ALLOWED_LLM_PROVIDERS
+    )
     return {
-        "llm": configured_llm_providers(settings, oauth),
+        "llm": free_llm,
         **configured_material_providers(
             settings, VIDEO_SOURCE_GROUPS, oauth["openai_codex"]
         ),
@@ -3538,8 +4048,6 @@ def _render_general_settings(settings):
         st.warning(tr("Provider Configuration Changed"))
     cards = (
         ("llm", "LLM Provider", "psychology", "llm"),
-        ("ai_video", "AI Video", "movie", "video"),
-        ("ai_image", "AI Image", "image", "image"),
         ("stock_video", "Stock Video", "video_library", "stock"),
     )
     for section, title, icon, target in cards:
@@ -3547,7 +4055,7 @@ def _render_general_settings(settings):
         active = (
             settings.get("llm_provider", DEFAULT_LLM_PROVIDER_ID)
             if section == "llm"
-            else settings.get("video_source", "pexels")
+            else settings.get("video_source", "free_multi")
         )
         is_active_category = section == "llm" or active in VIDEO_SOURCE_GROUPS[section]
         options = configured[section]
@@ -4538,12 +5046,23 @@ def _render_settings_dialog():
                         "app", "upload_post_username", upload_post_username
                     )
 
+                saved_upload_platforms = [
+                    platform
+                    for platform in app_settings.get(
+                        "upload_post_platforms", ["youtube", "instagram"]
+                    )
+                    if platform in solo_stack_policy.ALLOWED_PUBLISH_PLATFORMS
+                ]
+                if not saved_upload_platforms:
+                    saved_upload_platforms = ["youtube", "instagram"]
+                st.caption(
+                    "Free Upload-Post integration supports YouTube and Instagram. "
+                    "TikTok requires a paid plan."
+                )
                 upload_post_platforms = st.multiselect(
                     tr("Platforms"),
-                    options=["tiktok", "instagram", "youtube"],
-                    default=app_settings.get(
-                        "upload_post_platforms", ["tiktok", "instagram"]
-                    ),
+                    options=["youtube", "instagram"],
+                    default=saved_upload_platforms,
                     help="Select platforms to publish to",
                     key="upload_post_platforms_multiselect",
                     on_change=_save_settings_change,
@@ -4555,7 +5074,7 @@ def _render_settings_dialog():
                     ),
                 )
                 if upload_post_platforms != app_settings.get(
-                    "upload_post_platforms", ["tiktok", "instagram"]
+                    "upload_post_platforms", ["youtube", "instagram"]
                 ):
                     _set_runtime_config(
                         "app", "upload_post_platforms", upload_post_platforms
@@ -4647,18 +5166,39 @@ def _render_settings_dialog():
             if middle_config_panel.open:
                 # 下拉顺序、默认 label 和稳定 provider id 全部来自 Registry；locale
                 # 只覆盖展示文案，不再让 Main.py 维护第二份 Provider 列表。
+                solo_stack_mode_for_settings = bool(
+                    st.session_state.get(
+                        "solo_stack_mode_checkbox",
+                        config.snapshot_config_with_pending(config.app).get(
+                            "solo_stack_mode", False
+                        ),
+                    )
+                )
                 llm_provider_ids = [
-                    provider.provider_id for provider in LLM_PROVIDER_REGISTRY
+                    provider.provider_id
+                    for provider in LLM_PROVIDER_REGISTRY
+                    if (
+                        not solo_stack_mode_for_settings
+                        or provider.provider_id in solo_stack_policy.ALLOWED_LLM_PROVIDERS
+                    )
                 ]
                 llm_provider_labels = {
                     provider.provider_id: get_llm_provider_label(provider)
                     for provider in LLM_PROVIDER_REGISTRY
+                    if (
+                        not solo_stack_mode_for_settings
+                        or provider.provider_id in solo_stack_policy.ALLOWED_LLM_PROVIDERS
+                    )
                 }
                 saved_llm_provider = app_settings.get(
                     "llm_provider", DEFAULT_LLM_PROVIDER_ID
                 ).lower()
                 if saved_llm_provider not in llm_provider_ids:
-                    saved_llm_provider = DEFAULT_LLM_PROVIDER_ID
+                    saved_llm_provider = (
+                        "openrouter"
+                        if solo_stack_mode_for_settings and "openrouter" in llm_provider_ids
+                        else DEFAULT_LLM_PROVIDER_ID
+                    )
 
                 llm_provider = stable_selectbox(
                     tr("LLM Provider"),
@@ -5076,16 +5616,6 @@ def _render_settings_dialog():
                 if "settings_material_group" not in st.session_state:
                     _initialize_material_navigation("material", app_settings)
                 sections = (
-                    (
-                        "ai_video",
-                        "AI Video Generation APIs",
-                        "AI Video Generation APIs Help",
-                    ),
-                    (
-                        "ai_image",
-                        "AI Image Generation APIs",
-                        "AI Image Generation APIs Help",
-                    ),
                     ("stock_video", "Stock Video APIs", "Stock Video APIs Help"),
                 )
                 remembered = dict(
@@ -6105,9 +6635,25 @@ def _render_script_settings(panel, params):
                         "app", "script_generation_backend", script_generation_backend
                     )
 
+                    paragraph_minimum = (
+                        max(4, llm.MIN_SCRIPT_PARAGRAPH_NUMBER)
+                        if bool(
+                            config.snapshot_config_with_pending(config.app).get(
+                                "solo_stack_mode", False
+                            )
+                        )
+                        else llm.MIN_SCRIPT_PARAGRAPH_NUMBER
+                    )
+                    if paragraph_minimum > llm.MIN_SCRIPT_PARAGRAPH_NUMBER:
+                        current_paragraphs = st.session_state.get(
+                            "paragraph_number_input", params.paragraph_number
+                        )
+                        st.session_state["paragraph_number_input"] = max(
+                            paragraph_minimum, int(current_paragraphs)
+                        )
                     params.paragraph_number = st.slider(
                         tr("Script Paragraph Number"),
-                        min_value=llm.MIN_SCRIPT_PARAGRAPH_NUMBER,
+                        min_value=paragraph_minimum,
                         max_value=llm.MAX_SCRIPT_PARAGRAPH_NUMBER,
                         key="paragraph_number_input",
                     )
@@ -6237,17 +6783,67 @@ def _render_video_settings(panel, params):
                 (tr("Sequential"), "sequential"),
                 (tr("Random"), "random"),
             ]
+            solo_stack_mode = st.checkbox(
+                "Solo Stack production mode",
+                value=bool(
+                    config.snapshot_config_with_pending(config.app).get(
+                        "solo_stack_mode", False
+                    )
+                ),
+                key="solo_stack_mode_checkbox",
+                help=(
+                    "Enable evidence-backed AI software research, free-only production "
+                    "guardrails and the recurring presenter in the hook, verdict and CTA."
+                ),
+            )
+            _set_runtime_config("app", "solo_stack_mode", solo_stack_mode)
+            if solo_stack_mode:
+                presenter_enabled = st.checkbox(
+                    "Show the consistent presenter in hook, verdict and CTA only",
+                    value=bool(
+                        config.snapshot_config_with_pending(config.app).get(
+                            "solo_stack_presenter_enabled", True
+                        )
+                    ),
+                    key="solo_stack_presenter_enabled_checkbox",
+                )
+                _set_runtime_config(
+                    "app", "solo_stack_presenter_enabled", presenter_enabled
+                )
+
+            available_video_source_groups = (
+                SOLO_STACK_VIDEO_SOURCE_GROUPS if solo_stack_mode else VIDEO_SOURCE_GROUPS
+            )
+            default_video_source = "free_multi" if solo_stack_mode else "pexels"
             saved_video_source_name = str(
-                config.snapshot_config_with_pending(config.app).get("video_source", "pexels")
-                or "pexels"
+                config.snapshot_config_with_pending(config.app).get(
+                    "video_source", default_video_source
+                )
+                or default_video_source
+            )
+            available_sources = {
+                source
+                for sources in available_video_source_groups.values()
+                for source in sources
+            }
+            if saved_video_source_name not in available_sources:
+                saved_video_source_name = (
+                    default_video_source
+                    if default_video_source in available_sources
+                    else next(iter(available_sources), "local")
+                )
+            source_group_labels = (
+                (tr("Stock Video"), "stock_video"),
+                (tr("AI Video"), "ai_video"),
+                (tr("AI Image"), "ai_image"),
+                (tr("Local Material"), "local"),
             )
             params.video_source = grouped_selectbox(
                 tr("Video Source"),
-                groups=(
-                    (tr("Stock Video"), VIDEO_SOURCE_GROUPS["stock_video"]),
-                    (tr("AI Video"), VIDEO_SOURCE_GROUPS["ai_video"]),
-                    (tr("AI Image"), VIDEO_SOURCE_GROUPS["ai_image"]),
-                    (tr("Local Material"), VIDEO_SOURCE_GROUPS["local"]),
+                groups=tuple(
+                    (label, available_video_source_groups[group])
+                    for label, group in source_group_labels
+                    if available_video_source_groups[group]
                 ),
                 default_value=saved_video_source_name,
                 key="video_source_select",
@@ -6321,8 +6917,8 @@ def _render_video_settings(panel, params):
                 st.caption(tr("useapi.net AI Video Help"))
             if params.video_source == "useapi_image":
                 st.caption(tr("useapi.net Nano Banana Images Help"))
-            if params.video_source == "local":
-                # Streamlit 的文件类型校验对扩展名大小写敏感，这里同时放行大小写两种形式。
+            if params.video_source in {"local", "free_multi"}:
+                # Local screen recordings can be combined with free stock B-roll.
                 local_file_types = sorted(
                     extension.removeprefix(".")
                     for extension in LOCAL_MATERIAL_EXTENSIONS
@@ -6334,7 +6930,38 @@ def _render_video_settings(panel, params):
                     accept_multiple_files=True,
                     key="local_video_materials_uploader",
                 )
+                if solo_stack_mode and (
+                    uploaded_files or st.session_state.get("local_video_materials")
+                ):
+                    st.caption(
+                        "Unlabelled uploads are assigned across the script's expected "
+                        "scenes in upload order. Reorder files to control that default; "
+                        "explicit source scene labels take precedence."
+                    )
+                if uploaded_files or st.session_state.get("local_video_materials"):
+                    st.checkbox(
+                        "I own these recordings or have permission to use all included material.",
+                        key="local_material_rights_confirmed",
+                    )
+                    params.local_video_zoom = st.checkbox(
+                        "Apply a slow zoom to uploaded screen recordings",
+                        value=params.local_video_zoom,
+                        key="local_video_zoom",
+                    )
+                    params.local_video_zoom_amount = st.slider(
+                        "Screen-recording zoom amount",
+                        min_value=0.0,
+                        max_value=0.2,
+                        value=float(params.local_video_zoom_amount),
+                        step=0.01,
+                        disabled=not params.local_video_zoom,
+                        key="local_video_zoom_amount",
+                    )
 
+            # Solo Stack's hook/verdict/CTA presenter placement depends on the
+            # narration order. Keep script-matched media enabled in this mode.
+            if solo_stack_mode:
+                st.session_state["match_materials_to_script"] = True
             # 文案顺序匹配会从关键词生成到最终合成全程保持叙事顺序，因此开启时
             # 顺序拼接是唯一符合实际执行逻辑的选项。同步控件值可避免界面仍显示
             # “随机拼接”，同时保留用户原选择，关闭后自动恢复。
@@ -6360,6 +6987,11 @@ def _render_video_settings(panel, params):
                 help=tr("Match Materials to Script Order Help"),
                 key="match_materials_to_script",
                 on_change=sync_script_order_concat_mode,
+                disabled=solo_stack_mode,
+                help=(
+                    "Solo Stack keeps script-matched scene order enabled so the "
+                    "presenter stays on the hook, verdict and CTA beats."
+                ) if solo_stack_mode else tr("Match Materials to Script Order Help"),
             )
             _set_runtime_config(
                 "app",
@@ -7977,13 +8609,12 @@ def _render_background_music_settings(params, elevenlabs_api_key_rendered=False)
     uploaded_bgm_file = None
     previous_bgm_type = st.session_state.get("last_rendered_bgm_type")
     st.divider()
+    # Only local, bundled or user-uploaded music is available in free-only mode.
     bgm_options = [
         (tr("No Background Music"), ""),
         (tr("Random Background Music"), "random"),
         (tr("Preset Song"), "preset"),
         (tr("Custom Background Music"), "custom"),
-        (tr("Sonilo Background Music"), "sonilo"),
-        (tr("ElevenLabs Background Music"), "elevenlabs"),
     ]
     selected_bgm_type = stable_selectbox(
         tr("Background Music Source"),
@@ -8333,7 +8964,17 @@ def _render_audio_settings(panel, params):
 
             # Provider 下拉只负责选择自动配音服务；无配音已经由上方模式控制，
             # 不再作为 TTS Provider 混入列表，避免两个入口表达同一状态。
-            tts_servers = [
+            # Keep the full MoneyPrinterTurbo TTS catalogue when Solo Stack is off.
+            # Solo Stack itself is restricted to the no-key Edge TTS route.
+            solo_stack_mode_for_audio = bool(
+                st.session_state.get(
+                    "solo_stack_mode_checkbox",
+                    config.snapshot_config_with_pending(config.app).get(
+                        "solo_stack_mode", False
+                    ),
+                )
+            )
+            all_tts_servers = [
                 ("azure-tts-v1", "Azure TTS V1 (Edge TTS)"),
                 ("azure-tts-v2", "Azure TTS V2"),
                 ("siliconflow", "SiliconFlow TTS"),
@@ -8346,6 +8987,11 @@ def _render_audio_settings(panel, params):
                 ("fish_audio", "Fish Audio TTS"),
                 ("voxcpm", "VoxCPM TTS"),
             ]
+            tts_servers = (
+                [("azure-tts-v1", "Azure TTS V1 (Edge TTS)")]
+                if solo_stack_mode_for_audio
+                else all_tts_servers
+            )
 
             tts_server_values = [server_value for server_value, _ in tts_servers]
             if saved_tts_server not in tts_server_values:
@@ -8384,6 +9030,15 @@ def _render_audio_settings(panel, params):
             # 根据选择的TTS服务器获取声音列表
             filtered_voices = []
             saved_voice_name = config.ui.get("voice_name", "")
+            if solo_stack_mode_for_audio and not saved_voice_name:
+                saved_voice_name = "en-US-AriaNeural-Female"
+            if (
+                solo_stack_mode_for_audio
+                and saved_voice_name
+                and not voice.is_no_voice(saved_voice_name)
+                and not solo_stack_policy.is_free_edge_voice(saved_voice_name)
+            ):
+                saved_voice_name = "en-US-AriaNeural-Female"
             elevenlabs_api_key_rendered = False
 
             if not tts_mode_enabled:
@@ -8423,19 +9078,12 @@ def _render_audio_settings(panel, params):
             elif selected_tts_server == "voxcpm":
                 filtered_voices = voice.get_voxcpm_voices()
             else:
-                # 获取Azure的声音列表
+                # Only recognized Edge TTS preset names are exposed in free-only mode.
                 all_voices = voice.get_all_azure_voices(filter_locals=None)
-
-                # 根据选择的TTS服务器筛选声音
-                for v in all_voices:
-                    if selected_tts_server == "azure-tts-v2":
-                        # V2版本的声音名称中包含"v2"
-                        if "V2" in v:
-                            filtered_voices.append(v)
-                    else:
-                        # V1版本的声音名称中不包含"v2"
-                        if "V2" not in v:
-                            filtered_voices.append(v)
+                filtered_voices = [
+                    name for name in all_voices
+                    if solo_stack_policy.is_free_edge_voice(name)
+                ]
 
             def _friendly(v):
                 if voice.is_no_voice(v):
@@ -9738,11 +10386,28 @@ def _render_generation_controls(
                 st.stop()
             params.custom_audio_file = custom_audio_path
 
+        has_reusable_local_materials = bool(
+            params.video_source in {"local", "free_multi"}
+            and st.session_state.get("local_video_materials")
+        )
+        if (uploaded_files or has_reusable_local_materials) and not st.session_state.get(
+            "local_material_rights_confirmed", False
+        ):
+            _remove_active_generation_task(task_id)
+            st.error(
+                "Confirm that you own the uploaded recordings or have permission "
+                "to use all material shown in them before generating."
+            )
+            st.stop()
+
         if uploaded_files:
             # 每次重新上传时都以本次选择的素材为准，避免旧素材不断重复追加。
             try:
                 params.video_materials, persisted_local_materials = (
-                    _save_uploaded_local_materials(uploaded_files)
+                    _save_uploaded_local_materials(
+                        uploaded_files,
+                        rights_confirmed=True,
+                    )
                 )
             except material_upload_service.MaterialUploadError as exc:
                 _remove_active_generation_task(task_id)
@@ -9757,7 +10422,8 @@ def _render_generation_controls(
             # 将已上传并保存到本地的视频素材写入会话，供后续只改文案时直接复用。
             st.session_state["local_video_materials"] = persisted_local_materials
         elif (
-            params.video_source == "local" and st.session_state["local_video_materials"]
+            params.video_source in {"local", "free_multi"}
+            and st.session_state.get("local_video_materials")
         ):
             # 当用户没有重新上传文件时，复用最近一次已经保存到磁盘的本地素材列表。
             params.video_materials = []
@@ -9766,6 +10432,7 @@ def _render_generation_controls(
                 m.provider = material_entry.get("provider", "local")
                 m.url = material_entry.get("url", "")
                 m.duration = material_entry.get("duration", 0)
+                m.source_info = material_entry.get("source_info") or {}
                 if m.url:
                     params.video_materials.append(m)
 
