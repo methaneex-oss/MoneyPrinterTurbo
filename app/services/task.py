@@ -1198,6 +1198,33 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
         for record in existing_sources
         if isinstance(record, dict) and record.get("local_file")
     }
+    # A local-material fallback can attach the approved visual inside
+    # get_video_materials(), then the task pipeline calls this function again.
+    # Reuse a previously rendered, task-local clip only when its source digest,
+    # scene, duration and motion settings all match this render.
+    existing_rendered_visuals = {}
+    requested_duration = int(params.video_clip_duration)
+    requested_motion = getattr(params.image_motion, "value", params.image_motion)
+    for record in existing_sources:
+        if not isinstance(record, dict) or record.get("provider") != "official_visual_review":
+            continue
+        local_file = record.get("local_file")
+        if (
+            not isinstance(local_file, str)
+            or not local_file
+            or Path(local_file).name != local_file
+            or "/" in local_file
+            or "\\" in local_file
+            or record.get("duration") != requested_duration
+            or record.get("image_motion") != requested_motion
+        ):
+            continue
+        existing_clip = (task_root / local_file).resolve()
+        if task_root not in existing_clip.parents or not existing_clip.is_file():
+            continue
+        key = (record.get("content_sha256"), record.get("scene_label"))
+        existing_rendered_visuals[key] = str(existing_clip)
+
     for asset_index, asset in enumerate(assets):
         if not isinstance(asset, dict):
             continue
@@ -1260,6 +1287,12 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
             )
             continue
 
+        existing_render = existing_rendered_visuals.get((digest, scene_label))
+        if existing_render:
+            if existing_render not in (downloaded_videos or []) and existing_render not in rendered_paths:
+                rendered_paths.append(existing_render)
+            continue
+
         try:
             rendered_path = video.render_image_zoom_video(
                 str(image_path),
@@ -1289,7 +1322,8 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
         additions.append({
             "provider": "official_visual_review",
             "local_file": local_file,
-            "duration": int(params.video_clip_duration),
+            "duration": requested_duration,
+            "image_motion": requested_motion,
             "search_term": scene_label,
             "source_page_url": asset.get("source_page_url"),
             "rights_status": "user_attested",
