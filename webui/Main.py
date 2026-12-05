@@ -2264,6 +2264,22 @@ def _render_product_research_report(task_id):
                     f"published {published}{age_label} · Checked {checked}"
                 )
 
+        visual_scene_options = []
+        try:
+            with (Path(utils.task_dir(task_id)) / "script.json").open(
+                "r", encoding="utf-8"
+            ) as script_file:
+                script_payload = json.load(script_file)
+            expected_scenes = script_payload.get("expected_visual_scenes", [])
+            if isinstance(expected_scenes, list):
+                visual_scene_options = [
+                    str(scene).strip()
+                    for scene in expected_scenes
+                    if isinstance(scene, str) and scene.strip()
+                ]
+        except (OSError, ValueError, TypeError):
+            visual_scene_options = []
+
         visual_assets = report.get("official_visual_assets", [])
         if isinstance(visual_assets, list) and visual_assets:
             st.markdown("**Official visual assets discovered**")
@@ -2308,6 +2324,12 @@ def _render_product_research_report(task_id):
                         "A saved review is an operator attestation, not independent legal clearance. "
                         "It does not insert the image into the timeline."
                     )
+                    if not visual_scene_options:
+                        st.warning(
+                            "No generated script scene list is available. This image cannot be "
+                            "approved for timeline use until script scene mapping exists."
+                        )
+                        continue
                     with st.form(key=f"solo_stack_visual_review_{task_id}_{asset_index}"):
                         rights_basis = st.selectbox(
                             "Rights basis you are attesting",
@@ -2330,6 +2352,11 @@ def _render_product_research_report(task_id):
                             max_chars=500,
                             key=f"solo_stack_rights_reference_{task_id}_{asset_index}",
                         )
+                        scene_label = st.selectbox(
+                            "Assign this visual to a script scene",
+                            options=visual_scene_options,
+                            key=f"solo_stack_scene_{task_id}_{asset_index}",
+                        )
                         authenticity_confirmed = st.checkbox(
                             "I compared this downloaded file with the cited source and confirm it is the intended visual",
                             key=f"solo_stack_authenticity_{task_id}_{asset_index}",
@@ -2346,6 +2373,7 @@ def _render_product_research_report(task_id):
                                 asset_index,
                                 rights_basis=rights_basis,
                                 rights_reference=rights_reference,
+                                scene_label=scene_label,
                                 authenticity_confirmed=authenticity_confirmed,
                                 selected_for_manual_review=selected_for_manual_review,
                             )
