@@ -176,3 +176,17 @@ Added a quality test that renders the base, smart, creative and studio wardrobe 
 
 
 The notebook test was strengthened to compile not only each outer code cell but also the embedded `preflight_script` and `download_code` Python programs that the notebook executes in subprocesses. This prevents a syntactically valid outer cell from hiding invalid nested Python. Test authored, not executed.
+
+
+## Builder correction — required presenter beats fail closed (2026-12-05)
+
+A render-path review found two silent failure modes: presenter-enabled renders continued without overlays when scene labels were absent, and exceptions while rendering a selected presenter beat were caught as warnings so the clip could continue without Stack.
+
+Corrected:
+
+- Presenter-enabled renders now require at least one scene-labelled story beat; absent labels raise a dedicated `RequiredPresenterOverlayError` before clip encoding.
+- A selected overlay that raises or returns the original clip unchanged raises the same dedicated error.
+- The per-clip worker re-raises this error instead of converting it into a skipped clip; the render task therefore cannot silently complete without an enabled presenter beat.
+- Added tests for missing scene labels, silent no-op overlays and propagated rendering failures.
+
+This is fail-closed behavior: if scene-labelled material is unavailable, the operator must add scene labels or explicitly disable the presenter. Test coverage is authored, not executed; actual MP4 presenter placement remains unverified.
