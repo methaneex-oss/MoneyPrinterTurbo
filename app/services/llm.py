@@ -1514,7 +1514,8 @@ Write engaging publishing metadata for a short video that will be posted on {lab
 3. "title": a catchy hook, at most {spec["title_max"]} characters.
 4. "caption": an engaging description that ends with a call to action, at most {spec["caption_max"]} characters. Do not put hashtags inside the caption.
 5. "hashtags": a JSON array of exactly {spec["hashtag_count"]} strings. Each must start with "#", contain no spaces, and be relevant to the topic and to {label}.
-6. {language_instruction}
+6. Do not introduce factual claims, prices, plan limits, product features, rankings, comparisons, or results that are not explicitly supported by the supplied video script. Do not add unsupported superlatives, urgency, or first-person experience. A compelling title must remain accurate.
+7. {language_instruction}
 
 ## Output Example
 {{"title":"...","caption":"...","hashtags":["#example","#video"]}}
@@ -1625,6 +1626,8 @@ def generate_social_metadata(
     video_subject = _limit_social_text(
         video_subject, MAX_SOCIAL_SUBJECT_LENGTH, "video_subject"
     )
+    # Pause cues are audio-production metadata, never publishing copy.
+    video_script = utils.remove_pause_tags(video_script or "").strip()
     video_script = _limit_social_text(
         video_script, MAX_SOCIAL_SCRIPT_LENGTH, "video_script"
     )
