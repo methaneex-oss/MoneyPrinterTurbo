@@ -2610,14 +2610,14 @@ def _run_pipeline(
 
     sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=40)
 
-    generation_progress.stage("materials")
-    # 5. Freeze operator approvals before the first material-provider call.
+    # 5. Freeze operator approvals before exposing the material-preparation stage.
     # Reviews submitted after this boundary apply to a later task run, not this render.
     approval_snapshot = (
         _snapshot_operator_approved_official_visuals(task_id)
         if bool(config.app.get("solo_stack_mode", False))
         else None
     )
+    generation_progress.stage("materials")
     # 6. Get video materials using that same immutable approval snapshot.
     downloaded_videos = get_video_materials(
         task_id,
