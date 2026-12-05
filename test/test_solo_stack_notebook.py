@@ -1,0 +1,44 @@
+"""Structural regression checks for the Solo Stack Colab initializer notebook."""
+
+import json
+import unittest
+from pathlib import Path
+
+
+class TestSoloStackNotebook(unittest.TestCase):
+    def test_every_code_cell_contains_compilable_python(self):
+        repository_root = Path(__file__).resolve().parents[1]
+        notebook_path = repository_root / "docs" / "MoneyPrinterTurbo.ipynb"
+        notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
+
+        code_cells = [
+            (index, cell)
+            for index, cell in enumerate(notebook.get("cells", []))
+            if isinstance(cell, dict) and cell.get("cell_type") == "code"
+        ]
+        self.assertTrue(code_cells, "Notebook must contain executable code cells.")
+
+        for index, cell in code_cells:
+            source = cell.get("source", "")
+            if isinstance(source, list):
+                self.assertTrue(
+                    all(isinstance(line, str) for line in source),
+                    f"Notebook cell {index} contains a non-string source entry.",
+                )
+                source = "".join(source)
+            self.assertIsInstance(source, str)
+            self.assertTrue(
+                source.strip(),
+                f"Notebook code cell {index} must not be empty.",
+            )
+            try:
+                compile(source, f"{notebook_path}:cell-{index}", "exec")
+            except SyntaxError as exc:
+                self.fail(
+                    f"Notebook code cell {index} is not valid Python: "
+                    f"{exc.msg} at line {exc.lineno}"
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
