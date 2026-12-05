@@ -1,3 +1,4 @@
+import hashlib
 import json
 import math
 import os
@@ -1140,6 +1141,134 @@ def _record_loomloom_run_reference(
     return None
 
 
+def _append_operator_approved_official_visuals(task_id, downloaded_videos, params):
+    """Render only explicitly approved, hash-matching official images into scene-labelled clips."""
+    if not bool(config.app.get("solo_stack_mode", False)):
+        return downloaded_videos
+
+    task_root = Path(utils.task_dir(task_id)).resolve()
+    report_path = task_root / "product_research.json"
+    script_path = task_root / "script.json"
+    try:
+        with report_path.open("r", encoding="utf-8") as handle:
+            report = json.load(handle)
+        with script_path.open("r", encoding="utf-8") as handle:
+            script_data = json.load(handle)
+    except (OSError, ValueError, TypeError) as exc:
+        logger.info(
+            "no reviewed official visuals attached to this render: "
+            f"task_id={task_id}, reason={type(exc).__name__}"
+        )
+        return downloaded_videos
+
+    if not isinstance(report, dict) or not isinstance(script_data, dict):
+        return downloaded_videos
+    assets = report.get("official_visual_assets", [])
+    expected_scenes = script_data.get("expected_visual_scenes", [])
+    existing_sources = script_data.get("material_sources", [])
+    if not isinstance(assets, list) or not isinstance(expected_scenes, list):
+        return downloaded_videos
+    if not isinstance(existing_sources, list):
+        existing_sources = []
+
+    additions = []
+    rendered_paths = []
+    seen_files = {
+        str(record.get("local_file"))
+        for record in existing_sources
+        if isinstance(record, dict) and record.get("local_file")
+    }
+    for asset_index, asset in enumerate(assets):
+        if not isinstance(asset, dict):
+            continue
+        review = asset.get("visual_review")
+        if (
+            asset.get("rights_status") != "user_attested"
+            or not asset.get("selected_for_manual_timeline_review")
+            or not isinstance(review, dict)
+            or review.get("status") != "user_attested"
+            or review.get("approved_for_current_render") is not True
+            or review.get("authenticity_confirmed") is not True
+        ):
+            continue
+
+        scene_label = asset.get("scene_label")
+        if not isinstance(scene_label, str) or scene_label not in expected_scenes:
+            logger.warning(
+                "skip operator-approved official visual with invalid scene mapping: "
+                f"task_id={task_id}, asset_index={asset_index}"
+            )
+            continue
+        relative_path = asset.get("local_path")
+        if not isinstance(relative_path, str) or not relative_path:
+            continue
+        image_path = (task_root / relative_path).resolve()
+        if task_root not in image_path.parents or not image_path.is_file():
+            logger.warning(
+                "skip operator-approved official visual outside task directory: "
+                f"task_id={task_id}, asset_index={asset_index}"
+            )
+            continue
+        digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        if digest != asset.get("content_sha256") or digest != review.get("content_sha256"):
+            logger.warning(
+                "skip changed official visual after review: "
+                f"task_id={task_id}, asset_index={asset_index}"
+            )
+            continue
+
+        try:
+            rendered_path = video.render_image_zoom_video(
+                str(image_path),
+                clip_duration=params.video_clip_duration,
+                image_motion=params.image_motion,
+            )
+        except Exception as exc:
+            logger.warning(
+                "failed to render operator-approved official visual: "
+                f"task_id={task_id}, asset_index={asset_index}, "
+                f"error={type(exc).__name__}"
+            )
+            continue
+
+        if not isinstance(rendered_path, str) or not os.path.isfile(rendered_path):
+            logger.warning(
+                "official visual renderer returned no file: "
+                f"task_id={task_id}, asset_index={asset_index}"
+            )
+            continue
+        local_file = path.basename(rendered_path)
+        if local_file in seen_files:
+            continue
+        rendered_paths.append(rendered_path)
+        additions.append({
+            "provider": "official_visual_review",
+            "local_file": local_file,
+            "duration": int(params.video_clip_duration),
+            "search_term": scene_label,
+            "source_page_url": asset.get("source_page_url"),
+            "rights_status": "user_attested",
+            "rights_basis": asset.get("rights_basis"),
+            "rights_reference": asset.get("rights_reference"),
+            "content_sha256": digest,
+            "visual_reviewed_at": review.get("reviewed_at"),
+            "timeline_approval": "operator_approved_manual",
+            "scene_label": scene_label,
+        })
+        seen_files.add(local_file)
+
+    if additions:
+        task_artifacts.patch_script_data(
+            task_id,
+            material_sources=existing_sources + additions,
+        )
+        logger.info(
+            "attached operator-approved official visuals to scene timeline: "
+            f"task_id={task_id}, count={len(additions)}"
+        )
+    return list(downloaded_videos or []) + rendered_paths
+
+
 def _get_material_source_groups(task_id: str, video_paths: list[str]) -> dict[str, str]:
     """Recover keyword groups from the downloaded material manifest."""
     try:
@@ -2222,6 +2351,10 @@ def _run_pipeline(
             "materials",
             "failed to prepare video materials",
         )
+
+    downloaded_videos = _append_operator_approved_official_visuals(
+        task_id, downloaded_videos, params
+    )
 
     if stop_at == "materials":
         sm.state.update_task(
