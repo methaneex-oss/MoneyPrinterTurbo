@@ -1,11 +1,45 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
-from app.services.video import _select_presenter_scene_indices
+from app.services.video import (
+    RequiredPresenterOverlayError,
+    _apply_required_presenter_overlay,
+    _require_presenter_scene_indices,
+    _select_presenter_scene_indices,
+)
 from app.services.solo_stack_director import plan_performance
 
 
 class TestPresenterStoryBeatSelection(unittest.TestCase):
+    def test_enabled_presenter_fails_when_scene_labels_are_missing(self):
+        items = [SimpleNamespace(source_file_path="/media/unlabelled.mp4")]
+        with self.assertRaisesRegex(
+            RequiredPresenterOverlayError, "no scene-labelled material groups"
+        ):
+            _require_presenter_scene_indices(items, {})
+
+    def test_required_presenter_overlay_rejects_a_silent_noop(self):
+        clip = object()
+        with patch(
+            "app.services.solo_stack_presenter.add_presenter_overlay",
+            return_value=clip,
+        ):
+            with self.assertRaisesRegex(
+                RequiredPresenterOverlayError, "overlay was not applied"
+            ):
+                _apply_required_presenter_overlay(clip)
+
+    def test_required_presenter_overlay_propagates_render_failures(self):
+        clip = object()
+        with patch(
+            "app.services.solo_stack_presenter.add_presenter_overlay",
+            side_effect=ValueError("render failed"),
+        ):
+            with self.assertRaises(RequiredPresenterOverlayError) as raised:
+                _apply_required_presenter_overlay(clip)
+        self.assertIsInstance(raised.exception.__cause__, ValueError)
+
     def test_presenter_is_limited_to_hook_verdict_and_cta_scene_beats(self):
         items = [
             SimpleNamespace(source_file_path=f"/media/scene-{index}.mp4")
