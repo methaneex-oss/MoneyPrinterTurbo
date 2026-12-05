@@ -168,3 +168,8 @@ A render-path review found presenter selection deduplicated repeated clips by so
 Changed selection to normalize and deduplicate scene-group labels (case-insensitive, whitespace-normalized) before choosing the opening and final story beats. Added regression coverage for two distinct CTA files mapped to the same group. The existing reused-source deduplication and one/two-scene behavior remain covered.
 
 **Verification boundary:** test authored, not executed; actual presenter placement remains pending fresh-render inspection.
+
+
+### Presenter frame-level regression coverage
+
+Added a quality test that renders the base, smart, creative and studio wardrobe variants and asserts that all four remain valid RGBA frames at the requested dimensions and produce distinct rendered output. This complements director-level topic-selection and deterministic scene-group placement tests. Test authored, not executed.
