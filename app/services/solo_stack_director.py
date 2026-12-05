@@ -33,7 +33,7 @@ _ACTIONS = {
 }
 _WARDROBE_CUES = {
     "studio": re.compile(r"\b(studio|creator|youtube|channel|video|recording)\b", re.I),
-    "smart": re.compile(r"\b(proposal|client|business|pricing|subscription|freelance|invoice)\b", re.I),
+    "smart": re.compile(r"\b(proposal|client|business|pricing|subscription|freelanc(?:e|er)s?|invoice)\b", re.I),
     "creative": re.compile(r"\b(design|creative|image|art|brand|visual)\b", re.I),
 }
 
