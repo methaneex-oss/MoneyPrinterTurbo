@@ -82,6 +82,20 @@ class TestSoloStackPolicy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Edge TTS preset voices only"):
             policy.validate_tts_voice("gemini:Kore-Female")
 
+    def test_standard_moneyprinterturbo_defaults_are_preserved(self):
+        from app.models.llm_provider import DEFAULT_LLM_PROVIDER_ID
+        from app.models.schema import DEFAULT_REQUEST_VOICE_NAME, VideoParams
+
+        params = VideoParams(video_subject="")
+        self.assertEqual(DEFAULT_LLM_PROVIDER_ID, "moonshot")
+        self.assertEqual(params.video_source, "pexels")
+        self.assertFalse(params.match_materials_to_script)
+        self.assertEqual(params.voice_name, "")
+        self.assertEqual(
+            DEFAULT_REQUEST_VOICE_NAME,
+            "zh-CN-XiaoxiaoNeural-Female",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
