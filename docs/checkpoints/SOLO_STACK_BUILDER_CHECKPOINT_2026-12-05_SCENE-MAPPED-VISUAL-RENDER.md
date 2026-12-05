@@ -224,3 +224,20 @@ Corrected:
 This is an order-based default, not semantic proof that a recording depicts its assigned scene; the operator must review local footage. The presenter gate still fails closed if no scene labels can be produced. Test authored, not executed.
 
 The existing upload panel now explains this upload-order scene assignment to Solo Stack operators and clarifies that explicit source scene labels take precedence.
+
+
+## Builder correction — freeze official-visual approvals before material preparation (2026-12-05)
+
+The prior pipeline read the live `product_research.json` both inside `get_video_materials()` and again after it returned. An operator approval submitted after material preparation began could therefore be picked up by the second read and inserted into the current render, contrary to the review boundary.
+
+Corrected:
+
+- The task pipeline now captures an immutable official-visual approval snapshot immediately before the first material-provider call.
+- The same snapshot is passed through `get_video_materials()`, its local/empty-stock fallback branches, and the post-material attachment pass.
+- Approval changes after that boundary cannot add assets to the current render; they apply to a later task/material run.
+- The snapshot is atomically persisted as `official_visual_approval_snapshot.json` for audit. If persistence fails, the task fails closed before material preparation.
+- Direct material-preparation calls create their own snapshot at function entry.
+- Added regression tests proving a late approval is excluded and snapshot persistence failure aborts the boundary.
+- Corrected the official-visual test fixture to include the required matching rights basis/reference attestation, so its approval state reflects the production validation contract.
+
+**Verification boundary:** snapshot tests are authored, not executed. No concurrent WebUI/task runtime test or actual render is claimed.
