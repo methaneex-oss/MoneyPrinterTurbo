@@ -1318,7 +1318,26 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
                 "attached operator-approved official visuals to scene timeline: "
                 f"task_id={task_id}, count={len(additions)}"
             )
-    return list(downloaded_videos or []) + rendered_paths
+    combined_paths = list(downloaded_videos or []) + rendered_paths
+    if params.match_materials_to_script and combined_paths:
+        scene_order = {
+            scene: index
+            for index, scene in enumerate(expected_scenes)
+            if isinstance(scene, str) and scene
+        }
+        scene_groups = _get_material_source_groups(task_id, combined_paths)
+        indexed_paths = list(enumerate(combined_paths))
+        indexed_paths.sort(
+            key=lambda pair: (
+                scene_order.get(
+                    scene_groups.get(pair[1], ""),
+                    len(scene_order),
+                ),
+                pair[0],
+            )
+        )
+        combined_paths = [file_path for _, file_path in indexed_paths]
+    return combined_paths
 
 
 def _get_material_source_groups(task_id: str, video_paths: list[str]) -> dict[str, str]:
