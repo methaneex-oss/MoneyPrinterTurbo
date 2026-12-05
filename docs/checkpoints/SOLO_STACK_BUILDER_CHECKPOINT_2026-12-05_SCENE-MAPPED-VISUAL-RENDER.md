@@ -276,3 +276,10 @@ The generic `.github/workflows/ci.yml` pull-request trigger and Docker E2E pull-
 **Exact commit:** `c1d1213019fbbc745108a4a9934e1a54dfa87921`.
 
 **Verification boundary:** fetched the committed workflow at the exact PR HEAD and confirmed the base branch is now listed. Immediate exact-HEAD Actions queries returned zero push runs, zero pull-request runs and zero commit statuses. Therefore workflow execution, test results and MP4 generation remain unverified; do not interpret the trigger correction as a CI pass.
+
+
+### Research-report diagnostic retention regression
+
+Extended `test_generate_script_fails_closed_when_evidence_trace_cannot_be_saved` to assert that `product_research.json` remains present and parseable with the resolved identity after the mandatory trace write fails. This distinguishes the intended fail-closed script-generation behavior from accidental loss of the research artifact needed to diagnose/recover the task.
+
+The regression remains authored, not executed.
