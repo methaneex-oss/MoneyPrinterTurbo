@@ -1,5 +1,10 @@
+import hashlib
+import json
 import socket
+import tempfile
 import unittest
+from io import BytesIO
+from pathlib import Path
 from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
@@ -12,6 +17,7 @@ from app.services.product_research import (
     ProductIdentity,
     ProductResearchReport,
     ProductResearchService,
+    record_official_visual_review,
     ResearchSource,
     SearchResult,
     _PageParser,
@@ -255,6 +261,117 @@ class TestProductResearchVisualDownloads(unittest.TestCase):
             report.official_visual_assets[0]["download_status"],
             "rejected_unsafe_url",
         )
+
+
+class TestOfficialVisualReviewLedger(unittest.TestCase):
+    def _report_file(self, directory):
+        task_root = Path(directory)
+        image_path = task_root / "solo_stack_assets" / "candidate.png"
+        image_path.parent.mkdir(parents=True)
+        image_bytes = b"verified-candidate-bytes"
+        image_path.write_bytes(image_bytes)
+        report_path = task_root / "product_research.json"
+        report_path.write_text(
+            json.dumps({
+                "official_visual_assets": [{
+                    "download_status": "downloaded_for_review",
+                    "local_path": "solo_stack_assets/candidate.png",
+                    "content_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                    "rights_status": "unverified",
+                    "rights_eligible_for_auto_use": False,
+                }]
+            }),
+            encoding="utf-8",
+        )
+        return report_path
+
+    def test_saves_user_attestation_but_never_enables_automatic_use(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = self._report_file(directory)
+            asset = record_official_visual_review(
+                report_path,
+                0,
+                rights_basis="permission_granted",
+                rights_reference="https://vendor.example/licence",
+                authenticity_confirmed=True,
+                selected_for_manual_review=True,
+            )
+            saved = json.loads(report_path.read_text(encoding="utf-8"))
+        self.assertEqual(asset["rights_status"], "user_attested")
+        self.assertTrue(asset["selected_for_manual_timeline_review"])
+        self.assertFalse(asset["rights_eligible_for_auto_use"])
+        self.assertFalse(asset["visual_review"]["automatic_timeline_insertion"])
+        self.assertEqual(
+            saved["official_visual_assets"][0]["visual_review"]["content_sha256"],
+            asset["content_sha256"],
+        )
+
+    def test_requires_explicit_authenticity_and_manual_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = self._report_file(directory)
+            with self.assertRaises(ValueError):
+                record_official_visual_review(
+                    report_path, 0,
+                    rights_basis="user_owned",
+                    rights_reference="Owner-created source file",
+                    authenticity_confirmed=False,
+                    selected_for_manual_review=True,
+                )
+            with self.assertRaises(ValueError):
+                record_official_visual_review(
+                    report_path, 0,
+                    rights_basis="user_owned",
+                    rights_reference="Owner-created source file",
+                    authenticity_confirmed=True,
+                    selected_for_manual_review=False,
+                )
+
+    def test_rejects_missing_rights_reference_and_unknown_basis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = self._report_file(directory)
+            common = {
+                "authenticity_confirmed": True,
+                "selected_for_manual_review": True,
+            }
+            with self.assertRaises(ValueError):
+                record_official_visual_review(
+                    report_path, 0, rights_basis="unknown",
+                    rights_reference="some evidence", **common
+                )
+            with self.assertRaises(ValueError):
+                record_official_visual_review(
+                    report_path, 0, rights_basis="user_owned",
+                    rights_reference="", **common
+                )
+
+    def test_rejects_changed_candidate_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = self._report_file(directory)
+            candidate = Path(directory) / "solo_stack_assets" / "candidate.png"
+            candidate.write_bytes(b"changed-after-download")
+            with self.assertRaises(ValueError):
+                record_official_visual_review(
+                    report_path, 0,
+                    rights_basis="user_owned",
+                    rights_reference="Original file created by me",
+                    authenticity_confirmed=True,
+                    selected_for_manual_review=True,
+                )
+
+    def test_rejects_asset_path_escape(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = self._report_file(directory)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            report["official_visual_assets"][0]["local_path"] = "../outside.png"
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                record_official_visual_review(
+                    report_path, 0,
+                    rights_basis="user_owned",
+                    rights_reference="Original file created by me",
+                    authenticity_confirmed=True,
+                    selected_for_manual_review=True,
+                )
 
 
 class TestProductResearchHttpBoundary(unittest.TestCase):
