@@ -1203,6 +1203,7 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
     # Reuse a previously rendered, task-local clip only when its source digest,
     # scene, duration and motion settings all match this render.
     existing_rendered_visuals = {}
+    existing_sources_changed = False
     requested_duration = int(params.video_clip_duration)
     requested_motion = getattr(params.image_motion, "value", params.image_motion)
     for record in existing_sources:
@@ -1222,7 +1223,18 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
         existing_clip = (task_root / local_file).resolve()
         if task_root not in existing_clip.parents or not existing_clip.is_file():
             continue
-        key = (record.get("content_sha256"), record.get("scene_label"))
+        try:
+            rendered_digest = hashlib.sha256(existing_clip.read_bytes()).hexdigest()
+        except OSError:
+            continue
+        if rendered_digest != record.get("rendered_sha256"):
+            continue
+        key = (
+            record.get("content_sha256"),
+            record.get("scene_label"),
+            requested_duration,
+            requested_motion,
+        )
         existing_rendered_visuals[key] = str(existing_clip)
 
     for asset_index, asset in enumerate(assets):
@@ -1287,7 +1299,9 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
             )
             continue
 
-        existing_render = existing_rendered_visuals.get((digest, scene_label))
+        existing_render = existing_rendered_visuals.get(
+            (digest, scene_label, requested_duration, requested_motion)
+        )
         if existing_render:
             if existing_render not in (downloaded_videos or []) and existing_render not in rendered_paths:
                 rendered_paths.append(existing_render)
@@ -1313,8 +1327,33 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
                 f"task_id={task_id}, asset_index={asset_index}"
             )
             continue
+        try:
+            rendered_digest = hashlib.sha256(Path(rendered_path).read_bytes()).hexdigest()
+        except OSError as exc:
+            logger.warning(
+                "cannot verify rendered official visual: "
+                f"task_id={task_id}, asset_index={asset_index}, "
+                f"error={type(exc).__name__}"
+            )
+            continue
         local_file = path.basename(rendered_path)
         if local_file in seen_files:
+            matching_record = next(
+                (
+                    record for record in existing_sources
+                    if isinstance(record, dict)
+                    and record.get("provider") == "official_visual_review"
+                    and record.get("local_file") == local_file
+                    and record.get("content_sha256") == digest
+                    and record.get("scene_label") == scene_label
+                    and record.get("duration") == requested_duration
+                    and record.get("image_motion") == requested_motion
+                ),
+                None,
+            )
+            if matching_record is not None and matching_record.get("rendered_sha256") != rendered_digest:
+                matching_record["rendered_sha256"] = rendered_digest
+                existing_sources_changed = True
             if rendered_path not in (downloaded_videos or []) and rendered_path not in rendered_paths:
                 rendered_paths.append(rendered_path)
             continue
@@ -1324,6 +1363,7 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
             "local_file": local_file,
             "duration": requested_duration,
             "image_motion": requested_motion,
+            "rendered_sha256": rendered_digest,
             "search_term": scene_label,
             "source_page_url": asset.get("source_page_url"),
             "rights_status": "user_attested",
@@ -1336,7 +1376,7 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
         })
         seen_files.add(local_file)
 
-    if additions:
+    if additions or existing_sources_changed:
         saved = task_artifacts.patch_script_data(
             task_id,
             material_sources=existing_sources + additions,
@@ -1347,7 +1387,7 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
                 f"could not be persisted: task_id={task_id}"
             )
             rendered_paths = []
-        else:
+        elif additions:
             logger.info(
                 "attached operator-approved official visuals to scene timeline: "
                 f"task_id={task_id}, count={len(additions)}"
