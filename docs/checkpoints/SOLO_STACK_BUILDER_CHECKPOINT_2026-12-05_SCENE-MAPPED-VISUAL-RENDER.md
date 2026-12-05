@@ -156,3 +156,6 @@ The earlier subsection titled “Builder correction — presenter wardrobe and f
 ### Builder regression guard — Colab notebook Python compilation
 
 Added `test/test_solo_stack_notebook.py`. It parses the notebook JSON, checks every code-cell source entry is a string, and compiles each code cell as Python. This directly guards against the newline-loss defect found in cell 4. The test is authored but not executed because this environment cannot resolve GitHub hosts and the connected GitHub actions interface does not expose workflow dispatch.
+
+
+The notebook regression module now also asserts that the Colab preflight keeps Solo Stack narration on `azure-tts-v1`, checks Edge preset voices and invokes the Edge-only policy validator. Both notebook tests are authored but unexecuted.
