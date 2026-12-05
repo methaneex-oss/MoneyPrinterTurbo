@@ -2929,7 +2929,7 @@ class TestSocialMetadata(unittest.TestCase):
 
         prompt = generate.call_args.args[0]
         self.assertNotIn("[pause:", prompt)
-        self.assertIn("Compare the free plans.  Then choose.", prompt)
+        self.assertIn("Compare the free plans. Then choose.", prompt)
         self.assertEqual(result["title"], "Proposal tools")
 
     def test_generate_social_metadata_uses_llm_response(self):
