@@ -6858,6 +6858,14 @@ def _render_video_settings(panel, params):
                     accept_multiple_files=True,
                     key="local_video_materials_uploader",
                 )
+                if solo_stack_mode and (
+                    uploaded_files or st.session_state.get("local_video_materials")
+                ):
+                    st.caption(
+                        "Unlabelled uploads are assigned across the script's expected "
+                        "scenes in upload order. Reorder files to control that default; "
+                        "explicit source scene labels take precedence."
+                    )
                 if uploaded_files or st.session_state.get("local_video_materials"):
                     st.checkbox(
                         "I own these recordings or have permission to use all included material.",
