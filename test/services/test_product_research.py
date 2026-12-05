@@ -2,6 +2,7 @@ import hashlib
 import json
 import socket
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from datetime import datetime, timezone
 from io import BytesIO
@@ -135,6 +136,41 @@ class TestScriptEvidenceReview(unittest.TestCase):
         self.assertNotEqual(first["paragraph_sha256"], second["paragraph_sha256"])
         self.assertEqual(len(ledger["reviews"]), 1)
         self.assertEqual(ledger["reviews"][0]["verdict"], "requires_script_revision")
+
+    def test_concurrent_assessments_do_not_drop_ledger_updates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trace_path = self._trace_file(directory)
+            trace = json.loads(trace_path.read_text(encoding="utf-8"))
+            trace["paragraphs"][0]["candidate_claims"] = [
+                {
+                    "claim_id": f"claim-{index}",
+                    "claim_text": f"Candidate claim {index} is recorded.",
+                }
+                for index in range(12)
+            ]
+            trace_path.write_text(json.dumps(trace), encoding="utf-8")
+
+            def save(index):
+                return record_script_evidence_review(
+                    trace_path,
+                    1,
+                    f"claim-{index}",
+                    verdict="supports_paragraph",
+                    rationale=f"Concurrent operator assessment number {index}.",
+                )
+
+            with ThreadPoolExecutor(max_workers=12) as executor:
+                records = list(executor.map(save, range(12)))
+
+            ledger = json.loads(
+                (Path(directory) / "script_evidence_review.json").read_text(encoding="utf-8")
+            )
+        self.assertEqual(len(records), 12)
+        self.assertEqual(len(ledger["reviews"]), 12)
+        self.assertEqual(
+            {item["claim_id"] for item in ledger["reviews"]},
+            {f"claim-{index}" for index in range(12)},
+        )
 
     def test_rejects_corrupt_existing_ledger_without_overwriting_it(self):
         with tempfile.TemporaryDirectory() as directory:
