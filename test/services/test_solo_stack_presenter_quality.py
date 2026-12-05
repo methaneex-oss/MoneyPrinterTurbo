@@ -37,6 +37,16 @@ def test_presenter_quality_renderer_keeps_acting_and_costume_variation():
     )
     assert len({base.tobytes(), reaction.tobytes(), creative.tobytes()}) == 3
 
+def test_contextual_presenter_wardrobes_render_distinct_outfits():
+    frames = [
+        build_presenter_frame(0.9, (240, 280), wardrobe=wardrobe)
+        for wardrobe in ("base", "smart", "creative", "studio")
+    ]
+
+    assert all(frame.size == (240, 280) and frame.mode == "RGBA" for frame in frames)
+    assert len({frame.tobytes() for frame in frames}) == 4
+
+
 def test_presenter_quality_renderer_handles_short_overlay_dimensions():
     frame = build_presenter_frame(0.2, (104, 122), expression="talk")
     assert frame.size == (104, 122)
