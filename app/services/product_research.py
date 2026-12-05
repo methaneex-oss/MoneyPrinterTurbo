@@ -846,7 +846,6 @@ def record_script_evidence_review(
                     pass
             raise
         return record
-    return record
 
 
 def record_official_visual_review(
