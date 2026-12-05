@@ -304,6 +304,8 @@ class TestOfficialVisualReviewLedger(unittest.TestCase):
             saved = json.loads(report_path.read_text(encoding="utf-8"))
         self.assertEqual(asset["rights_status"], "user_attested")
         self.assertTrue(asset["selected_for_manual_timeline_review"])
+        self.assertEqual(asset["scene_label"], "Pricing")
+        self.assertTrue(asset["visual_review"]["approved_for_current_render"])
         self.assertFalse(asset["rights_eligible_for_auto_use"])
         self.assertFalse(asset["visual_review"]["automatic_timeline_insertion"])
         self.assertEqual(
@@ -350,6 +352,19 @@ class TestOfficialVisualReviewLedger(unittest.TestCase):
                 record_official_visual_review(
                     report_path, 0, rights_basis="user_owned",
                     rights_reference="", **common
+                )
+
+    def test_rejects_scene_not_in_generated_script(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = self._report_file(directory)
+            with self.assertRaises(ValueError):
+                record_official_visual_review(
+                    report_path, 0,
+                    rights_basis="user_owned",
+                    rights_reference="Original file created by me",
+                    scene_label="Invented scene",
+                    authenticity_confirmed=True,
+                    approved_for_current_render=True,
                 )
 
     def test_rejects_changed_candidate_bytes(self):
