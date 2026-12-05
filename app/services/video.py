@@ -1079,7 +1079,7 @@ def _apply_required_presenter_overlay(clip, **kwargs):
         raise RequiredPresenterOverlayError(
             "Solo Stack presenter overlay failed for a required story beat."
         ) from exc
-    if rendered is clip:
+    if rendered is None or rendered is clip:
         raise RequiredPresenterOverlayError(
             "Solo Stack presenter overlay was not applied to the selected story beat."
         )
