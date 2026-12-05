@@ -1209,6 +1209,17 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
             or review.get("status") != "user_attested"
             or review.get("approved_for_current_render") is not True
             or review.get("authenticity_confirmed") is not True
+            or asset.get("visual_authenticity_status") != "user_attested_against_source"
+            or asset.get("rights_basis") not in {
+                "user_owned",
+                "permission_granted",
+                "public_domain",
+                "license_allows_commercial_reuse",
+            }
+            or not isinstance(asset.get("rights_reference"), str)
+            or not asset.get("rights_reference").strip()
+            or review.get("rights_basis") != asset.get("rights_basis")
+            or review.get("rights_reference") != asset.get("rights_reference")
         ):
             continue
 
@@ -1229,7 +1240,15 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
                 f"task_id={task_id}, asset_index={asset_index}"
             )
             continue
-        digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        try:
+            digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        except OSError as exc:
+            logger.warning(
+                "cannot re-read operator-approved official visual: "
+                f"task_id={task_id}, asset_index={asset_index}, "
+                f"error={type(exc).__name__}"
+            )
+            continue
         if digest != asset.get("content_sha256") or digest != review.get("content_sha256"):
             logger.warning(
                 "skip changed official visual after review: "
