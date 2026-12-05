@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - feat/solo-stack-scene-relevance
+      - feat/solo-stack-visual-intelligence
   workflow_dispatch:
 
 permissions:
