@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 
-DEFAULT_LLM_PROVIDER_ID = "openrouter"
+DEFAULT_LLM_PROVIDER_ID = "moonshot"
 
 
 @dataclass(frozen=True, slots=True)
