@@ -159,3 +159,12 @@ Added `test/test_solo_stack_notebook.py`. It parses the notebook JSON, checks ev
 
 
 The notebook regression module now also asserts that the Colab preflight keeps Solo Stack narration on `azure-tts-v1`, checks Edge preset voices and invokes the Edge-only policy validator. Both notebook tests are authored but unexecuted.
+
+
+## Builder correction — presenter placement deduplicated by scene group (2026-12-05)
+
+A render-path review found presenter selection deduplicated repeated clips by source filename, not by scene/search group. Two different media files assigned to the same final CTA group could therefore receive two presenter overlays, violating the intended one-beat-per-story-group placement.
+
+Changed selection to normalize and deduplicate scene-group labels (case-insensitive, whitespace-normalized) before choosing the opening and final story beats. Added regression coverage for two distinct CTA files mapped to the same group. The existing reused-source deduplication and one/two-scene behavior remain covered.
+
+**Verification boundary:** test authored, not executed; actual presenter placement remains pending fresh-render inspection.
