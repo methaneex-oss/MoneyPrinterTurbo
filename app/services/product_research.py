@@ -709,6 +709,140 @@ def build_script_traceability(
     }
 
 
+def record_script_evidence_review(
+    trace_path: str | Path,
+    paragraph_index: int,
+    claim_id: str,
+    *,
+    verdict: str,
+    rationale: str,
+) -> dict[str, Any]:
+    """Persist an operator's paragraph/claim assessment without asserting semantic truth."""
+    allowed_verdicts = {
+        "supports_paragraph",
+        "does_not_support",
+        "requires_script_revision",
+    }
+    if verdict not in allowed_verdicts:
+        raise ValueError("Choose a recognized evidence-review verdict.")
+    if isinstance(paragraph_index, bool) or not isinstance(paragraph_index, int) or paragraph_index < 1:
+        raise ValueError("A valid one-based paragraph index is required.")
+    if not isinstance(claim_id, str) or not claim_id or len(claim_id) > 200:
+        raise ValueError("A valid evidence claim ID is required.")
+    note = str(rationale or "").strip()
+    if len(note) < 3 or len(note) > 1000:
+        raise ValueError("Provide a review rationale of 3–1000 characters.")
+
+    path = Path(trace_path).resolve()
+    if path.name != "script_evidence_trace.json":
+        raise ValueError("Evidence review must reference the task's script evidence trace.")
+    try:
+        trace_bytes = path.read_bytes()
+        trace = json.loads(trace_bytes)
+    except (OSError, ValueError, TypeError) as exc:
+        raise ValueError("The script evidence trace is unavailable or invalid.") from exc
+    if not isinstance(trace, dict) or trace.get("schema_version") != 1:
+        raise ValueError("The script evidence trace has an unsupported structure.")
+    paragraphs = trace.get("paragraphs")
+    if not isinstance(paragraphs, list):
+        raise ValueError("The script evidence trace has no paragraph records.")
+    paragraph = next(
+        (
+            item for item in paragraphs
+            if isinstance(item, dict) and item.get("paragraph_index") == paragraph_index
+        ),
+        None,
+    )
+    if paragraph is None:
+        raise ValueError("The selected script paragraph is no longer present.")
+    candidates = paragraph.get("candidate_claims")
+    if not isinstance(candidates, list):
+        raise ValueError("The selected paragraph has no evidence candidates.")
+    candidate = next(
+        (
+            item for item in candidates
+            if isinstance(item, dict) and item.get("claim_id") == claim_id
+        ),
+        None,
+    )
+    if candidate is None:
+        raise ValueError("The selected evidence candidate is no longer present.")
+
+    ledger_path = path.with_name("script_evidence_review.json")
+    try:
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {
+            "schema_version": 1,
+            "interpretation": (
+                "Operator assessments are editorial attestations, not automated semantic "
+                "verification, independent review, or proof that a source is accurate."
+            ),
+            "reviews": [],
+        }
+    except (OSError, ValueError, TypeError) as exc:
+        raise ValueError("The existing evidence-review ledger is invalid; preserve it for inspection.") from exc
+    if (
+        not isinstance(ledger, dict)
+        or ledger.get("schema_version") != 1
+        or not isinstance(ledger.get("reviews"), list)
+    ):
+        raise ValueError("The existing evidence-review ledger has an unsupported structure.")
+
+    record = {
+        "paragraph_index": paragraph_index,
+        "claim_id": claim_id,
+        "paragraph_sha256": hashlib.sha256(
+            str(paragraph.get("paragraph_text") or "").encode("utf-8")
+        ).hexdigest(),
+        "claim_sha256": hashlib.sha256(
+            str(candidate.get("claim_text") or "").encode("utf-8")
+        ).hexdigest(),
+        "trace_sha256": hashlib.sha256(trace_bytes).hexdigest(),
+        "verdict": verdict,
+        "rationale": note,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "review_type": "operator_attestation",
+    }
+    reviews = ledger["reviews"]
+    key = (paragraph_index, claim_id)
+    existing_index = next(
+        (
+            index for index, item in enumerate(reviews)
+            if isinstance(item, dict)
+            and (item.get("paragraph_index"), item.get("claim_id")) == key
+        ),
+        None,
+    )
+    if existing_index is None:
+        reviews.append(record)
+    else:
+        reviews[existing_index] = record
+
+    temp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=".script_evidence_review.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temp_name = handle.name
+            json.dump(ledger, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, ledger_path)
+    except OSError:
+        if temp_name:
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
+        raise
+    return record
+
+
 def record_official_visual_review(
     report_path: str | Path,
     asset_index: int,
