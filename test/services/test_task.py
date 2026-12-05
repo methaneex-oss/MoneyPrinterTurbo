@@ -139,6 +139,54 @@ class TestTaskService(unittest.TestCase):
         render_image.assert_not_called()
         self.assertEqual(result, ["stock.mp4"])
 
+    def test_approval_added_after_material_boundary_is_not_used_in_current_render(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            report_path = Path(directory) / "product_research.json"
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            report["official_visual_assets"][0]["visual_review"][
+                "approved_for_current_render"
+            ] = False
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            params = VideoParams(video_subject="AI software")
+
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(tm.video, "render_image_zoom_video") as render_image,
+            ):
+                snapshot = tm._snapshot_operator_approved_official_visuals(
+                    "approval-boundary-task"
+                )
+
+                # Approval arrives after the material-preparation boundary.
+                report["official_visual_assets"][0]["visual_review"][
+                    "approved_for_current_render"
+                ] = True
+                report_path.write_text(json.dumps(report), encoding="utf-8")
+
+                result = tm._append_operator_approved_official_visuals(
+                    "approval-boundary-task",
+                    ["stock.mp4"],
+                    params,
+                    approval_snapshot=snapshot,
+                )
+                persisted_snapshot = json.loads(
+                    (
+                        Path(directory)
+                        / "official_visual_approval_snapshot.json"
+                    ).read_text(encoding="utf-8")
+                )
+
+        render_image.assert_not_called()
+        self.assertEqual(result, ["stock.mp4"])
+        self.assertFalse(
+            persisted_snapshot["assets"][0]["visual_review"][
+                "approved_for_current_render"
+            ]
+        )
+        self.assertIn("captured_at_unix", persisted_snapshot)
+
     def test_local_uploads_are_distributed_across_script_scenes_in_order(self):
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / "script.json").write_text(
