@@ -190,3 +190,5 @@ Corrected:
 - Added tests for missing scene labels, silent no-op overlays and propagated rendering failures.
 
 This is fail-closed behavior: if scene-labelled material is unavailable, the operator must add scene labels or explicitly disable the presenter. Test coverage is authored, not executed; actual MP4 presenter placement remains unverified.
+
+The required-overlay wrapper also rejects `None` results, in addition to an unchanged input clip, so an empty return cannot be mistaken for a successful presenter render.
