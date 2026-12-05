@@ -151,3 +151,8 @@ The Kokoro-specific Solo Stack policy/UI/task changes and their test were theref
 The Colab notebook also contained a malformed source-array update: cell 4's source lines had been joined without newline terminators. Restored proper newline-delimited source entries and retained the Edge-only preflight. All four code cells now have newline-separated source text. This is a source-format inspection; notebook execution/compile has not been run.
 
 The earlier subsection titled “Builder correction — presenter wardrobe and free local Kokoro voice” is superseded **only as to its Kokoro changes**. Its presenter wardrobe changes remain in scope.
+
+
+### Builder regression guard — Colab notebook Python compilation
+
+Added `test/test_solo_stack_notebook.py`. It parses the notebook JSON, checks every code-cell source entry is a string, and compiles each code cell as Python. This directly guards against the newline-loss defect found in cell 4. The test is authored but not executed because this environment cannot resolve GitHub hosts and the connected GitHub actions interface does not expose workflow dispatch.
