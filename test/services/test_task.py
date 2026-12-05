@@ -187,6 +187,24 @@ class TestTaskService(unittest.TestCase):
         )
         self.assertIn("captured_at_unix", persisted_snapshot)
 
+    def test_approval_snapshot_persistence_failure_aborts_material_boundary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            with (
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.tempfile,
+                    "mkstemp",
+                    side_effect=OSError("disk full"),
+                ),
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError, "could not persist the official-visual approval snapshot"
+                ):
+                    tm._snapshot_operator_approved_official_visuals(
+                        "approval-snapshot-write-failure"
+                    )
+
     def test_local_uploads_are_distributed_across_script_scenes_in_order(self):
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / "script.json").write_text(
