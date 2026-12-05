@@ -717,7 +717,7 @@ def record_official_visual_review(
     rights_reference: str,
     scene_label: str,
     authenticity_confirmed: bool,
-    selected_for_manual_review: bool,
+    approved_for_current_render: bool,
 ) -> dict[str, Any]:
     """Persist an explicit operator attestation without granting automatic timeline use."""
     allowed_bases = {
@@ -731,8 +731,8 @@ def record_official_visual_review(
     reference = str(rights_reference or "").strip()
     if not reference or len(reference) > 500:
         raise ValueError("Provide a concise rights reference or licence detail (1–500 characters).")
-    if not authenticity_confirmed or not selected_for_manual_review:
-        raise ValueError("Confirm authenticity review and explicit manual selection before saving.")
+    if not authenticity_confirmed or not approved_for_current_render:
+        raise ValueError("Confirm authenticity review and explicit approval for this video's render before saving.")
     scene = str(scene_label or "").strip()
     if not scene or len(scene) > 300:
         raise ValueError("Select a valid script scene for this visual.")
@@ -785,7 +785,7 @@ def record_official_visual_review(
         "rights_basis": rights_basis,
         "rights_reference": reference,
         "authenticity_confirmed": True,
-        "selected_for_manual_review": True,
+        "approved_for_current_render": True,
         "scene_label": scene,
         "content_sha256": digest,
         "automatic_timeline_insertion": False,
