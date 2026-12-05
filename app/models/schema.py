@@ -127,10 +127,10 @@ class VideoParams(BaseModel):
     video_clip_speed: Optional[float] = 1.0
     local_video_zoom: bool = False
     local_video_zoom_amount: float = Field(default=0.06, ge=0.0, le=0.2)
-    match_materials_to_script: bool = True
+    match_materials_to_script: bool = False
     video_count: int = Field(default=1, ge=1)
 
-    video_source: Optional[str] = "free_multi"
+    video_source: Optional[str] = "pexels"
     video_materials: Optional[List[MaterialInfo]] = (
         None  # Materials used to generate the video
     )
@@ -140,7 +140,7 @@ class VideoParams(BaseModel):
     )
     video_language: Optional[str] = ""  # auto detect
 
-    voice_name: Optional[str] = "en-US-AriaNeural-Female"
+    voice_name: Optional[str] = ""
     voice_volume: Optional[float] = Field(default=1.0, allow_inf_nan=False)
     voice_rate: Optional[float] = Field(default=1.0, allow_inf_nan=False)
     bgm_type: Optional[str] = "random"
@@ -182,7 +182,7 @@ class VideoParams(BaseModel):
 # or send it as null. Optional[str] accepts null, and a null voice_name failed
 # the task with "'NoneType' object has no attribute 'strip'" when it reached
 # TTS, for /videos after the script and terms LLM calls.
-DEFAULT_REQUEST_VOICE_NAME = "en-US-AriaNeural-Female"
+DEFAULT_REQUEST_VOICE_NAME = "zh-CN-XiaoxiaoNeural-Female"
 
 
 def _default_null_request_voice(value: Any) -> Any:
@@ -270,7 +270,7 @@ class VideoTermsParams:
       "video_subject": "",
       "video_script": "",
       "amount": 5,
-      "match_materials_to_script": true
+      "match_materials_to_script": false
     }
     """
 
