@@ -1351,7 +1351,13 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
                 ),
                 None,
             )
-            if matching_record is not None and matching_record.get("rendered_sha256") != rendered_digest:
+            if matching_record is None:
+                logger.warning(
+                    "skip official visual whose rendered basename collides with "
+                    f"an unrelated material: task_id={task_id}, asset_index={asset_index}"
+                )
+                continue
+            if matching_record.get("rendered_sha256") != rendered_digest:
                 matching_record["rendered_sha256"] = rendered_digest
                 existing_sources_changed = True
             if rendered_path not in (downloaded_videos or []) and rendered_path not in rendered_paths:
