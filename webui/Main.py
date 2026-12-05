@@ -2267,7 +2267,7 @@ def _render_product_research_report(task_id):
         visual_assets = report.get("official_visual_assets", [])
         if isinstance(visual_assets, list) and visual_assets:
             st.markdown("**Official visual assets discovered**")
-            for asset in visual_assets:
+            for asset_index, asset in enumerate(visual_assets):
                 if not isinstance(asset, Mapping):
                     continue
                 asset_type = html.escape(str(asset.get("asset_type") or "official_product_visual"))
@@ -2300,8 +2300,62 @@ def _render_product_research_report(task_id):
                         dimensions = f"{asset.get('width', '?')} × {asset.get('height', '?')}"
                         st.image(
                             str(image_path),
-                            caption=f"{asset_type} · {dimensions} · unverified visual candidate",
+                            caption=f"{asset_type} · {dimensions} · visual candidate; rights must be reviewed",
                         )
+
+                if asset.get("download_status") == "downloaded_for_review":
+                    st.caption(
+                        "A saved review is an operator attestation, not independent legal clearance. "
+                        "It does not insert the image into the timeline."
+                    )
+                    with st.form(key=f"solo_stack_visual_review_{task_id}_{asset_index}"):
+                        rights_basis = st.selectbox(
+                            "Rights basis you are attesting",
+                            options=[
+                                "user_owned",
+                                "permission_granted",
+                                "public_domain",
+                                "license_allows_commercial_reuse",
+                            ],
+                            format_func=lambda value: {
+                                "user_owned": "I own this image",
+                                "permission_granted": "I have permission to use it",
+                                "public_domain": "I verified it is public domain",
+                                "license_allows_commercial_reuse": "The licence permits commercial reuse",
+                            }[value],
+                            key=f"solo_stack_rights_basis_{task_id}_{asset_index}",
+                        )
+                        rights_reference = st.text_input(
+                            "Permission, licence URL or evidence reference (required)",
+                            max_chars=500,
+                            key=f"solo_stack_rights_reference_{task_id}_{asset_index}",
+                        )
+                        authenticity_confirmed = st.checkbox(
+                            "I compared this downloaded file with the cited source and confirm it is the intended visual",
+                            key=f"solo_stack_authenticity_{task_id}_{asset_index}",
+                        )
+                        selected_for_manual_review = st.checkbox(
+                            "Select this asset for manual timeline review (not automatic insertion)",
+                            key=f"solo_stack_manual_select_{task_id}_{asset_index}",
+                        )
+                        submitted = st.form_submit_button("Save user attestation")
+                    if submitted:
+                        try:
+                            tm.product_research.record_official_visual_review(
+                                report_path,
+                                asset_index,
+                                rights_basis=rights_basis,
+                                rights_reference=rights_reference,
+                                authenticity_confirmed=authenticity_confirmed,
+                                selected_for_manual_review=selected_for_manual_review,
+                            )
+                        except (OSError, ValueError, json.JSONDecodeError) as exc:
+                            st.error(f"Visual review was not saved: {html.escape(str(exc))}")
+                        else:
+                            st.success(
+                                "User attestation saved. The asset remains excluded from automatic timeline insertion."
+                            )
+                            st.rerun()
 
         topic_sources = report.get("topic_sources", [])
         if isinstance(topic_sources, list) and topic_sources:
