@@ -373,6 +373,19 @@ class TestOfficialVisualReviewLedger(unittest.TestCase):
                     selected_for_manual_review=True,
                 )
 
+    def test_rejects_non_object_research_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = Path(directory) / "product_research.json"
+            report_path.write_text("[]", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                record_official_visual_review(
+                    report_path, 0,
+                    rights_basis="user_owned",
+                    rights_reference="Original file created by me",
+                    authenticity_confirmed=True,
+                    selected_for_manual_review=True,
+                )
+
 
 class TestProductResearchHttpBoundary(unittest.TestCase):
     @patch("app.services.product_research._resolve_public_addresses", return_value=["93.184.216.34"])
