@@ -2445,15 +2445,13 @@ def _render_product_research_report(task_id):
 
         trace_path = Path(utils.task_dir(task_id)) / "script_evidence_trace.json"
         try:
-            with trace_path.open("r", encoding="utf-8") as trace_file:
-                trace = json.load(trace_file)
+            trace_bytes = trace_path.read_bytes()
+            trace = json.loads(trace_bytes.decode("utf-8"))
+            current_trace_sha256 = hashlib.sha256(trace_bytes).hexdigest()
         except (OSError, ValueError, TypeError):
             trace = None
+            current_trace_sha256 = None
         if isinstance(trace, Mapping):
-            try:
-                current_trace_sha256 = hashlib.sha256(trace_path.read_bytes()).hexdigest()
-            except OSError:
-                current_trace_sha256 = None
             st.markdown("**Script-to-evidence trace (lexical candidates only)**")
             interpretation = html.escape(str(trace.get("interpretation") or "Manual review is required."))
             st.caption(interpretation)
