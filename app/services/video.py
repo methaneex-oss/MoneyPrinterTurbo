@@ -1053,6 +1053,39 @@ def _select_presenter_scene_indices(
     return {eligible[0], eligible[-2], eligible[-1]}
 
 
+class RequiredPresenterOverlayError(RuntimeError):
+    """Raised when an enabled Solo Stack presenter beat cannot be rendered."""
+
+
+def _require_presenter_scene_indices(
+    subclipped_items: list[SubClippedVideoClip],
+    source_groups: dict[str, str] | None,
+) -> set[int]:
+    selected = _select_presenter_scene_indices(subclipped_items, source_groups)
+    if not selected:
+        raise RequiredPresenterOverlayError(
+            "Solo Stack presenter is enabled, but no scene-labelled material "
+            "groups are available. Add scene labels or explicitly disable the presenter."
+        )
+    return selected
+
+
+def _apply_required_presenter_overlay(clip, **kwargs):
+    from app.services import solo_stack_presenter
+
+    try:
+        rendered = solo_stack_presenter.add_presenter_overlay(clip, **kwargs)
+    except Exception as exc:
+        raise RequiredPresenterOverlayError(
+            "Solo Stack presenter overlay failed for a required story beat."
+        ) from exc
+    if rendered is clip:
+        raise RequiredPresenterOverlayError(
+            "Solo Stack presenter overlay was not applied to the selected story beat."
+        )
+    return rendered
+
+
 def combine_videos(
     combined_video_path: str,
     video_paths: List[str],
@@ -1208,15 +1241,10 @@ def combine_videos(
         subclipped_items += [item for row in rounds for item in row if item is not None]
 
     presenter_scene_indices = (
-        _select_presenter_scene_indices(subclipped_items, source_groups)
+        _require_presenter_scene_indices(subclipped_items, source_groups)
         if solo_stack_presenter_enabled else set()
     )
-    if solo_stack_presenter_enabled and not presenter_scene_indices:
-        logger.warning(
-            "Solo Stack presenter was requested but no narration-derived scene labels "
-            "were available; presenter overlays are skipped rather than placed arbitrarily."
-        )
-    elif solo_stack_presenter_enabled:
+    if solo_stack_presenter_enabled:
         logger.info(
             "Solo Stack presenter scene selection: "
             f"{sorted(presenter_scene_indices)} (hook, verdict, CTA only)"
@@ -1295,36 +1323,30 @@ def combine_videos(
                 logger.warning(f"scene motion graphics skipped: {graphics_error}")
 
             if solo_stack_presenter_enabled and index in presenter_scene_indices:
-                try:
-                    from app.services import solo_stack_director, solo_stack_presenter
+                from app.services import solo_stack_director
 
-                    scene_direction = solo_stack_director.plan_scene_performance(
-                        scene_label=scene_label,
-                        scene_index=index,
-                        base_direction=presenter_direction,
+                scene_direction = solo_stack_director.plan_scene_performance(
+                    scene_label=scene_label,
+                    scene_index=index,
+                    base_direction=presenter_direction,
+                )
+                audio_offset = sum(
+                    min(
+                        float(max_clip_duration),
+                        max(0.0, (item.end_time - item.start_time) / normalized_clip_speed),
                     )
-                    audio_offset = sum(
-                        min(
-                            float(max_clip_duration),
-                            max(0.0, (item.end_time - item.start_time) / normalized_clip_speed),
-                        )
-                        for item in subclipped_items[:index]
-                    )
-                    clip = solo_stack_presenter.add_presenter_overlay(
-                        clip,
-                        acting_direction=scene_direction,
-                        corner="auto",
-                        max_duration=3.2,
-                        duration_fraction=0.48,
-                        audio_activity=audio_activity,
-                        audio_activity_fps=audio_activity_fps,
-                        audio_offset=audio_offset,
-                    )
-                except Exception as presenter_error:
-                    logger.warning(
-                        "Solo Stack presenter overlay skipped for selected story beat: "
-                        f"{type(presenter_error).__name__}"
-                    )
+                    for item in subclipped_items[:index]
+                )
+                clip = _apply_required_presenter_overlay(
+                    clip,
+                    acting_direction=scene_direction,
+                    corner="auto",
+                    max_duration=3.2,
+                    duration_fraction=0.48,
+                    audio_activity=audio_activity,
+                    audio_activity_fps=audio_activity_fps,
+                    audio_offset=audio_offset,
+                )
 
             shuffle_side = random.choice(["left", "right", "top", "bottom"])
             # Short footage and faster playback can leave less than one second.
@@ -1383,6 +1405,8 @@ def combine_videos(
             )
             clip_file = None
             return processed_clip
+        except RequiredPresenterOverlayError:
+            raise
         except Exception as exc:
             logger.error(f"failed to process clip: {str(exc)}")
             return None
