@@ -21,14 +21,15 @@ class TestPresenterStoryBeatSelection(unittest.TestCase):
 
     def test_required_presenter_overlay_rejects_a_silent_noop(self):
         clip = object()
-        with patch(
-            "app.services.solo_stack_presenter.add_presenter_overlay",
-            return_value=clip,
-        ):
-            with self.assertRaisesRegex(
-                RequiredPresenterOverlayError, "overlay was not applied"
+        for result in (clip, None):
+            with patch(
+                "app.services.solo_stack_presenter.add_presenter_overlay",
+                return_value=result,
             ):
-                _apply_required_presenter_overlay(clip)
+                with self.assertRaisesRegex(
+                    RequiredPresenterOverlayError, "overlay was not applied"
+                ):
+                    _apply_required_presenter_overlay(clip)
 
     def test_required_presenter_overlay_propagates_render_failures(self):
         clip = object()
