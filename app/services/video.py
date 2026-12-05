@@ -1032,17 +1032,18 @@ def _select_presenter_scene_indices(
     subclipped_items: list[SubClippedVideoClip],
     source_groups: dict[str, str] | None,
 ) -> set[int]:
-    """Select only the opening hook and final verdict/CTA scene beats."""
+    """Select opening/final story beats, at most once per material scene group."""
     if not source_groups:
         return set()
     eligible = []
-    seen_sources = set()
+    seen_scene_labels = set()
     for index, item in enumerate(subclipped_items):
         source_path = item.source_file_path
         label = source_groups.get(source_path, "")
-        if label and source_path not in seen_sources:
+        scene_key = " ".join(str(label).casefold().split())
+        if scene_key and scene_key not in seen_scene_labels:
             eligible.append(index)
-            seen_sources.add(source_path)
+            seen_scene_labels.add(scene_key)
     if not eligible:
         return set()
     if len(eligible) == 1:
