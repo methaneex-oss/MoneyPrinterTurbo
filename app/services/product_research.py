@@ -725,7 +725,7 @@ def record_official_visual_review(
         "public_domain",
         "license_allows_commercial_reuse",
     }
-    if rights_basis not in allowed_bases:
+    if not isinstance(rights_basis, str) or rights_basis not in allowed_bases:
         raise ValueError("A recognized rights basis is required.")
     reference = str(rights_reference or "").strip()
     if not reference or len(reference) > 500:
@@ -736,6 +736,8 @@ def record_official_visual_review(
     path = Path(report_path).resolve()
     with path.open("r", encoding="utf-8") as handle:
         report = json.load(handle)
+    if not isinstance(report, dict):
+        raise ValueError("The product research report has an invalid structure.")
     assets = report.get("official_visual_assets")
     if not isinstance(assets, list) or isinstance(asset_index, bool) or not isinstance(asset_index, int):
         raise ValueError("The selected visual asset does not exist.")
