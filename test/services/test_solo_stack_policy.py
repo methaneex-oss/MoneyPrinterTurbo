@@ -82,6 +82,25 @@ class TestSoloStackPolicy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Edge TTS preset voices only"):
             policy.validate_tts_voice("gemini:Kore-Female")
 
+    def test_self_hosted_kokoro_is_allowed_only_on_local_or_private_endpoints(self):
+        policy.validate_tts_voice(
+            "kokoro:am_michael",
+            kokoro_base_url="http://127.0.0.1:8880/v1",
+        )
+        policy.validate_tts_voice(
+            "kokoro:am_michael",
+            kokoro_base_url="http://192.168.1.20:8880/v1",
+        )
+        self.assertTrue(policy.is_local_runtime_url("http://127.0.0.1:8880/v1"))
+        self.assertFalse(policy.is_local_runtime_url("https://api.example.com/v1"))
+        with self.assertRaisesRegex(ValueError, "local/private endpoint"):
+            policy.validate_tts_voice(
+                "kokoro:am_michael",
+                kokoro_base_url="https://api.example.com/v1",
+            )
+        with self.assertRaisesRegex(ValueError, "local/private endpoint"):
+            policy.validate_tts_voice("kokoro:am_michael", kokoro_base_url="")
+
     def test_standard_moneyprinterturbo_defaults_are_preserved(self):
         from app.models.llm_provider import DEFAULT_LLM_PROVIDER_ID
         from app.models.schema import DEFAULT_REQUEST_VOICE_NAME, VideoParams, VideoTermsParams
