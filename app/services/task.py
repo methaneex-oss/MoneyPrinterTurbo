@@ -476,10 +476,19 @@ def generate_script(task_id, params):
                 encoding="utf-8",
             )
         except Exception as exc:
-            logger.warning(
-                "failed to persist candidate-only script evidence trace: "
+            logger.exception(
+                "failed to persist required candidate-only script evidence trace: "
                 f"task_id={task_id}, error={type(exc).__name__}, detail={exc}"
             )
+            _mark_task_failed(
+                task_id,
+                "research_trace",
+                "The script evidence trace could not be saved. "
+                "The Solo Stack task was stopped rather than continuing without "
+                "its required research-to-script audit artifact.",
+                details={"research_report": "product_research.json"},
+            )
+            return None
 
     return video_script
 
