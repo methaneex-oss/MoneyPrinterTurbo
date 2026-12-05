@@ -1278,6 +1278,8 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
             continue
         local_file = path.basename(rendered_path)
         if local_file in seen_files:
+            if rendered_path not in (downloaded_videos or []) and rendered_path not in rendered_paths:
+                rendered_paths.append(rendered_path)
             continue
         rendered_paths.append(rendered_path)
         additions.append({
