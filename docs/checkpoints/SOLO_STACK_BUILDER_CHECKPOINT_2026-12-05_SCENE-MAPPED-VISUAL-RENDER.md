@@ -68,3 +68,18 @@ Corrected on the same PR branch:
 **Verification boundary:** source files were re-fetched after each commit and the changed blocks were inspected. This is source-level self-review only. The new regression test, full suite, Ruff, compile checks, GitHub Actions, Streamlit behavior, Docker runtime and production render have NOT been executed. No independent review, blind test or Director acceptance is claimed.
 
 The standard-mode correction commits are recorded in the PR discussion. The checkpoint update itself is committed; see the current PR head and verification status in the latest PR discussion comment.
+
+
+## Builder correction — idempotent approved-visual attachment (2026-12-05)
+
+A focused lifecycle review found that the local-material fallback attaches an approved visual inside `get_video_materials()`, while the task pipeline invokes the attachment function again after material preparation. The second pass previously encoded the same approved source image again before noticing that its generated clip was already present in the task manifest.
+
+Corrected on this branch:
+
+- Existing official-visual timeline records are indexed by source SHA-256, exact scene label, clip duration and image-motion mode.
+- A previously rendered clip is reused only when its basename is safe, the resolved file remains inside the task directory, the file exists, and all render-affecting settings match.
+- The render record now persists the image-motion mode alongside duration.
+- If a matching clip is already present in the current material list, the second attachment pass leaves the list unchanged; on a retry with an empty material list, the task-local clip can be reused without re-encoding.
+- Extended the local fallback regression test to run the second attachment pass and assert that the renderer is called exactly once.
+
+**Verification boundary:** the task and test source were re-fetched after the commits and the changed blocks inspected. The regression test remains authored but unexecuted. The available container cannot resolve github.com, and the GitHub connector exposes no workflow-dispatch action; no local suite, Ruff, compile check, Docker run, WebUI run or render is claimed. The exact branch head must be recorded after this checkpoint update.
