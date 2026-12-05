@@ -319,3 +319,11 @@ The lexical script trace previously displayed candidate claims but offered no du
 - Confirmed `filelock>=4.2.1,<5` is already declared in `pyproject.toml` and `requirements.txt`, and `uv.lock` pins 4.2.4; no new dependency was introduced.
 - Added a 12-thread regression that writes 12 distinct candidate assessments concurrently and asserts all 12 remain in the ledger.
 - Source was re-fetched after the edit. The regression is authored, not executed. Exact-head CI still needs real run evidence.
+
+### Production-render evidence boundary — 2026-12-05
+
+Reviewed `scripts/ci_video_e2e.py` and `.github/workflows/docker-video-e2e.yml` against the approved requirements baseline.
+
+The existing Docker E2E does generate a real 1080×1920 MP4 with Edge TTS narration, subtitles, MoviePy/FFmpeg encoding and local ASR subtitle-audio alignment. However, it uses synthetic FFmpeg test-pattern clips and a fixed generic script; it explicitly sets `SOLO_STACK_RESEARCH_ENABLED=0` and `SOLO_STACK_REQUIRE_FINAL_SCENE_QA=0`. Therefore it is a video-pipeline smoke test, **not** a complete Solo Stack product-research-to-publishable-video acceptance run, and it does not validate final visual scene QA. Do not present it as proof of the full Solo Stack workflow.
+
+The exact-head Actions queries still return zero push and pull-request runs. The Docker E2E workflow's `pull_request.paths` includes changed application, test, workflow, notebook and runtime files, but actual execution remains unobserved. A complete production acceptance run still requires a real topic/research/script/media workflow, final visual QA, and human inspection of the rendered MP4. No such render is claimed.
