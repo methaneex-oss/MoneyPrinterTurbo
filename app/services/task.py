@@ -1209,7 +1209,11 @@ def _append_operator_approved_official_visuals(task_id, downloaded_videos, param
             or review.get("status") != "user_attested"
             or review.get("approved_for_current_render") is not True
             or review.get("authenticity_confirmed") is not True
+            or review.get("automatic_timeline_insertion") is not False
+            or review.get("scene_label") != asset.get("scene_label")
             or asset.get("visual_authenticity_status") != "user_attested_against_source"
+            or asset.get("rights_eligible_for_auto_use") is not False
+            or not isinstance(asset.get("rights_basis"), str)
             or asset.get("rights_basis") not in {
                 "user_owned",
                 "permission_granted",
