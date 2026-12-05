@@ -42,16 +42,29 @@ class TestPresenterStoryBeatSelection(unittest.TestCase):
             {0, 3, 4},
         )
 
-    def test_presenter_identity_keeps_the_same_wardrobe_across_topics(self):
+    def test_presenter_wardrobe_varies_by_topic_but_is_deterministic(self):
         software = plan_performance(
             "This software saves time for a freelancer.", "AI software for freelancers"
         )
         design = plan_performance(
             "This design tool changes the visual workflow.", "Creative design software"
         )
+        studio = plan_performance(
+            "Record a useful video for your channel.",
+            "YouTube creator studio workflow",
+        )
+        repeated_software = plan_performance(
+            "This software saves time for a freelancer.", "AI software for freelancers"
+        )
 
-        self.assertEqual(software["wardrobe"], "base")
-        self.assertEqual(design["wardrobe"], "base")
+        self.assertEqual(software["wardrobe"], "smart")
+        self.assertEqual(design["wardrobe"], "creative")
+        self.assertEqual(studio["wardrobe"], "studio")
+        self.assertEqual(repeated_software["wardrobe"], software["wardrobe"])
+        self.assertEqual(
+            len({software["wardrobe"], design["wardrobe"], studio["wardrobe"]}),
+            3,
+        )
 
     def test_presenter_scene_selection_handles_one_or_two_available_scenes(self):
         one = [SimpleNamespace(source_file_path="/media/one.mp4")]
