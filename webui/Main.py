@@ -2361,8 +2361,8 @@ def _render_product_research_report(task_id):
                             "I compared this downloaded file with the cited source and confirm it is the intended visual",
                             key=f"solo_stack_authenticity_{task_id}_{asset_index}",
                         )
-                        selected_for_manual_review = st.checkbox(
-                            "Select this asset for manual timeline review (not automatic insertion)",
+                        approved_for_current_render = st.checkbox(
+                            "Approve this image for insertion into this video's render (manual approval)",
                             key=f"solo_stack_manual_select_{task_id}_{asset_index}",
                         )
                         submitted = st.form_submit_button("Save user attestation")
@@ -2375,7 +2375,7 @@ def _render_product_research_report(task_id):
                                 rights_reference=rights_reference,
                                 scene_label=scene_label,
                                 authenticity_confirmed=authenticity_confirmed,
-                                selected_for_manual_review=selected_for_manual_review,
+                                approved_for_current_render=approved_for_current_render,
                             )
                         except (OSError, ValueError, json.JSONDecodeError) as exc:
                             st.error(f"Visual review was not saved: {html.escape(str(exc))}")
