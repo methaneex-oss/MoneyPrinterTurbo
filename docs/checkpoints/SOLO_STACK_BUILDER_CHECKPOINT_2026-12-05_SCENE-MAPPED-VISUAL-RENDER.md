@@ -33,8 +33,8 @@ The earlier visual-review ledger recorded an operator's rights/authenticity atte
 ## Regression tests authored
 
 - `test/services/test_product_research.py`: **53 test methods**.
-- `test/services/test_task.py`: **86 test methods**.
-- Added coverage for exact scene assignment, explicit current-render approval, reviewed image-to-MP4 integration, timeline scene mapping, hash mismatch rejection, and use of an approved visual when local materials are otherwise empty.
+- `test/services/test_task.py`: **87 test methods**.
+- Added coverage for exact scene assignment, explicit current-render approval, reviewed image-to-MP4 integration, timeline scene mapping, hash mismatch rejection, use of an approved visual when local materials are otherwise empty, and fail-closed behavior when scene provenance cannot be persisted.
 
 **Execution status:** tests are authored but not executed. The execution container cannot resolve GitHub, and the connected GitHub actions do not expose workflow dispatch. No Ruff, compileall, full test suite, Actions pass, UI session, Docker run, persistent-host session, production render, or human editorial review is claimed.
 
