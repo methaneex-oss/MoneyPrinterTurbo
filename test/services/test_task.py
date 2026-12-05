@@ -605,7 +605,9 @@ class TestTaskService(unittest.TestCase):
                 "ProductResearchService",
                 return_value=research_service,
             ),
-            patch.object(tm.llm, "generate_script", return_value="Coffee is a useful tool.") as generate,
+            patch.object(
+                tm.llm, "generate_script", return_value="Coffee is a useful tool."
+            ) as generate,
             patch.object(Path, "write_text", autospec=True, side_effect=fail_trace_write),
             patch.object(tm, "_mark_task_failed", return_value=None) as fail,
         ):
