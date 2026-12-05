@@ -2493,6 +2493,73 @@ def _render_product_research_report(task_id):
                         if isinstance(source_url, str) and source_url.startswith(("https://", "http://")):
                             st.markdown(f"[Evidence source]({source_url})")
 
+                        ledger_path = trace_path.with_name("script_evidence_review.json")
+                        try:
+                            with ledger_path.open("r", encoding="utf-8") as ledger_file:
+                                ledger = json.load(ledger_file)
+                        except (OSError, ValueError, TypeError):
+                            ledger = {}
+                        reviews = ledger.get("reviews", []) if isinstance(ledger, Mapping) else []
+                        existing_review = next(
+                            (
+                                item for item in reviews
+                                if isinstance(item, Mapping)
+                                and item.get("paragraph_index") == paragraph.get("paragraph_index")
+                                and item.get("claim_id") == candidate.get("claim_id")
+                            ),
+                            None,
+                        )
+                        if isinstance(existing_review, Mapping):
+                            st.caption(
+                                "Saved operator assessment: "
+                                + str(existing_review.get("verdict") or "unknown")
+                                + " · "
+                                + str(existing_review.get("reviewed_at") or "time unavailable")
+                            )
+                            st.caption(str(existing_review.get("rationale") or ""))
+
+                        candidate_key = hashlib.sha256(
+                            f"{task_id}:{paragraph.get('paragraph_index')}:{candidate.get('claim_id')}".encode("utf-8")
+                        ).hexdigest()[:16]
+                        with st.form(f"script_evidence_review_{candidate_key}"):
+                            verdict_options = {
+                                "supports_paragraph": "Source supports this paragraph",
+                                "does_not_support": "Source does not support this paragraph",
+                                "requires_script_revision": "Script paragraph needs revision",
+                            }
+                            default_verdict = (
+                                existing_review.get("verdict")
+                                if isinstance(existing_review, Mapping)
+                                and existing_review.get("verdict") in verdict_options
+                                else "requires_script_revision"
+                            )
+                            verdict = st.selectbox(
+                                "Operator assessment",
+                                options=list(verdict_options),
+                                index=list(verdict_options).index(default_verdict),
+                                format_func=lambda value: verdict_options[value],
+                                key=f"script_evidence_verdict_{candidate_key}",
+                            )
+                            rationale = st.text_area(
+                                "Review rationale (required)",
+                                value=str(existing_review.get("rationale") or "") if isinstance(existing_review, Mapping) else "",
+                                max_chars=1000,
+                                key=f"script_evidence_rationale_{candidate_key}",
+                            )
+                            submitted = st.form_submit_button("Save evidence assessment")
+                        if submitted:
+                            try:
+                                tm.product_research.record_script_evidence_review(
+                                    trace_path,
+                                    int(paragraph.get("paragraph_index")),
+                                    str(candidate.get("claim_id") or ""),
+                                    verdict=verdict,
+                                    rationale=rationale,
+                                )
+                                st.success("Operator assessment saved. This is an editorial attestation, not automated verification.")
+                            except (OSError, ValueError, TypeError) as exc:
+                                st.error(f"Evidence assessment was not saved: {exc}")
+
         unverified = report.get("unverified_fields", [])
         if isinstance(unverified, list) and unverified:
             st.warning("Unverified fields: " + ", ".join(html.escape(str(item)) for item in unverified))
