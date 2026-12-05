@@ -93,28 +93,15 @@ def is_free_edge_voice(voice_name: str) -> bool:
     )
 
 
-def is_local_runtime_url(value: str) -> bool:
-    """Return whether a service URL is restricted to a local/private runtime."""
-    return _is_private_runtime_url(value)
-
-
-def validate_tts_voice(voice_name: str, *, kokoro_base_url: str = "") -> None:
-    """Allow free Edge TTS or self-hosted Kokoro; reject paid remote TTS providers."""
+def validate_tts_voice(voice_name: str) -> None:
+    """Allow free Edge TTS presets (or explicit silent mode); reject paid TTS providers."""
     normalized = str(voice_name or "").strip().lower()
     if normalized in {"none", "no_voice", "no-voice", "silent"}:
         return
-    if normalized.startswith("kokoro:"):
-        voice_id = str(voice_name).split(":", 1)[1].strip()
-        if not voice_id or not is_local_runtime_url(kokoro_base_url):
-            raise ValueError(
-                "Solo Stack free-only policy allows Kokoro only through a "
-                "self-hosted local/private endpoint."
-            )
-        return
     if not is_free_edge_voice(voice_name):
         raise ValueError(
-            "Solo Stack free-only policy allows Edge TTS presets or self-hosted "
-            "local Kokoro only. Paid or unverified remote TTS providers are blocked."
+            "Solo Stack free-only policy allows Edge TTS preset voices only. "
+            "Paid or unverified TTS providers are blocked before synthesis."
         )
 
 def validate_bgm_source(source: str | None) -> None:
