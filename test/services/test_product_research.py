@@ -17,6 +17,7 @@ from app.services.product_research import (
     ProductIdentity,
     ProductResearchReport,
     ProductResearchService,
+    record_script_evidence_review,
     record_official_visual_review,
     ResearchSource,
     SearchResult,
@@ -25,6 +26,102 @@ from app.services.product_research import (
     _SearchResultsParser,
     _safe_public_url,
 )
+
+
+class TestScriptEvidenceReview(unittest.TestCase):
+    def _trace_file(self, directory):
+        path = Path(directory) / "script_evidence_trace.json"
+        path.write_text(
+            json.dumps({
+                "schema_version": 1,
+                "paragraphs": [{
+                    "paragraph_index": 1,
+                    "paragraph_text": "The Pro plan includes ten projects.",
+                    "candidate_claims": [{
+                        "claim_id": "claim-pro-1",
+                        "claim_text": "The Pro plan includes ten projects.",
+                    }],
+                }],
+            }),
+            encoding="utf-8",
+        )
+        return path
+
+    def test_records_operator_assessment_with_trace_and_text_fingerprints(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trace_path = self._trace_file(directory)
+            record = record_script_evidence_review(
+                trace_path,
+                1,
+                "claim-pro-1",
+                verdict="supports_paragraph",
+                rationale="The cited source explicitly states the same plan limit.",
+            )
+            ledger = json.loads(
+                (Path(directory) / "script_evidence_review.json").read_text(encoding="utf-8")
+            )
+        self.assertEqual(record["review_type"], "operator_attestation")
+        self.assertEqual(record["verdict"], "supports_paragraph")
+        self.assertEqual(len(record["trace_sha256"]), 64)
+        self.assertEqual(len(record["paragraph_sha256"]), 64)
+        self.assertEqual(len(ledger["reviews"]), 1)
+        self.assertIn("not automated semantic verification", ledger["interpretation"])
+
+    def test_updates_existing_assessment_instead_of_duplicating_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trace_path = self._trace_file(directory)
+            arguments = {
+                "trace_path": trace_path,
+                "paragraph_index": 1,
+                "claim_id": "claim-pro-1",
+            }
+            record_script_evidence_review(
+                **arguments,
+                verdict="supports_paragraph",
+                rationale="The source wording matches the statement.",
+            )
+            record_script_evidence_review(
+                **arguments,
+                verdict="requires_script_revision",
+                rationale="The source is narrower than the script paragraph.",
+            )
+            ledger = json.loads(
+                (Path(directory) / "script_evidence_review.json").read_text(encoding="utf-8")
+            )
+        self.assertEqual(len(ledger["reviews"]), 1)
+        self.assertEqual(ledger["reviews"][0]["verdict"], "requires_script_revision")
+
+    def test_rejects_missing_candidate_and_invalid_review_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trace_path = self._trace_file(directory)
+            with self.assertRaises(ValueError):
+                record_script_evidence_review(
+                    trace_path, 2, "claim-pro-1",
+                    verdict="supports_paragraph", rationale="Valid review rationale.",
+                )
+            with self.assertRaises(ValueError):
+                record_script_evidence_review(
+                    trace_path, 1, "claim-pro-1",
+                    verdict="approved", rationale="Valid review rationale.",
+                )
+            with self.assertRaises(ValueError):
+                record_script_evidence_review(
+                    trace_path, 1, "claim-pro-1",
+                    verdict="supports_paragraph", rationale=" ",
+                )
+
+    def test_rejects_corrupt_existing_ledger_without_overwriting_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trace_path = self._trace_file(directory)
+            ledger_path = Path(directory) / "script_evidence_review.json"
+            ledger_path.write_text("{invalid", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                record_script_evidence_review(
+                    trace_path, 1, "claim-pro-1",
+                    verdict="supports_paragraph",
+                    rationale="The cited source explicitly supports this statement.",
+                )
+            self.assertEqual(ledger_path.read_text(encoding="utf-8"), "{invalid")
 
 
 class TestSearchResultsParser(unittest.TestCase):
