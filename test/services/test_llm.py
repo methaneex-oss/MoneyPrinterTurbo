@@ -160,6 +160,34 @@ class TestScriptPromptOptions(unittest.TestCase):
         self.assertIn("- number of paragraphs: 2", captured["prompt"])
         self.assertIn("开头更有悬念", captured["prompt"])
 
+    def test_solo_stack_script_prompt_requests_natural_spoken_delivery(self):
+        prompt = llm.build_script_prompt(
+            video_subject="AI proposal tools",
+            research_context="Verified source-backed product facts.",
+        )
+
+        self.assertIn("natural spoken English", prompt)
+        self.assertIn("2-4 silent pause tags", prompt)
+        self.assertIn("Subtitles must contain", prompt)
+
+    def test_generate_script_preserves_pause_tags_but_strips_stage_directions(self):
+        response = (
+            "[Scene: Hook] This saves time. [pause: 0.4s] "
+            "Now look at the evidence. (camera zoom) [location: office]"
+        )
+        with patch.object(llm, "_generate_response", return_value=response):
+            result = llm.generate_script(
+                video_subject="AI proposal tools",
+                research_context="Verified source-backed product facts.",
+            )
+
+        self.assertIn("[pause: 0.4s]", result)
+        self.assertIn("This saves time.", result)
+        self.assertIn("Now look at the evidence.", result)
+        self.assertNotIn("[Scene: Hook]", result)
+        self.assertNotIn("(camera zoom)", result)
+        self.assertNotIn("[location: office]", result)
+
     def test_generate_script_reuses_submitted_config_snapshot(self):
         """WebUI 后台任务结束后应用新配置，不能改变正在重试的模型请求。"""
         captured = {}
