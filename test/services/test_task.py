@@ -623,6 +623,24 @@ class TestTaskService(unittest.TestCase):
             {"research_report": "product_research.json"},
         )
 
+    def test_pipeline_preserves_specific_script_generation_failure_stage(self):
+        state = MemoryState()
+        params = VideoParams(video_subject="Coffee")
+
+        def fail_with_trace_error(task_id, _params):
+            tm._mark_task_failed(task_id, "research_trace", "trace artifact unavailable")
+            return None
+
+        with (
+            patch.object(tm.sm, "state", state),
+            patch.object(tm, "generate_script", side_effect=fail_with_trace_error),
+        ):
+            result = tm.start("trace-stage-preservation", params, stop_at="script")
+
+        self.assertEqual(result["state"], tm.const.TASK_STATE_FAILED)
+        self.assertEqual(result["failed_stage"], "research_trace")
+        self.assertEqual(result["error"], "trace artifact unavailable")
+
     def test_generate_script_preserves_ordinary_mpt_when_solo_stack_mode_is_off(self):
         params = VideoParams(video_subject="Coffee")
         with (
