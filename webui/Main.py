@@ -5094,21 +5094,39 @@ def _render_settings_dialog():
             if middle_config_panel.open:
                 # 下拉顺序、默认 label 和稳定 provider id 全部来自 Registry；locale
                 # 只覆盖展示文案，不再让 Main.py 维护第二份 Provider 列表。
+                solo_stack_mode_for_settings = bool(
+                    st.session_state.get(
+                        "solo_stack_mode_checkbox",
+                        config.snapshot_config_with_pending(config.app).get(
+                            "solo_stack_mode", False
+                        ),
+                    )
+                )
                 llm_provider_ids = [
                     provider.provider_id
                     for provider in LLM_PROVIDER_REGISTRY
-                    if provider.provider_id in solo_stack_policy.ALLOWED_LLM_PROVIDERS
+                    if (
+                        not solo_stack_mode_for_settings
+                        or provider.provider_id in solo_stack_policy.ALLOWED_LLM_PROVIDERS
+                    )
                 ]
                 llm_provider_labels = {
                     provider.provider_id: get_llm_provider_label(provider)
                     for provider in LLM_PROVIDER_REGISTRY
-                    if provider.provider_id in solo_stack_policy.ALLOWED_LLM_PROVIDERS
+                    if (
+                        not solo_stack_mode_for_settings
+                        or provider.provider_id in solo_stack_policy.ALLOWED_LLM_PROVIDERS
+                    )
                 }
                 saved_llm_provider = app_settings.get(
                     "llm_provider", DEFAULT_LLM_PROVIDER_ID
                 ).lower()
                 if saved_llm_provider not in llm_provider_ids:
-                    saved_llm_provider = DEFAULT_LLM_PROVIDER_ID
+                    saved_llm_provider = (
+                        "openrouter"
+                        if solo_stack_mode_for_settings and "openrouter" in llm_provider_ids
+                        else DEFAULT_LLM_PROVIDER_ID
+                    )
 
                 llm_provider = stable_selectbox(
                     tr("LLM Provider"),
@@ -6724,11 +6742,12 @@ def _render_video_settings(panel, params):
             available_video_source_groups = (
                 SOLO_STACK_VIDEO_SOURCE_GROUPS if solo_stack_mode else VIDEO_SOURCE_GROUPS
             )
+            default_video_source = "free_multi" if solo_stack_mode else "pexels"
             saved_video_source_name = str(
                 config.snapshot_config_with_pending(config.app).get(
-                    "video_source", "free_multi"
+                    "video_source", default_video_source
                 )
-                or "free_multi"
+                or default_video_source
             )
             available_sources = {
                 source
@@ -6737,8 +6756,8 @@ def _render_video_settings(panel, params):
             }
             if saved_video_source_name not in available_sources:
                 saved_video_source_name = (
-                    "free_multi"
-                    if "free_multi" in available_sources
+                    default_video_source
+                    if default_video_source in available_sources
                     else next(iter(available_sources), "local")
                 )
             source_group_labels = (
@@ -8865,12 +8884,34 @@ def _render_audio_settings(panel, params):
 
             # Provider 下拉只负责选择自动配音服务；无配音已经由上方模式控制，
             # 不再作为 TTS Provider 混入列表，避免两个入口表达同一状态。
-            # Solo Stack v1 keeps automatic narration on the no-key Edge TTS route.
-            # Other provider implementations remain in the repository but are blocked
-            # from the production UI by the free-only policy.
-            tts_servers = [
+            # Keep the full MoneyPrinterTurbo TTS catalogue when Solo Stack is off.
+            # Solo Stack itself is restricted to the no-key Edge TTS route.
+            solo_stack_mode_for_audio = bool(
+                st.session_state.get(
+                    "solo_stack_mode_checkbox",
+                    config.snapshot_config_with_pending(config.app).get(
+                        "solo_stack_mode", False
+                    ),
+                )
+            )
+            all_tts_servers = [
                 ("azure-tts-v1", "Azure TTS V1 (Edge TTS)"),
+                ("azure-tts-v2", "Azure TTS V2"),
+                ("siliconflow", "SiliconFlow TTS"),
+                ("gemini-tts", "Google Gemini TTS"),
+                ("mimo-tts", "Xiaomi MiMo TTS"),
+                ("minimax-tts", "MiniMax TTS"),
+                ("elevenlabs", "ElevenLabs TTS"),
+                ("chatterbox", "Chatterbox TTS"),
+                ("kokoro", "Kokoro TTS"),
+                ("fish_audio", "Fish Audio TTS"),
+                ("voxcpm", "VoxCPM TTS"),
             ]
+            tts_servers = (
+                [("azure-tts-v1", "Azure TTS V1 (Edge TTS)")]
+                if solo_stack_mode_for_audio
+                else all_tts_servers
+            )
 
             tts_server_values = [server_value for server_value, _ in tts_servers]
             if saved_tts_server not in tts_server_values:
@@ -8909,8 +8950,11 @@ def _render_audio_settings(panel, params):
             # 根据选择的TTS服务器获取声音列表
             filtered_voices = []
             saved_voice_name = config.ui.get("voice_name", "")
+            if solo_stack_mode_for_audio and not saved_voice_name:
+                saved_voice_name = "en-US-AriaNeural-Female"
             if (
-                saved_voice_name
+                solo_stack_mode_for_audio
+                and saved_voice_name
                 and not voice.is_no_voice(saved_voice_name)
                 and not solo_stack_policy.is_free_edge_voice(saved_voice_name)
             ):
