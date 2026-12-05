@@ -715,6 +715,7 @@ def record_official_visual_review(
     *,
     rights_basis: str,
     rights_reference: str,
+    scene_label: str,
     authenticity_confirmed: bool,
     selected_for_manual_review: bool,
 ) -> dict[str, Any]:
@@ -732,6 +733,9 @@ def record_official_visual_review(
         raise ValueError("Provide a concise rights reference or licence detail (1–500 characters).")
     if not authenticity_confirmed or not selected_for_manual_review:
         raise ValueError("Confirm authenticity review and explicit manual selection before saving.")
+    scene = str(scene_label or "").strip()
+    if not scene or len(scene) > 300:
+        raise ValueError("Select a valid script scene for this visual.")
 
     path = Path(report_path).resolve()
     with path.open("r", encoding="utf-8") as handle:
@@ -745,6 +749,15 @@ def record_official_visual_review(
         raise ValueError("The selected visual asset does not exist.")
 
     asset = assets[asset_index]
+    script_path = path.parent / "script.json"
+    try:
+        with script_path.open("r", encoding="utf-8") as handle:
+            script_data = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise ValueError("The task's script scene list is unavailable.") from exc
+    expected_scenes = script_data.get("expected_visual_scenes", []) if isinstance(script_data, dict) else []
+    if not isinstance(expected_scenes, list) or scene not in expected_scenes:
+        raise ValueError("The selected scene must exactly match a generated script scene.")
     if asset.get("download_status") != "downloaded_for_review":
         raise ValueError("Only successfully downloaded review candidates can be attested.")
     relative_path = asset.get("local_path")
@@ -764,6 +777,7 @@ def record_official_visual_review(
     asset["rights_reference"] = reference
     asset["visual_authenticity_status"] = "user_attested_against_source"
     asset["selected_for_manual_timeline_review"] = True
+    asset["scene_label"] = scene
     asset["rights_eligible_for_auto_use"] = False
     asset["visual_review"] = {
         "status": "user_attested",
@@ -772,6 +786,7 @@ def record_official_visual_review(
         "rights_reference": reference,
         "authenticity_confirmed": True,
         "selected_for_manual_review": True,
+        "scene_label": scene,
         "content_sha256": digest,
         "automatic_timeline_insertion": False,
     }
