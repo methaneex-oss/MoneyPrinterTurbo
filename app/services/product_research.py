@@ -791,7 +791,7 @@ def record_script_evidence_review(
             or not isinstance(ledger.get("reviews"), list)
         ):
             raise ValueError("The existing evidence-review ledger has an unsupported structure.")
-    
+
         record = {
             "paragraph_index": paragraph_index,
             "claim_id": claim_id,
@@ -821,7 +821,7 @@ def record_script_evidence_review(
             reviews.append(record)
         else:
             reviews[existing_index] = record
-    
+
         temp_name = None
         try:
             with tempfile.NamedTemporaryFile(
