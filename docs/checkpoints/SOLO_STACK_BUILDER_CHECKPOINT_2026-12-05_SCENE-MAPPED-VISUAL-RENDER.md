@@ -115,3 +115,23 @@ Corrected:
 - Replaced the contradictory test with coverage for distinct smart, creative and studio outfits plus deterministic repeatability for the same episode.
 
 **Verification boundary:** director and test source were re-fetched and inspected. The test is authored but not executed. No rendered-frame or full-video visual acceptance is claimed.
+
+
+## Builder correction — presenter wardrobe and free local Kokoro voice (2026-12-05)
+
+A requirements cross-check found two mismatches with the previously approved presenter direction:
+
+1. The presenter director declared studio/business/creative wardrobe cues but always returned `base`, and an integration test explicitly required identical clothing across unrelated topics.
+2. Solo Stack's free-only TTS gate allowed Edge TTS only, excluding the previously selected self-hosted Kokoro voice identity `am_michael`, even though the repository already implements Kokoro as a local, open-source TTS server.
+
+Corrected:
+
+- Presenter wardrobe now follows deterministic episode context: studio, smart/business, creative, or base. Stack's recognizable face, hair, body silhouette and signature identity remain unchanged.
+- Neutral scene beats inherit the episode wardrobe; scene-specific context can select a relevant outfit.
+- Regression coverage verifies smart/creative/studio variation and deterministic repeatability.
+- Solo Stack now permits Kokoro voices only when the configured endpoint is local/private; public remote Kokoro endpoints remain blocked by the free-only policy.
+- The WebUI exposes Kokoro in Solo Stack only when the configured endpoint is local/private.
+- Selecting Kokoro defaults an unset or incompatible voice to `kokoro:am_michael`; Edge TTS remains available as the no-server fallback.
+- Added policy tests for local/private Kokoro acceptance and public/empty endpoint rejection, plus scene wardrobe inheritance.
+
+**Verification boundary:** source and test files were re-fetched and inspected. These tests are authored but unexecuted. No Kokoro server runtime, voice sample, presenter frame render, full video, or MP4 visual/audio acceptance is claimed. The exact current head is recorded in the latest PR discussion after this checkpoint commit.
