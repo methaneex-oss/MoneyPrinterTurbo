@@ -1360,7 +1360,7 @@ def generate_final_videos(
     # silently skipped meaningful scene headings.
     source_groups = (
         _get_material_source_groups(task_id, downloaded_videos)
-        if (params.match_materials_to_script and params.video_source != "local")
+        if params.match_materials_to_script
         else {}
     )
     video_music_provider = _VIDEO_MUSIC_PROVIDERS.get(params.bgm_type)
