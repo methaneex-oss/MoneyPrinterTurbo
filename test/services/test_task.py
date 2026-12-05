@@ -45,8 +45,12 @@ class TestTaskService(unittest.TestCase):
         image_path.write_bytes(image_bytes)
         (task_root / "script.json").write_text(
             json.dumps({
-                "expected_visual_scenes": ["Pricing"],
-                "material_sources": [],
+                "expected_visual_scenes": ["Pricing", "Features"],
+                "material_sources": [{
+                    "provider": "pexels",
+                    "local_file": "stock.mp4",
+                    "search_term": "Features",
+                }],
             }),
             encoding="utf-8",
         )
@@ -106,8 +110,9 @@ class TestTaskService(unittest.TestCase):
                 )
 
         render_image.assert_called_once()
-        self.assertEqual(result, ["stock.mp4", str(rendered_path)])
+        self.assertEqual(result, [str(rendered_path), "stock.mp4"])
         self.assertEqual(groups[str(rendered_path)], "Pricing")
+        self.assertEqual(groups["stock.mp4"], "Features")
         self.assertEqual(
             script_data["material_sources"][0]["timeline_approval"],
             "operator_approved_manual",
