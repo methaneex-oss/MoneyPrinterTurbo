@@ -2450,6 +2450,10 @@ def _render_product_research_report(task_id):
         except (OSError, ValueError, TypeError):
             trace = None
         if isinstance(trace, Mapping):
+            try:
+                current_trace_sha256 = hashlib.sha256(trace_path.read_bytes()).hexdigest()
+            except OSError:
+                current_trace_sha256 = None
             st.markdown("**Script-to-evidence trace (lexical candidates only)**")
             interpretation = html.escape(str(trace.get("interpretation") or "Manual review is required."))
             st.caption(interpretation)
@@ -2506,6 +2510,7 @@ def _render_product_research_report(task_id):
                                 if isinstance(item, Mapping)
                                 and item.get("paragraph_index") == paragraph.get("paragraph_index")
                                 and item.get("claim_id") == candidate.get("claim_id")
+                                and item.get("trace_sha256") == current_trace_sha256
                             ),
                             None,
                         )
