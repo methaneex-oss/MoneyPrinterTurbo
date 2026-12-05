@@ -885,7 +885,6 @@ def _append_local_material_source_records(task_id, local_materials):
             if scene_label:
                 record["search_term"] = scene_label
                 record["scene_assignment"] = "ordered_upload_distribution"
-                assigned_count += 1
         identity = (record.get("provider"), record.get("local_file"))
         existing_record = existing_by_identity.get(identity)
         if existing_record is not None:
@@ -894,9 +893,13 @@ def _append_local_material_source_records(task_id, local_materials):
                 existing_record["scene_assignment"] = record.get(
                     "scene_assignment", "user_supplied"
                 )
+                if record.get("scene_assignment") == "ordered_upload_distribution":
+                    assigned_count += 1
             continue
         merged.append(record)
         existing_by_identity[identity] = record
+        if record.get("scene_assignment") == "ordered_upload_distribution":
+            assigned_count += 1
     if assigned_count:
         logger.info(
             "assigned unlabeled user uploads across expected narration scenes "
