@@ -259,3 +259,5 @@ Moved the visible `materials` stage transition until after the approval snapshot
 
 **Verification boundary:** the implementation and regression test are committed. The test has not been executed in this environment. No repository test pass, CI pass, independent review, blind test, production render or acceptance is claimed.
 
+- Added a second task-level regression test proving the pipeline preserves the specific `research_trace` failure stage rather than replacing it with the generic script failure. Source inspection confirmed `_mark_task_failed()` already preserves an existing structured failure; no unnecessary production-code change was made for that path.
+
