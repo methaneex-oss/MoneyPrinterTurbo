@@ -222,3 +222,5 @@ Corrected:
 - Added a task test covering three uploads across five expected scenes and preservation of an operator-selected label.
 
 This is an order-based default, not semantic proof that a recording depicts its assigned scene; the operator must review local footage. The presenter gate still fails closed if no scene labels can be produced. Test authored, not executed.
+
+The existing upload panel now explains this upload-order scene assignment to Solo Stack operators and clarifies that explicit source scene labels take precedence.
