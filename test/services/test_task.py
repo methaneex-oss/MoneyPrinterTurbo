@@ -1,4 +1,5 @@
 import unittest
+import hashlib
 import json
 import os
 import shutil
@@ -35,6 +36,96 @@ class TestTaskService(unittest.TestCase):
     def tearDown(self):
         with tm._cross_post_registry_lock:
             tm._cross_post_futures.clear()
+
+    def _write_operator_approved_visual_task(self, directory):
+        task_root = Path(directory)
+        image_path = task_root / "solo_stack_assets" / "official.png"
+        image_path.parent.mkdir(parents=True)
+        image_bytes = b"approved-official-visual"
+        image_path.write_bytes(image_bytes)
+        (task_root / "script.json").write_text(
+            json.dumps({
+                "expected_visual_scenes": ["Pricing"],
+                "material_sources": [],
+            }),
+            encoding="utf-8",
+        )
+        (task_root / "product_research.json").write_text(
+            json.dumps({
+                "official_visual_assets": [{
+                    "download_status": "downloaded_for_review",
+                    "local_path": "solo_stack_assets/official.png",
+                    "content_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                    "rights_status": "user_attested",
+                    "selected_for_manual_timeline_review": True,
+                    "scene_label": "Pricing",
+                    "visual_review": {
+                        "status": "user_attested",
+                        "authenticity_confirmed": True,
+                        "approved_for_current_render": True,
+                        "scene_label": "Pricing",
+                        "content_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                        "reviewed_at": "2026-12-05T10:00:00Z",
+                    },
+                }]
+            }),
+            encoding="utf-8",
+        )
+        return image_path
+
+    def test_operator_approved_visual_is_rendered_and_mapped_to_exact_scene(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            rendered_path = Path(directory) / "official-scene.mp4"
+            rendered_path.write_bytes(b"rendered-clip")
+            params = VideoParams(
+                video_subject="AI software",
+                video_clip_duration=4,
+                image_motion="zoom",
+            )
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.video,
+                    "render_image_zoom_video",
+                    return_value=str(rendered_path),
+                ) as render_image,
+            ):
+                result = tm._append_operator_approved_official_visuals(
+                    "approved-visual-task", ["stock.mp4"], params
+                )
+                groups = tm._get_material_source_groups(
+                    "approved-visual-task", result
+                )
+                script_data = json.loads(
+                    (Path(directory) / "script.json").read_text(encoding="utf-8")
+                )
+
+        render_image.assert_called_once()
+        self.assertEqual(result, ["stock.mp4", str(rendered_path)])
+        self.assertEqual(groups[str(rendered_path)], "Pricing")
+        self.assertEqual(
+            script_data["material_sources"][0]["timeline_approval"],
+            "operator_approved_manual",
+        )
+
+    def test_changed_or_unapproved_visual_is_never_rendered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            image_path = self._write_operator_approved_visual_task(directory)
+            image_path.write_bytes(b"changed-after-approval")
+            params = VideoParams(video_subject="AI software")
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(tm.video, "render_image_zoom_video") as render_image,
+            ):
+                result = tm._append_operator_approved_official_visuals(
+                    "changed-visual-task", ["stock.mp4"], params
+                )
+
+        render_image.assert_not_called()
+        self.assertEqual(result, ["stock.mp4"])
 
     def test_pipeline_blocks_paid_video_source_before_script_generation(self):
         params = VideoParams(
