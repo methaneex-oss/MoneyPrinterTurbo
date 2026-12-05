@@ -2345,16 +2345,15 @@ def _run_pipeline(
         **({"jalapeno_video_endpoint": jalapeno_video_endpoint}
            if jalapeno_video_endpoint is not None else {}),
     )
+    downloaded_videos = _append_operator_approved_official_visuals(
+        task_id, downloaded_videos, params
+    )
     if not downloaded_videos:
         return _mark_task_failed(
             task_id,
             "materials",
             "failed to prepare video materials",
         )
-
-    downloaded_videos = _append_operator_approved_official_visuals(
-        task_id, downloaded_videos, params
-    )
 
     if stop_at == "materials":
         sm.state.update_task(
