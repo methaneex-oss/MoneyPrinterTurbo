@@ -2322,7 +2322,8 @@ def _render_product_research_report(task_id):
                 if asset.get("download_status") == "downloaded_for_review":
                     st.caption(
                         "A saved review is an operator attestation, not independent legal clearance. "
-                        "It does not insert the image into the timeline."
+                        "It is used only if approval is saved before this task reaches material preparation; "
+                        "a completed render is never changed retroactively."
                     )
                     if not visual_scene_options:
                         st.warning(
@@ -2381,7 +2382,8 @@ def _render_product_research_report(task_id):
                             st.error(f"Visual review was not saved: {html.escape(str(exc))}")
                         else:
                             st.success(
-                                "User attestation saved. The asset remains excluded from automatic timeline insertion."
+                                "Operator approval saved. The image can enter this render only if the task "
+                                "has not passed material preparation; completed videos remain unchanged."
                             )
                             st.rerun()
 
