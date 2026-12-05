@@ -158,6 +158,32 @@ class TestTaskService(unittest.TestCase):
 
         self.assertEqual(result, [str(rendered_path)])
 
+    def test_official_visual_is_not_inserted_when_scene_provenance_cannot_be_saved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_operator_approved_visual_task(directory)
+            rendered_path = Path(directory) / "not-inserted.mp4"
+            rendered_path.write_bytes(b"rendered-clip")
+            params = VideoParams(video_subject="AI software")
+            with (
+                patch.dict(tm.config.app, {"solo_stack_mode": True}),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.video,
+                    "render_image_zoom_video",
+                    return_value=str(rendered_path),
+                ),
+                patch.object(
+                    tm.task_artifacts,
+                    "patch_script_data",
+                    return_value=False,
+                ),
+            ):
+                result = tm._append_operator_approved_official_visuals(
+                    "provenance-save-failure", ["stock.mp4"], params
+                )
+
+        self.assertEqual(result, ["stock.mp4"])
+
     def test_pipeline_blocks_paid_video_source_before_script_generation(self):
         params = VideoParams(
             video_subject="AI software",
