@@ -3,9 +3,9 @@ import json
 import socket
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
-from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 import requests
