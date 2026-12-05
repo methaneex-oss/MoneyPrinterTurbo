@@ -1016,6 +1016,17 @@ demonstrations; the penultimate paragraph is the verdict; the final paragraph is
 call to action. Do not speak section headings aloud. The presenter appears only on
 the hook, verdict and CTA scenes; keep those beats distinct in the narration.
 
+Spoken-delivery requirements:
+- Write for natural spoken English, not article prose. Use contractions, active voice,
+  varied sentence lengths and clean transitions; avoid filler and repeated rhetorical hooks.
+- Keep product names, plan names and technical terms accurately spelled. Explain acronyms
+  once before using them.
+- Add 2-4 silent pause tags such as [pause: 0.3s] at meaningful transitions or after
+  important evidence. Use only 0.2-0.6 seconds per tag; never place tags inside a product
+  name or sentence fragment. Do not write other bracketed stage directions.
+- Pause tags are production timing instructions, not spoken words. Subtitles must contain
+  the spoken text only.
+
 {research_context}
 """.rstrip()
 
@@ -1076,8 +1087,20 @@ def generate_script(
         # Remove markdown syntax.  Use non-greedy .*? so each bracket/paren
         # group is removed independently; the greedy form would eat all text
         # between the first opener and the last closer on the same line.
-        response = re.sub(r"\[.*?\]", "", response)
-        response = re.sub(r"\(.*?\)", "", response)
+        response = re.sub(
+            r"\[.*?\]",
+            lambda match: (
+                match.group(0) if utils.has_pause_tags(match.group(0)) else ""
+            ),
+            response,
+        )
+        response = re.sub(
+            r"\(.*?\)",
+            lambda match: (
+                match.group(0) if utils.has_pause_tags(match.group(0)) else ""
+            ),
+            response,
+        )
 
         # Split the script into paragraphs
         paragraphs = response.split("\n\n")
