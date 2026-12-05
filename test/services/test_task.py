@@ -135,6 +135,52 @@ class TestTaskService(unittest.TestCase):
         render_image.assert_not_called()
         self.assertEqual(result, ["stock.mp4"])
 
+    def test_local_uploads_are_distributed_across_script_scenes_in_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "script.json").write_text(
+                json.dumps({
+                    "expected_visual_scenes": [
+                        "Hook", "Problem", "Feature", "Verdict", "CTA"
+                    ],
+                    "material_sources": [],
+                }),
+                encoding="utf-8",
+            )
+            local_materials = [
+                type("LocalMaterial", (), {
+                    "provider": "local",
+                    "url": str(Path(directory) / f"clip-{index}.mp4"),
+                    "duration": 4,
+                    "source_info": (
+                        {"search_term": "Operator-selected scene"}
+                        if index == 1 else {}
+                    ),
+                })()
+                for index in range(3)
+            ]
+            with (
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(tm.material, "_persist_material_sources") as persist,
+            ):
+                tm._append_local_material_source_records(
+                    "local-scene-assignment", local_materials
+                )
+
+        records = persist.call_args.args[1]
+        self.assertEqual(
+            [record["search_term"] for record in records],
+            ["Hook", "Operator-selected scene", "CTA"],
+        )
+        self.assertEqual(
+            records[0]["scene_assignment"],
+            "ordered_upload_distribution",
+        )
+        self.assertNotIn("scene_assignment", records[1])
+        self.assertEqual(
+            records[2]["scene_assignment"],
+            "ordered_upload_distribution",
+        )
+
     def test_approved_official_visual_can_supply_local_material_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             self._write_operator_approved_visual_task(directory)
