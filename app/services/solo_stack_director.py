@@ -44,6 +44,16 @@ def _clean(value: Any, limit: int = 5000) -> str:
     return " ".join(_CONTROL.sub(" ", value).split())[:limit]
 
 
+def _select_wardrobe(context: str) -> str:
+    """Select a repeatable outfit from episode context without changing host identity."""
+    scored = []
+    for wardrobe, pattern in _WARDROBE_CUES.items():
+        matches = list(pattern.finditer(context))
+        if matches:
+            scored.append((min(len(matches), 3), matches[-1].start(), wardrobe))
+    return max(scored, default=(0, 0, "base"))[2]
+
+
 def plan_performance(script: str, subject: str = "") -> dict[str, str | float]:
     """Derive one grounded, repeatable opening performance from episode content."""
     narration = _clean(script)
@@ -68,9 +78,9 @@ def plan_performance(script: str, subject: str = "") -> dict[str, str | float]:
     # Micro-variation is stable per episode, while the semantic action is
     # determined by the narration. This prevents random, unreviewable acting.
     intensity = round(0.72 + (digest[0] / 255.0) * 0.22, 2)
-    # Keep the presenter's wardrobe and silhouette identical across episodes.
-    # Acting direction may vary with the narration; the recurring host identity may not.
-    wardrobe = "base"
+    # Wardrobe can follow the episode's context; Stack's face, hair, body and
+    # signature three-bar identity remain unchanged across every outfit.
+    wardrobe = _select_wardrobe(context)
 
     return {
         "emotion": emotion,
