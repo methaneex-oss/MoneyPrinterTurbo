@@ -110,6 +110,32 @@ class TestScriptEvidenceReview(unittest.TestCase):
                     verdict="supports_paragraph", rationale=" ",
                 )
 
+    def test_changed_trace_refreshes_fingerprints_for_reassessment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trace_path = self._trace_file(directory)
+            first = record_script_evidence_review(
+                trace_path, 1, "claim-pro-1",
+                verdict="supports_paragraph",
+                rationale="The source wording matches the paragraph.",
+            )
+            trace = json.loads(trace_path.read_text(encoding="utf-8"))
+            trace["paragraphs"][0]["paragraph_text"] = (
+                "The Pro plan includes ten projects and shared workspaces."
+            )
+            trace_path.write_text(json.dumps(trace), encoding="utf-8")
+            second = record_script_evidence_review(
+                trace_path, 1, "claim-pro-1",
+                verdict="requires_script_revision",
+                rationale="The updated paragraph adds a claim not covered by this source.",
+            )
+            ledger = json.loads(
+                (Path(directory) / "script_evidence_review.json").read_text(encoding="utf-8")
+            )
+        self.assertNotEqual(first["trace_sha256"], second["trace_sha256"])
+        self.assertNotEqual(first["paragraph_sha256"], second["paragraph_sha256"])
+        self.assertEqual(len(ledger["reviews"]), 1)
+        self.assertEqual(ledger["reviews"][0]["verdict"], "requires_script_revision")
+
     def test_rejects_corrupt_existing_ledger_without_overwriting_it(self):
         with tempfile.TemporaryDirectory() as directory:
             trace_path = self._trace_file(directory)
