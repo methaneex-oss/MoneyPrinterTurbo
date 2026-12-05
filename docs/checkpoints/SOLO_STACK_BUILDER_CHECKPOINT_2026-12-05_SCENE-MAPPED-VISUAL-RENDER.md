@@ -140,3 +140,14 @@ Corrected:
 ### Builder self-review follow-up — freelancer wardrobe cue coverage
 
 A source-level check caught that the original `freelance` word-boundary pattern did not match `freelancer` or `freelancers`. Expanded the smart/business wardrobe cue to match all three forms. A focused Python regex check confirmed those forms match; this is not a substitute for the repository integration test.
+
+
+## Builder scope correction — retain Edge-only narration for Solo Stack v1 (2026-12-05)
+
+A requirements cross-check found that the committed v1 requirements and independent-runtime contract explicitly restrict Solo Stack narration to free Edge TTS preset voices. The earlier local-Kokoro experiment conflicted with that v1 scope, even though the general MoneyPrinterTurbo application supports Kokoro.
+
+The Kokoro-specific Solo Stack policy/UI/task changes and their test were therefore reverted. Standard MoneyPrinterTurbo still retains its existing Kokoro provider in ordinary mode; Solo Stack v1 remains Edge TTS only. This avoids unauthorized v1 scope expansion and keeps the Colab initializer, task preflight, WebUI and policy aligned.
+
+The Colab notebook also contained a malformed source-array update: cell 4's source lines had been joined without newline terminators. Restored proper newline-delimited source entries and retained the Edge-only preflight. All four code cells now have newline-separated source text. This is a source-format inspection; notebook execution/compile has not been run.
+
+The earlier subsection titled “Builder correction — presenter wardrobe and free local Kokoro voice” is superseded **only as to its Kokoro changes**. Its presenter wardrobe changes remain in scope.
