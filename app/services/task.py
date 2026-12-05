@@ -863,6 +863,16 @@ def get_video_materials(
     jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
     codex_image_context: codex_image.CodexImageContext | None = None,
 ):
+    expected_visual_scenes = list(dict.fromkeys(
+        term.strip() for term in (video_terms or [])
+        if isinstance(term, str) and term.strip()
+    ))
+    if expected_visual_scenes:
+        task_artifacts.patch_script_data(
+            task_id,
+            expected_visual_scenes=expected_visual_scenes,
+        )
+
     local_materials = []
     if params.video_source in {"local", "free_multi"} and params.video_materials:
         logger.info("\n\n## preprocess user-supplied local materials")
