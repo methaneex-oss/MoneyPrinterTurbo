@@ -42,6 +42,24 @@ class TestPresenterStoryBeatSelection(unittest.TestCase):
             {0, 3, 4},
         )
 
+    def test_presenter_scene_selection_deduplicates_repeated_scene_labels(self):
+        items = [
+            SimpleNamespace(source_file_path=f"/media/{name}.mp4")
+            for name in ("hook", "evidence", "verdict", "cta-a", "cta-b")
+        ]
+        source_groups = {
+            "/media/hook.mp4": "Hook",
+            "/media/evidence.mp4": "Evidence",
+            "/media/verdict.mp4": "Verdict",
+            "/media/cta-a.mp4": "Call to action",
+            "/media/cta-b.mp4": "  call   TO action  ",
+        }
+
+        self.assertEqual(
+            _select_presenter_scene_indices(items, source_groups),
+            {0, 2, 3},
+        )
+
     def test_presenter_wardrobe_varies_by_topic_but_is_deterministic(self):
         software = plan_performance(
             "This software saves time for a freelancer.", "AI software for freelancers"
