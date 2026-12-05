@@ -2528,6 +2528,7 @@ def _render_product_research_report(task_id):
                         ).hexdigest()[:16]
                         with st.form(f"script_evidence_review_{candidate_key}"):
                             verdict_options = {
+                                "not_reviewed": "Choose an assessment",
                                 "supports_paragraph": "Source supports this paragraph",
                                 "does_not_support": "Source does not support this paragraph",
                                 "requires_script_revision": "Script paragraph needs revision",
@@ -2536,7 +2537,7 @@ def _render_product_research_report(task_id):
                                 existing_review.get("verdict")
                                 if isinstance(existing_review, Mapping)
                                 and existing_review.get("verdict") in verdict_options
-                                else "requires_script_revision"
+                                else "not_reviewed"
                             )
                             verdict = st.selectbox(
                                 "Operator assessment",
