@@ -173,3 +173,6 @@ Changed selection to normalize and deduplicate scene-group labels (case-insensit
 ### Presenter frame-level regression coverage
 
 Added a quality test that renders the base, smart, creative and studio wardrobe variants and asserts that all four remain valid RGBA frames at the requested dimensions and produce distinct rendered output. This complements director-level topic-selection and deterministic scene-group placement tests. Test authored, not executed.
+
+
+The notebook test was strengthened to compile not only each outer code cell but also the embedded `preflight_script` and `download_code` Python programs that the notebook executes in subprocesses. This prevents a syntactically valid outer cell from hiding invalid nested Python. Test authored, not executed.
