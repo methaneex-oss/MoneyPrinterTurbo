@@ -2905,6 +2905,33 @@ class TestSocialMetadata(unittest.TestCase):
         with self.assertRaises(ValueError):
             llm._parse_social_metadata('{"hashtags":["#x"]}', "tiktok")
 
+    def test_social_metadata_prompt_forbids_unsupported_factual_claims(self):
+        prompt = llm.build_social_metadata_prompt(
+            video_subject="AI proposal tools",
+            video_script="The free plan supports three active proposals.",
+            platform="youtube_shorts",
+        )
+
+        self.assertIn("not explicitly supported by the supplied video script", prompt)
+        self.assertIn("Do not add unsupported superlatives", prompt)
+
+    def test_generate_social_metadata_removes_pause_tags_before_copy_generation(self):
+        payload = (
+            '{"title":"Proposal tools","caption":"Compare the free plans.",'
+            '"hashtags":["#AI","#Freelance","#Shorts"]}'
+        )
+        with patch.object(llm, "_generate_response", return_value=payload) as generate:
+            result = llm.generate_social_metadata(
+                video_subject="AI proposal tools",
+                video_script="Compare the free plans. [pause: 0.4s] Then choose.",
+                platform="youtube_shorts",
+            )
+
+        prompt = generate.call_args.args[0]
+        self.assertNotIn("[pause:", prompt)
+        self.assertIn("Compare the free plans.  Then choose.", prompt)
+        self.assertEqual(result["title"], "Proposal tools")
+
     def test_generate_social_metadata_uses_llm_response(self):
         payload = (
             '{"title":"上海一日游","caption":"收藏这条路线，下次直接出发！",'
