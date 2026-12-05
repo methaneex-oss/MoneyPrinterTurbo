@@ -6,6 +6,25 @@ from pathlib import Path
 
 
 class TestSoloStackNotebook(unittest.TestCase):
+    def test_colab_preflight_keeps_solo_stack_tts_edge_only(self):
+        repository_root = Path(__file__).resolve().parents[1]
+        notebook_path = repository_root / "docs" / "MoneyPrinterTurbo.ipynb"
+        notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
+        preflight_source = "".join(notebook["cells"][4]["source"])
+
+        self.assertIn(
+            'if not solo_stack_policy.is_free_edge_voice(ui_settings.get("voice_name", "")):',
+            preflight_source,
+        )
+        self.assertIn(
+            'ui_settings["tts_server"] = "azure-tts-v1"',
+            preflight_source,
+        )
+        self.assertIn(
+            'solo_stack_policy.validate_tts_voice(ui_settings["voice_name"])',
+            preflight_source,
+        )
+
     def test_every_code_cell_contains_compilable_python(self):
         repository_root = Path(__file__).resolve().parents[1]
         notebook_path = repository_root / "docs" / "MoneyPrinterTurbo.ipynb"
