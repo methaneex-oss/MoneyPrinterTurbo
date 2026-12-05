@@ -612,6 +612,14 @@ class TestTaskService(unittest.TestCase):
             patch.object(tm, "_mark_task_failed", return_value=None) as fail,
         ):
             result = tm.generate_script("trace-write-failure", params)
+            # The research report is retained as diagnostic context even though
+            # the mandatory script-to-evidence trace could not be persisted.
+            research_report_path = Path(task_directory) / "product_research.json"
+            self.assertTrue(research_report_path.is_file())
+            saved_report = json.loads(
+                research_report_path.read_text(encoding="utf-8")
+            )
+            self.assertEqual(saved_report["identity"]["status"], "resolved")
 
         self.assertIsNone(result)
         generate.assert_called_once()
