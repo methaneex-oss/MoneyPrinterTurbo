@@ -83,3 +83,21 @@ Corrected on this branch:
 - Extended the local fallback regression test to run the second attachment pass and assert that the renderer is called exactly once.
 
 **Verification boundary:** the task and test source were re-fetched after the commits and the changed blocks inspected. The regression test remains authored but unexecuted. The available container cannot resolve github.com, and the GitHub connector exposes no workflow-dispatch action; no local suite, Ruff, compile check, Docker run, WebUI run or render is claimed. The exact branch head must be recorded after this checkpoint update.
+
+
+### Builder self-review hardening — cached rendered-clip integrity (2026-12-05)
+
+A second pass over the retry optimization identified an integrity condition: a previously rendered MP4 must not be reused merely because its filename and source image still match. The rendered clip itself must remain unchanged.
+
+Additional corrections:
+
+- Persist SHA-256 of the rendered MP4 in the material-source provenance record.
+- Reuse a cached clip only after checking its safe basename, task-local resolved path, existence, source-image digest, exact scene, duration, motion mode, and rendered-file digest.
+- If a cached MP4 is missing or its bytes changed, render it again and refresh the existing provenance record's rendered digest.
+- If a generated basename collides with an unrelated material record, skip the official visual instead of inserting an unprovenanced clip.
+- Added a regression test for tampered cached MP4 regeneration and provenance-digest refresh.
+- The existing local-fallback test now verifies the second attachment pass does not invoke the renderer again.
+
+The double invocation was confirmed in source: the local fallback in `get_video_materials()` attaches the image, then the task pipeline invokes the attachment step again after `get_video_materials()` returns.
+
+**Verification boundary:** these tests are authored, not executed. This remains source-level Builder self-review. No runtime, CI, render or independent verification is claimed. The current exact branch head is recorded in the latest PR discussion after this checkpoint commit.
