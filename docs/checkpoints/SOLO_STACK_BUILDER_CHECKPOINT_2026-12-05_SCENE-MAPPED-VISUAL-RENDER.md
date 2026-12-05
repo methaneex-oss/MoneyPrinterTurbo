@@ -207,3 +207,18 @@ Corrected:
 - Added tests for prompt requirements and pause-tag preservation alongside stage-direction removal. Existing voice tests already cover pause parsing, segmented synthesis and subtitle timing.
 
 **Verification boundary:** tests are authored, not executed. No generated narration sample, pronunciation review, audio QA or subtitle-sync acceptance is claimed.
+
+
+## Builder correction — scene-label user-uploaded local footage (2026-12-05)
+
+The new required-presenter gate exposed a valid local-upload case: user-owned clips without explicit `source_info.search_term` had no scene group, so a presenter-enabled render would correctly fail closed but could not proceed with otherwise valid uploads.
+
+Corrected:
+
+- Unlabelled local uploads are distributed in upload order across the script's expected visual scenes (first-to-first, last-to-last, intermediate clips spread evenly).
+- Explicit operator/source `search_term` labels are preserved and never overwritten.
+- The manifest records `scene_assignment=ordered_upload_distribution` for inferred labels, keeping automatic assignment distinguishable from operator-supplied assignment.
+- Existing local-material records missing labels can be backfilled on retry.
+- Added a task test covering three uploads across five expected scenes and preservation of an operator-selected label.
+
+This is an order-based default, not semantic proof that a recording depicts its assigned scene; the operator must review local footage. The presenter gate still fails closed if no scene labels can be produced. Test authored, not executed.
