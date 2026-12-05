@@ -1,5 +1,6 @@
 """Structural regression checks for the Solo Stack Colab initializer notebook."""
 
+import ast
 import json
 import unittest
 from pathlib import Path
@@ -51,10 +52,32 @@ class TestSoloStackNotebook(unittest.TestCase):
                 f"Notebook code cell {index} must not be empty.",
             )
             try:
-                compile(source, f"{notebook_path}:cell-{index}", "exec")
+                tree = ast.parse(source, filename=f"{notebook_path}:cell-{index}")
+                compile(tree, f"{notebook_path}:cell-{index}", "exec")
+                # The initializer executes these embedded Python programs in
+                # subprocesses; compiling only the outer notebook cell would
+                # leave syntax errors inside the strings undetected.
+                for node in ast.walk(tree):
+                    if not isinstance(node, ast.Assign):
+                        continue
+                    names = {
+                        target.id
+                        for target in node.targets
+                        if isinstance(target, ast.Name)
+                    }
+                    if not names.intersection({"preflight_script", "download_code"}):
+                        continue
+                    if isinstance(node.value, ast.Constant) and isinstance(
+                        node.value.value, str
+                    ):
+                        compile(
+                            node.value.value,
+                            f"{notebook_path}:cell-{index}:{next(iter(names))}",
+                            "exec",
+                        )
             except SyntaxError as exc:
                 self.fail(
-                    f"Notebook code cell {index} is not valid Python: "
+                    f"Notebook code cell or embedded script {index} is not valid Python: "
                     f"{exc.msg} at line {exc.lineno}"
                 )
 
