@@ -874,6 +874,11 @@ def get_video_materials(
 
     if params.video_source == "local":
         if not local_materials:
+            reviewed_visuals = _append_operator_approved_official_visuals(
+                task_id, [], params
+            )
+            if reviewed_visuals:
+                return reviewed_visuals
             _mark_task_failed(
                 task_id,
                 "materials",
@@ -1084,6 +1089,11 @@ def get_video_materials(
             )
             return None
         if not downloaded_videos and not local_materials:
+            reviewed_visuals = _append_operator_approved_official_visuals(
+                task_id, [], params
+            )
+            if reviewed_visuals:
+                return reviewed_visuals
             _mark_task_failed(
                 task_id,
                 "materials",
