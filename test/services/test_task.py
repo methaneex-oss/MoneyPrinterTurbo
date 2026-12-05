@@ -570,6 +570,57 @@ class TestTaskService(unittest.TestCase):
             research_context="Official evidence: source and checked date.",
         )
 
+    def test_generate_script_fails_closed_when_evidence_trace_cannot_be_saved(self):
+        params = VideoParams(video_subject="Coffee", video_script="")
+        research = MagicMock()
+        research.identity.status = "resolved"
+        research.status = "research_ready"
+        research.to_dict.return_value = {
+            "status": "research_ready",
+            "query": "Coffee",
+            "identity": {"status": "resolved"},
+        }
+        research.to_prompt_context.return_value = "Official evidence context."
+        research.checked_at = "2026-12-05T00:00:00Z"
+        research.pricing_claims = []
+        research.plan_limit_claims = []
+        research.feature_claims = []
+        research.topic_claims = []
+        research_service = MagicMock()
+        research_service.research_product.return_value = research
+        original_write_text = Path.write_text
+
+        def fail_trace_write(path, data, *args, **kwargs):
+            if path.name == "script_evidence_trace.json":
+                raise OSError("simulated trace storage failure")
+            return original_write_text(path, data, *args, **kwargs)
+
+        with (
+            tempfile.TemporaryDirectory() as task_directory,
+            patch.dict(tm.config.app, {"solo_stack_mode": True}),
+            patch.dict(os.environ, {"SOLO_STACK_RESEARCH_ENABLED": "1"}),
+            patch.object(tm.utils, "task_dir", return_value=task_directory),
+            patch.object(
+                tm.product_research,
+                "ProductResearchService",
+                return_value=research_service,
+            ),
+            patch.object(tm.llm, "generate_script", return_value="Coffee is a useful tool.") as generate,
+            patch.object(Path, "write_text", autospec=True, side_effect=fail_trace_write),
+            patch.object(tm, "_mark_task_failed", return_value=None) as fail,
+        ):
+            result = tm.generate_script("trace-write-failure", params)
+
+        self.assertIsNone(result)
+        generate.assert_called_once()
+        fail.assert_called_once()
+        self.assertEqual(fail.call_args.args[1], "research_trace")
+        self.assertIn("audit artifact", fail.call_args.args[2])
+        self.assertEqual(
+            fail.call_args.kwargs["details"],
+            {"research_report": "product_research.json"},
+        )
+
     def test_generate_script_preserves_ordinary_mpt_when_solo_stack_mode_is_off(self):
         params = VideoParams(video_subject="Coffee")
         with (
