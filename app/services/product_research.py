@@ -786,7 +786,7 @@ def record_official_visual_review(
         ) as handle:
             temp_name = handle.name
             json.dump(report, handle, ensure_ascii=False, indent=2)
-            handle.write("\\n")
+            handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp_name, path)
