@@ -271,6 +271,10 @@ class TestOfficialVisualReviewLedger(unittest.TestCase):
         image_bytes = b"verified-candidate-bytes"
         image_path.write_bytes(image_bytes)
         report_path = task_root / "product_research.json"
+        (task_root / "script.json").write_text(
+            json.dumps({"expected_visual_scenes": ["Pricing", "Features"]}),
+            encoding="utf-8",
+        )
         report_path.write_text(
             json.dumps({
                 "official_visual_assets": [{
@@ -293,8 +297,9 @@ class TestOfficialVisualReviewLedger(unittest.TestCase):
                 0,
                 rights_basis="permission_granted",
                 rights_reference="https://vendor.example/licence",
+                scene_label="Pricing",
                 authenticity_confirmed=True,
-                selected_for_manual_review=True,
+                approved_for_current_render=True,
             )
             saved = json.loads(report_path.read_text(encoding="utf-8"))
         self.assertEqual(asset["rights_status"], "user_attested")
@@ -314,24 +319,27 @@ class TestOfficialVisualReviewLedger(unittest.TestCase):
                     report_path, 0,
                     rights_basis="user_owned",
                     rights_reference="Owner-created source file",
+                    scene_label="Pricing",
                     authenticity_confirmed=False,
-                    selected_for_manual_review=True,
+                    approved_for_current_render=True,
                 )
             with self.assertRaises(ValueError):
                 record_official_visual_review(
                     report_path, 0,
                     rights_basis="user_owned",
                     rights_reference="Owner-created source file",
+                    scene_label="Pricing",
                     authenticity_confirmed=True,
-                    selected_for_manual_review=False,
+                    approved_for_current_render=False,
                 )
 
     def test_rejects_missing_rights_reference_and_unknown_basis(self):
         with tempfile.TemporaryDirectory() as directory:
             report_path = self._report_file(directory)
             common = {
+                "scene_label": "Pricing",
                 "authenticity_confirmed": True,
-                "selected_for_manual_review": True,
+                "approved_for_current_render": True,
             }
             with self.assertRaises(ValueError):
                 record_official_visual_review(
@@ -354,8 +362,9 @@ class TestOfficialVisualReviewLedger(unittest.TestCase):
                     report_path, 0,
                     rights_basis="user_owned",
                     rights_reference="Original file created by me",
+                    scene_label="Pricing",
                     authenticity_confirmed=True,
-                    selected_for_manual_review=True,
+                    approved_for_current_render=True,
                 )
 
     def test_rejects_asset_path_escape(self):
@@ -369,8 +378,9 @@ class TestOfficialVisualReviewLedger(unittest.TestCase):
                     report_path, 0,
                     rights_basis="user_owned",
                     rights_reference="Original file created by me",
+                    scene_label="Pricing",
                     authenticity_confirmed=True,
-                    selected_for_manual_review=True,
+                    approved_for_current_render=True,
                 )
 
     def test_rejects_non_object_research_report(self):
@@ -382,8 +392,9 @@ class TestOfficialVisualReviewLedger(unittest.TestCase):
                     report_path, 0,
                     rights_basis="user_owned",
                     rights_reference="Original file created by me",
+                    scene_label="Pricing",
                     authenticity_confirmed=True,
-                    selected_for_manual_review=True,
+                    approved_for_current_render=True,
                 )
 
 
