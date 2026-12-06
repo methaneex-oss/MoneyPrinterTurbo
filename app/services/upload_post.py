@@ -251,12 +251,6 @@ class UploadPostService:
             logger.error(f"Video file not found: {video_path}")
             return {"success": False, "error": f"Video file not found: {video_path}"}
 
-        if bool(config.app.get("solo_stack_mode", False)):
-            quota_ok, quota_error = self._validate_solo_stack_free_plan_quota(platforms)
-            if not quota_ok:
-                logger.warning(quota_error)
-                return {"success": False, "error": quota_error}
-
         has_youtube = any(p.startswith("youtube") for p in platforms)
         if has_youtube:
             # 后台任务传入排队时的声明快照；直接调用服务时才读取当前配置。
@@ -267,6 +261,14 @@ class UploadPostService:
                 error = "YouTube made-for-kids setting must be a boolean"
                 logger.error(error)
                 return {"success": False, "error": error}
+
+        # Validate every local payload field before spending even a read-only
+        # provider request; the quota check still runs before the upload POST.
+        if bool(config.app.get("solo_stack_mode", False)):
+            quota_ok, quota_error = self._validate_solo_stack_free_plan_quota(platforms)
+            if not quota_ok:
+                logger.warning(quota_error)
+                return {"success": False, "error": quota_error}
 
         logger.info(f"Cross-posting video to {', '.join(platforms)} via Upload-Post...")
 
