@@ -17,6 +17,7 @@ _CONFIG_BASE = {
     "upload_post_platforms": ["youtube", "instagram"],
     "upload_post_auto_upload": True,
     "upload_post_youtube_privacy_status": "unlisted",
+    "upload_post_youtube_contains_synthetic_media": True,
 }
 
 
