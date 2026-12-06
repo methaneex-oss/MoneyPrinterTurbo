@@ -2344,10 +2344,25 @@ def _run_cross_post(
             if solo_stack_mode and platforms
             else ""
         )
+        if (
+            has_youtube
+            and youtube_thumbnail_required
+            and (
+                youtube_thumbnail_paths is None
+                or len(youtube_thumbnail_paths) != len(video_paths)
+                or any(
+                    not isinstance(item, str) or not item or not Path(item).is_file()
+                    for item in youtube_thumbnail_paths
+                )
+            )
+        ):
+            raise RuntimeError(
+                "YouTube publishing is blocked because a required generated thumbnail is missing."
+            )
         youtube_extra = None
         post_title = video_subject or "Check out this video! #shorts #viral"
+        has_youtube = any(platform.startswith("youtube") for platform in platforms)
         if platforms:
-            has_youtube = any(platform.startswith("youtube") for platform in platforms)
             social_platform = "youtube_shorts"
             if not has_youtube:
                 first = (platforms[0] or "").strip().lower()
@@ -3130,6 +3145,7 @@ def _run_pipeline(
             except Exception as exc:
                 message = f"thumbnail provenance could not be persisted ({type(exc).__name__})"
                 thumbnail_warnings.append(message)
+                thumbnail_paths = [None] * len(final_video_paths)
                 logger.warning(f"task {task_id}: {message}")
 
     # 7. 先完成视频生成任务，再按需提交跨平台发布。第三方上传可能耗时
