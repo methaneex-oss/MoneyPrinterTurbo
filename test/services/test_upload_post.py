@@ -380,7 +380,7 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
         result = UploadPostService().upload_video("/fake/v.mp4", "T")
 
         self.assertFalse(result["success"])
-        self.assertIn("must be a boolean", result["error"])
+        self.assertIn("Choose Yes or No", result["error"])
         mock_post.assert_not_called()
 
     @patch(
@@ -394,7 +394,7 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
         result = UploadPostService().upload_video("/fake/v.mp4", "T")
 
         self.assertFalse(result["success"])
-        self.assertIn("must be a boolean", result["error"])
+        self.assertIn("Choose Yes or No", result["error"])
         mock_post.assert_not_called()
 
     @patch("app.services.upload_post.config.app", _CONFIG_BASE)
@@ -435,7 +435,7 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
         )
 
         self.assertFalse(result["success"])
-        self.assertIn("must be a boolean", result["error"])
+        self.assertIn("Choose Yes or No", result["error"])
         mock_post.assert_not_called()
 
     @patch("app.services.upload_post.config.app", {
