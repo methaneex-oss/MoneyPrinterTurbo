@@ -87,6 +87,7 @@ class TestLocalMaterialTrimProvenance(unittest.TestCase):
             duration=30,
             source_info={
                 "original_filename": "Pricing__screen-recording.mp4",
+                "rights_status": "user_confirmed",
                 "trim_start_seconds": 2.5,
                 "trim_end_seconds": 18.0,
             },
