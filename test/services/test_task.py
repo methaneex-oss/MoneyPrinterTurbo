@@ -913,6 +913,106 @@ class TestTaskService(unittest.TestCase):
             final_paths[0], "Hook", 0.0, 5.0
         )
 
+    def test_local_solo_stack_required_scene_qa_fails_when_any_segment_is_unlabelled(self):
+        """A labelled subset cannot hide an unrelated/unmapped final timeline clip."""
+        params = VideoParams(
+            video_subject="AI software",
+            video_count=1,
+            video_source="local",
+            match_materials_to_script=True,
+        )
+
+        with tempfile.TemporaryDirectory() as task_directory:
+            task_root = Path(task_directory)
+            (task_root / "script.json").write_text(
+                json.dumps({
+                    "expected_visual_scenes": ["Hook", "Pricing"],
+                    "material_sources": [
+                        {"local_file": "hook.mp4", "search_term": "Hook"},
+                        {"local_file": "pricing.mp4", "search_term": "Pricing"},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+
+            def combine(**kwargs):
+                Path(kwargs["combined_video_path"] + ".timeline.json").write_text(
+                    json.dumps({
+                        "segments": [
+                            {
+                                "clip_index": 0,
+                                "source_file": "hook.mp4",
+                                "scene": "Hook",
+                                "start_seconds": 0.0,
+                                "end_seconds": 2.5,
+                                "duration_seconds": 2.5,
+                            },
+                            {
+                                "clip_index": 1,
+                                "source_file": "unmapped.mp4",
+                                "scene": "",
+                                "start_seconds": 2.5,
+                                "end_seconds": 4.0,
+                                "duration_seconds": 1.5,
+                            },
+                            {
+                                "clip_index": 2,
+                                "source_file": "pricing.mp4",
+                                "scene": "Pricing",
+                                "start_seconds": 4.0,
+                                "end_seconds": 5.0,
+                                "duration_seconds": 1.0,
+                            },
+                        ],
+                        "duration_seconds": 5.0,
+                    }),
+                    encoding="utf-8",
+                )
+
+            def render(**kwargs):
+                Path(kwargs["output_file"]).write_bytes(b"rendered-mp4")
+                return True
+
+            accepted = MagicMock(accepted=True, score=0.95, rationale="Matches the scene.")
+            with (
+                patch.dict(
+                    tm.config.app,
+                    {"solo_stack_mode": True, "solo_stack_presenter_enabled": False},
+                ),
+                patch.dict(os.environ, {"SOLO_STACK_REQUIRE_FINAL_SCENE_QA": "1"}),
+                patch.object(tm.utils, "task_dir", return_value=task_directory),
+                patch.object(tm._render_backend, "combine_videos", side_effect=combine),
+                patch.object(tm._render_backend, "generate_video", side_effect=render),
+                patch.object(
+                    tm.video_qa,
+                    "inspect_rendered_video",
+                    return_value=tm.video_qa.VideoQAReport(True, {}, ()),
+                ),
+                patch.object(tm.visual_verifier, "verifier_configured", return_value=True),
+                patch.object(
+                    tm.visual_verifier,
+                    "verify_video_segment",
+                    return_value=accepted,
+                ) as verify_segment,
+                patch.object(tm.task_artifacts, "patch_script_data", return_value=True),
+                patch.object(tm.sm.state, "update_task"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "scene-unlabelled segment"):
+                    tm.generate_final_videos(
+                        task_id="local-scene-qa-unlabelled",
+                        params=params,
+                        downloaded_videos=[
+                            str(task_root / "hook.mp4"),
+                            str(task_root / "unmapped.mp4"),
+                            str(task_root / "pricing.mp4"),
+                        ],
+                        audio_file="audio.mp3",
+                        subtitle_path="",
+                        audio_duration=5,
+                    )
+
+        self.assertEqual(verify_segment.call_count, 2)
+
     def test_local_solo_stack_required_scene_qa_fails_when_timeline_is_missing(self):
         """A local-only render cannot pass required scene QA without its timeline manifest."""
         params = VideoParams(
