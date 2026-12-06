@@ -52,6 +52,28 @@ class TestVideoQA(unittest.TestCase):
         self.assertTrue(any("reading speed" in item for item in report["violations"]))
         self.assertTrue(any("characters" in item for item in report["violations"]))
 
+    def test_subtitle_readability_rejects_invalid_threshold_types_and_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            subtitle = Path(directory) / "readable.srt"
+            subtitle.write_text(
+                "1\\n00:00:00,000 --> 00:00:02,000\\n"
+                "A clear readable caption.\\n",
+                encoding="utf-8",
+            )
+            invalid_thresholds = (
+                {"max_characters_per_second": float("nan")},
+                {"max_words_per_second": 0},
+                {"max_characters_per_cue": True},
+                {"min_cue_duration": float("nan")},
+                {"max_cue_duration": 0.1},
+            )
+            for kwargs in invalid_thresholds:
+                with self.subTest(kwargs=kwargs):
+                    with self.assertRaisesRegex(ValueError, "thresholds"):
+                        video_qa.inspect_subtitle_readability(
+                            str(subtitle), **kwargs
+                        )
+
     def test_parse_srt_timeline_rejects_reversed_or_overlapping_cues(self):
         with tempfile.TemporaryDirectory() as directory:
             subtitle = Path(directory) / "captions.srt"
