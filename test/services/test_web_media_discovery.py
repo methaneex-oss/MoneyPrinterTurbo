@@ -78,6 +78,20 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
                 "",
             )
         )
+        self.assertFalse(
+            discovery._license_auto_use_eligible(
+                "CC BY 4.0",
+                "https://creativecommons.org:bad/licenses/by/4.0/",
+                "Creator Name",
+            )
+        )
+        self.assertTrue(
+            discovery._license_auto_use_eligible(
+                "Public Domain Mark 1.0",
+                "https://creativecommons.org/publicdomain/mark/1.0/",
+                "",
+            )
+        )
         self.assertTrue(
             discovery._license_auto_use_eligible(
                 "CC0 1.0",
