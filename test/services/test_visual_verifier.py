@@ -274,6 +274,47 @@ class TestVisualVerifier(unittest.TestCase):
         self.assertEqual(result.score, 0.0)
 
 
+    def test_image_decode_failure_uses_configured_model_without_model_environment_variable(self):
+        settings = {
+            "openrouter_api_key": "test-key",
+            "openrouter_base_url": "https://openrouter.ai/api/v1",
+            "openrouter_vision_model": "nvidia/nemotron-3.5-super-vl:free",
+        }
+        with (
+            patch.dict("os.environ", {"SOLO_STACK_VISION_VERIFY": "1"}, clear=True),
+            patch.dict(visual_verifier.config.app, settings, clear=True),
+            patch.object(visual_verifier, "_encode_image_file", side_effect=OSError("broken image")),
+        ):
+            result = visual_verifier.verify_image_scene("/broken/image.png", "software pricing page")
+
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.verifier, "nvidia/nemotron-3.5-super-vl:free")
+
+    def test_empty_video_segment_uses_configured_model_without_model_environment_variable(self):
+        settings = {
+            "openrouter_api_key": "test-key",
+            "openrouter_base_url": "https://openrouter.ai/api/v1",
+            "openrouter_vision_model": "nvidia/nemotron-3.5-super-vl:free",
+        }
+
+        class EmptySegmentClip:
+            duration = 2.0
+
+            def close(self):
+                return None
+
+        with (
+            patch.dict("os.environ", {"SOLO_STACK_VISION_VERIFY": "1"}, clear=True),
+            patch.dict(visual_verifier.config.app, settings, clear=True),
+            patch.object(visual_verifier, "VideoFileClip", return_value=EmptySegmentClip()),
+        ):
+            result = visual_verifier.verify_video_segment(
+                "/unused/final.mp4", "software pricing page", 1.99, 2.0
+            )
+
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.verifier, "nvidia/nemotron-3.5-super-vl:free")
+
     def test_video_scene_uses_shared_scene_verification_request(self):
         expected = visual_verifier.VisualMatch(
             True, 0.9, "Frames depict the requested scene.", verifier="local-vision"
