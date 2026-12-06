@@ -35,7 +35,7 @@ Three more focused harnesses were run using locally assembled copies of the curr
 - Technical video QA: **14 passed**. SRT parsing, scene coverage, audio/subtitle alignment logic, stream/duration/resolution checks and fail-closed QA branches. FFmpeg/ffprobe and ASR were mocked.
 - Scene visual verifier: **21 passed**. Verdict parsing, strict score validation, local/OpenRouter route policy, zero-price/no-fallback request options, image encoding and segment-bound validation. OpenAI and provider calls were mocked; a minimal route-policy stub was used.
 
-Total isolated harness results: **113 passed** across eight bounded code paths (28 Upload-Post + 7 evidence ledger + 15 presenter + 14 technical QA + 23 visual verifier + 8 free-only policy + 4 local-scene task flow + 14 social metadata). The latter three harnesses used locally assembled/condensed module copies and minimal stubs; they are smoke evidence, not execution of the checked-in project test files or full app integration.
+Total isolated harness results: **135 passed** across ten bounded code paths (28 Upload-Post + 7 evidence ledger + 15 presenter + 14 technical QA + 23 visual verifier + 8 free-only policy + 4 local-scene task flow + 14 social metadata + 7 visual-rights attestation + 15 SSRF/network boundary). The latter three harnesses used locally assembled/condensed module copies and minimal stubs; they are smoke evidence, not execution of the checked-in project test files or full app integration.
 
 - Free-only policy: **8 passed** in an isolated harness covering OpenRouter free-route enforcement, local/private Ollama routing, provider/source allowlists, Edge TTS, BGM and publishing-platform restrictions. The ninth checked-in policy test, which imports the full application schema/model defaults, was not run in this minimal harness.
 
@@ -48,6 +48,9 @@ Total isolated harness results: **113 passed** across eight bounded code paths (
 A second visual-verifier defect was found during failure-path review. The image-decode and empty-video-segment fallback paths read `SOLO_STACK_VISION_MODEL` directly from the environment, even though the verifier also supports a model configured through the application settings (for example OpenRouter). With config-based routing and no model environment variable, those failure paths raised `KeyError` instead of returning a fail-closed `VisualMatch`.
 
 Fixed both paths to use the already resolved `_vision_settings()["model"]`, and added two checked-in regressions for config-only OpenRouter settings. The isolated visual-verifier harness now reports **23 passed** (including the two new cases and 16 parameterized subcases); no live vision API calls were made.
+
+- Official visual-rights attestation: **7 passed** against the extracted current `record_official_visual_review()` implementation. Covered explicit authenticity/approval, rights basis/reference, exact script-scene match, file hash integrity, path traversal rejection, malformed report rejection, and the invariant that user attestation never enables automatic timeline insertion.
+- Product-research SSRF/network boundary: **15 passed** across URL allowlisting, mixed public/private DNS rejection, DNS pinning, original TLS/Host preservation, IPv6 Host formatting, proxy/origin rejection, redirect validation and response-size limits. DNS and transport were mocked; no live external request was made. Four service-boundary cases used an extracted minimal fetch implementation; successful HTML parsing was outside this harness.
 
 ### Test defect found and corrected
 
