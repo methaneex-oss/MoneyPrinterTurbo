@@ -347,3 +347,9 @@ Corrected:
 - Added a regression test that mutates the trace after capturing the displayed fingerprint and asserts the stale submission is rejected without creating a ledger.
 
 **Verification boundary:** source and test changes were fetched at the exact branch head for inspection. The new regression is authored, not executed. No Streamlit session, repository test suite, Ruff, compileall, CI, Docker run or real Solo Stack production render is claimed. Independent review and blind fresh testing remain pending; PR #19 remains draft/unmerged.
+
+### Builder regression strengthening — preserve prior ledger on stale submission (2026-12-06)
+
+Strengthened the stale-trace submission regression. It now first creates a legitimate operator assessment and captures the exact ledger bytes, then changes the trace and attempts a submission using the old displayed fingerprint. The service must reject the stale submission and leave the existing ledger byte-for-byte unchanged. This verifies that a rejected stale form cannot overwrite or damage an earlier valid assessment.
+
+The regression is authored, not executed. No test, lint, UI session, CI, Docker or real production-render pass is claimed.
