@@ -35,11 +35,13 @@ Three more focused harnesses were run using locally assembled copies of the curr
 - Technical video QA: **14 passed**. SRT parsing, scene coverage, audio/subtitle alignment logic, stream/duration/resolution checks and fail-closed QA branches. FFmpeg/ffprobe and ASR were mocked.
 - Scene visual verifier: **21 passed**. Verdict parsing, strict score validation, local/OpenRouter route policy, zero-price/no-fallback request options, image encoding and segment-bound validation. OpenAI and provider calls were mocked; a minimal route-policy stub was used.
 
-Total isolated harness results: **97 passed** across seven bounded code paths (28 Upload-Post + 7 evidence ledger + 15 presenter + 14 technical QA + 21 visual verifier + 8 free-only policy + 4 local-scene task flow). The latter three harnesses used locally assembled/condensed module copies and minimal stubs; they are smoke evidence, not execution of the checked-in project test files or full app integration.
+Total isolated harness results: **111 passed** across eight bounded code paths (28 Upload-Post + 7 evidence ledger + 15 presenter + 14 technical QA + 21 visual verifier + 8 free-only policy + 4 local-scene task flow + 14 social metadata). The latter three harnesses used locally assembled/condensed module copies and minimal stubs; they are smoke evidence, not execution of the checked-in project test files or full app integration.
 
 - Free-only policy: **8 passed** in an isolated harness covering OpenRouter free-route enforcement, local/private Ollama routing, provider/source allowlists, Edge TTS, BGM and publishing-platform restrictions. The ninth checked-in policy test, which imports the full application schema/model defaults, was not run in this minimal harness.
 
 - Local-only scene QA: **4 passed** in a focused harness using the extracted `generate_final_videos()` control flow with stubbed render backend, state, config and vision verifier. Covered local Hook verification, missing timeline fail-closed, rejected scene fail-closed, and ordinary local mode without Solo Stack. This is not execution of the checked-in task module/test suite or a real render.
+
+- Social publishing metadata: **14 passed** in a focused harness covering platform/language prompt rules, factual-claim guardrails, hashtag normalization across Unicode/CJK, JSON recovery, pause-tag removal, LLM response handling and fallback metadata. The harness used a condensed copy of the current social-metadata functions and mocked the LLM response; request-model and FastAPI endpoint tests were not included.
 
 ### Test defect found and corrected
 
