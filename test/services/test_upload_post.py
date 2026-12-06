@@ -365,6 +365,20 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
         self.assertEqual(_get(data, "privacyStatus"), "unlisted")
         self.assertEqual(_get(data, "containsSyntheticMedia"), "true")
 
+    @patch(
+        "app.services.upload_post.config.app",
+        {**_CONFIG_BASE, "upload_post_youtube_contains_synthetic_media": None},
+    )
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.post")
+    def test_invalid_configured_synthetic_disclosure_fails_closed(self, mock_post, _exists):
+        result = UploadPostService().upload_video("/fake/v.mp4", "T")
+
+        self.assertFalse(result["success"])
+        self.assertIn("must be a boolean", result["error"])
+        mock_post.assert_not_called()
+
     @patch("app.services.upload_post.config.app", _CONFIG_BASE)
     @patch("app.services.upload_post.os.path.exists", return_value=True)
     @patch("builtins.open", mock_open(read_data=b"fake"))
