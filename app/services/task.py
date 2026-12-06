@@ -1872,6 +1872,10 @@ def generate_final_videos(
                 else None
             ),
             audio_path=final_video_path,
+            strict_caption_readability=(
+                config.app.get("solo_stack_mode") is True
+                and params.subtitle_enabled
+            ),
             require_subtitle_alignment=(
                 params.subtitle_enabled
                 and os.getenv("SOLO_STACK_REQUIRE_ASR_ALIGNMENT", "").strip().lower()
