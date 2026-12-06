@@ -79,6 +79,48 @@ class _FakeMoviePyClip:
         return self.with_audio_result
 
 
+class TestSourceTrimRange(unittest.TestCase):
+    def test_default_and_operator_ranges_are_resolved_by_source_basename(self):
+        self.assertEqual(
+            vd._resolve_source_trim_range(None, "/media/clip.mp4", 12.0),
+            (0.0, 12.0),
+        )
+        self.assertEqual(
+            vd._resolve_source_trim_range(
+                {"clip.mp4": {"start_seconds": 2.5, "end_seconds": 8.0}},
+                "/media/clip.mp4",
+                12.0,
+            ),
+            (2.5, 8.0),
+        )
+        self.assertEqual(
+            vd._resolve_source_trim_range(
+                {"clip.mp4": {"start_seconds": 3.0, "end_seconds": None}},
+                "/media/clip.mp4",
+                12.0,
+            ),
+            (3.0, 12.0),
+        )
+
+    def test_invalid_or_out_of_source_ranges_fail_closed(self):
+        invalid_ranges = [
+            {"start_seconds": -1, "end_seconds": None},
+            {"start_seconds": float("nan"), "end_seconds": None},
+            {"start_seconds": True, "end_seconds": None},
+            {"start_seconds": 5, "end_seconds": 4},
+            {"start_seconds": 12, "end_seconds": None},
+            {"start_seconds": 0, "end_seconds": 13},
+        ]
+        for item in invalid_ranges:
+            with self.subTest(item=item):
+                with self.assertRaises(ValueError):
+                    vd._resolve_source_trim_range(
+                        {"clip.mp4": item},
+                        "/media/clip.mp4",
+                        12.0,
+                    )
+
+
 class TestVideoService(unittest.TestCase):
     def setUp(self):
         self.original_app_config = dict(config.app)
