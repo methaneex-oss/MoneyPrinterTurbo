@@ -368,14 +368,42 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
     @patch("app.services.upload_post.os.path.exists", return_value=True)
     @patch("builtins.open", mock_open(read_data=b"fake"))
     @patch("app.services.upload_post.requests.post")
-    def test_contains_synthetic_media_siempre_true(self, mock_post, _exists):
+    def test_contains_synthetic_media_respects_explicit_false(self, mock_post, _exists):
         mock_post.return_value = _mock_response()
         svc = UploadPostService()
 
         svc.upload_video("/fake/v.mp4", "T", youtube_extra={"containsSyntheticMedia": False})
 
         data = mock_post.call_args[1]["data"]
+        self.assertEqual(_get(data, "containsSyntheticMedia"), "false")
+
+    @patch("app.services.upload_post.config.app", _CONFIG_BASE)
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.post")
+    def test_contains_synthetic_media_respects_explicit_true(self, mock_post, _exists):
+        mock_post.return_value = _mock_response()
+        svc = UploadPostService()
+
+        svc.upload_video("/fake/v.mp4", "T", youtube_extra={"containsSyntheticMedia": True})
+
+        data = mock_post.call_args[1]["data"]
         self.assertEqual(_get(data, "containsSyntheticMedia"), "true")
+
+    @patch("app.services.upload_post.config.app", _CONFIG_BASE)
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.post")
+    def test_contains_synthetic_media_rejects_non_boolean(self, mock_post, _exists):
+        svc = UploadPostService()
+
+        result = svc.upload_video(
+            "/fake/v.mp4", "T", youtube_extra={"containsSyntheticMedia": None}
+        )
+
+        self.assertFalse(result["success"])
+        self.assertIn("must be a boolean", result["error"])
+        mock_post.assert_not_called()
 
     @patch("app.services.upload_post.config.app", {
         **_CONFIG_BASE,
