@@ -1069,6 +1069,15 @@ class TestTaskService(unittest.TestCase):
                 video_count=1,
                 video_source="local",
             )
+            local_material = MaterialInfo()
+            local_material.provider = "local"
+            local_material.url = "/storage/local/screen.mp4"
+            local_material.source_info = {
+                "rights_status": "user_confirmed",
+                "trim_start_seconds": 2.5,
+                "trim_end_seconds": 8.0,
+            }
+            params.video_materials = [local_material]
 
             with (
                 patch.dict(
