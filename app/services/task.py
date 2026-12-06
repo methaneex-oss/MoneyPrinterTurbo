@@ -1584,6 +1584,60 @@ def _get_material_source_groups(task_id: str, video_paths: list[str]) -> dict[st
         return {}
 
 
+def _get_material_source_trim_ranges(
+    task_id: str,
+    video_paths: list[str],
+) -> dict[str, dict[str, float | None]]:
+    """Recover validated per-file trim ranges from the task material manifest."""
+    try:
+        with open(path.join(utils.task_dir(task_id), "script.json"), encoding="utf-8") as file:
+            payload = json.load(file)
+    except (OSError, ValueError, AttributeError, TypeError) as exc:
+        logger.warning(
+            f"Cannot read material trim ranges: task_id={task_id}, error={exc}"
+        )
+        return {}
+
+    ranges: dict[str, dict[str, float | None]] = {}
+    records = payload.get("material_sources", []) if isinstance(payload, dict) else []
+    if not isinstance(records, list):
+        return {}
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        local_file = record.get("local_file")
+        if not isinstance(local_file, str) or not local_file:
+            continue
+        if "trim_start_seconds" not in record and "trim_end_seconds" not in record:
+            continue
+        start = record.get("trim_start_seconds", 0.0)
+        end = record.get("trim_end_seconds")
+        if (
+            isinstance(start, bool)
+            or not isinstance(start, (int, float))
+            or not math.isfinite(float(start))
+            or float(start) < 0
+        ):
+            raise ValueError(f"invalid trim start for local material {local_file}")
+        if end is not None and (
+            isinstance(end, bool)
+            or not isinstance(end, (int, float))
+            or not math.isfinite(float(end))
+            or float(end) <= float(start)
+        ):
+            raise ValueError(f"invalid trim end for local material {local_file}")
+        ranges[local_file] = {
+            "start_seconds": float(start),
+            "end_seconds": float(end) if end is not None else None,
+        }
+
+    return {
+        video_path: ranges[os.path.basename(video_path)]
+        for video_path in video_paths
+        if os.path.basename(video_path) in ranges
+    }
+
+
 def generate_final_videos(
     task_id, params, downloaded_videos, audio_file, subtitle_path, audio_duration,
     *, partial_results: dict | None = None,
@@ -1620,6 +1674,9 @@ def generate_final_videos(
         )
         else {}
     )
+    source_trim_ranges = _get_material_source_trim_ranges(
+        task_id, downloaded_videos
+    )
     video_music_provider = _VIDEO_MUSIC_PROVIDERS.get(params.bgm_type)
     video_music_requested = (
         video_music_provider is not None
@@ -1644,7 +1701,11 @@ def generate_final_videos(
         )
         logger.info(f"\n\n## combining video: {index} => {combined_video_path}")
         used_video_paths = []
-        batch_options = {"source_groups": source_groups} if source_groups else {}
+        batch_options = {}
+        if source_groups:
+            batch_options["source_groups"] = source_groups
+        if source_trim_ranges:
+            batch_options["source_trim_ranges"] = source_trim_ranges
         if allocate_batch_materials:
             batch_options.update(
                 source_usage=source_usage,
