@@ -1674,8 +1674,10 @@ def generate_final_videos(
         )
         else {}
     )
-    source_trim_ranges = _get_material_source_trim_ranges(
-        task_id, downloaded_videos
+    source_trim_ranges = (
+        _get_material_source_trim_ranges(task_id, downloaded_videos)
+        if config.app.get("solo_stack_mode") is True
+        else {}
     )
     video_music_provider = _VIDEO_MUSIC_PROVIDERS.get(params.bgm_type)
     video_music_requested = (
