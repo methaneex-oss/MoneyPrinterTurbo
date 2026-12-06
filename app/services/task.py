@@ -2109,7 +2109,16 @@ def _build_solo_stack_attribution_block(
         )
 
     used_files = set()
-    for combined_video_path in combined_video_paths:
+    for final_video_path, combined_video_path in zip(video_paths, combined_video_paths):
+        final_file = Path(final_video_path)
+        if not final_file.is_absolute():
+            final_file = task_root / final_file
+        final_file = final_file.resolve()
+        if task_root not in final_file.parents:
+            raise RuntimeError(
+                "Solo Stack publishing is blocked: a final video is outside its task directory."
+            )
+
         video_file = Path(combined_video_path)
         if not video_file.is_absolute():
             video_file = task_root / video_file
@@ -2117,6 +2126,17 @@ def _build_solo_stack_attribution_block(
         if task_root not in video_file.parents:
             raise RuntimeError(
                 "Solo Stack publishing is blocked: a combined video is outside its task directory."
+            )
+        expected_combined_name = (
+            "combined-" + final_file.name.removeprefix("final-")
+        )
+        if (
+            not final_file.name.startswith("final-")
+            or video_file.name != expected_combined_name
+        ):
+            raise RuntimeError(
+                "Solo Stack publishing is blocked because final and combined video "
+                "paths do not identify the same render index."
             )
         timeline_path = Path(f"{video_file}.timeline.json")
         if not timeline_path.is_file():
