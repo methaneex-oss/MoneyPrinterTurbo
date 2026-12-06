@@ -173,7 +173,7 @@ class UploadPostService:
     @property
     def youtube_contains_synthetic_media(self) -> bool:
         """Return the configured YouTube altered/synthetic-content declaration."""
-        return self._account_setting("upload_post_youtube_contains_synthetic_media", False)
+        return self._account_setting("upload_post_youtube_contains_synthetic_media", None)
 
     def _validate_solo_stack_free_plan_quota(self, platforms: list) -> tuple[bool, str]:
         """Fail closed unless the account is Free and has enough monthly upload credits."""
