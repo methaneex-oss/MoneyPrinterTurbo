@@ -64,6 +64,24 @@ A short local MP4 was rendered using the copied presenter overlay implementation
 
 This is a real encoded MP4 and a useful renderer/QA smoke, but its background was a synthetic solid-color test frame and its audio was a generated tone. It is **not** a topic-to-video production render, genuine product footage, natural narration, scene relevance review, or acceptance evidence for the full Solo Stack pipeline.
 
+### Consolidated rerun
+
+All eight isolated harnesses were rerun sequentially after the visual-verifier failure-path fix:
+
+| Harness | Result |
+|---|---:|
+| Upload-Post | 28 passed |
+| Evidence-review ledger | 7 passed |
+| Presenter renderer | 15 passed |
+| Technical video QA | 14 passed |
+| Visual verifier | 23 passed, 16 subtests |
+| Free-only policy | 8 passed, 13 subtests |
+| Local-scene task flow | 4 passed |
+| Social metadata | 14 passed |
+| **Total** | **113 passed** |
+
+One Pillow deprecation warning was emitted by a presenter test using `Image.getdata()`; no harness failed. These remain isolated copied/condensed implementations and focused test cases, not full repository test runs.
+
 ## What these results do and do not establish
 
 These results provide executed evidence for two isolated code paths. They do **not** establish:
