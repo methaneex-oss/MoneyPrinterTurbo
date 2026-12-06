@@ -2304,7 +2304,7 @@ def _run_cross_post(
     platforms: tuple[str, ...],
     youtube_privacy_status: str,
     youtube_made_for_kids: bool = False,
-    youtube_contains_synthetic_media: bool = False,
+    youtube_contains_synthetic_media: bool | None = None,
     upload_account: dict | None = None,
 ) -> None:
     """后台执行跨平台发布，并只补充发布相关的任务字段。"""
@@ -2535,7 +2535,7 @@ def _schedule_cross_post(
     platforms: list[str],
     youtube_privacy_status: str,
     youtube_made_for_kids: bool = False,
-    youtube_contains_synthetic_media: bool = False,
+    youtube_contains_synthetic_media: bool | None = None,
 ) -> str | None:
     """提交后台发布任务；成功返回 None，调度失败返回可查询的错误原因。"""
     if (
@@ -3101,7 +3101,7 @@ def _run_pipeline(
             # Capture the user's explicit YouTube AI-disclosure choice when the
             # background publish job is queued; do not infer it from AI assistance.
             youtube_contains_synthetic_media=config.app.get(
-                "upload_post_youtube_contains_synthetic_media", False
+                "upload_post_youtube_contains_synthetic_media"
             ),
         )
         # 队列满或线程池关闭属于同步可知的调度失败。任务状态已经由调度函数
