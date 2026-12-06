@@ -2866,7 +2866,7 @@ class TestTaskService(unittest.TestCase):
             "tags": ["coffee", "shorts"],
             "privacyStatus": "unlisted",
             "selfDeclaredMadeForKids": True,
-            "containsSyntheticMedia": True,
+            "containsSyntheticMedia": False,
         }
         self.assertEqual(cross_post.call_count, 2)
         for call in cross_post.call_args_list:
@@ -3216,6 +3216,36 @@ class TestTaskService(unittest.TestCase):
         self.assertEqual(task["videos"], ["final.mp4"])
         self.assertEqual(task["cross_post_state"], tm.const.CROSS_POST_STATE_FAILED)
         self.assertIn("executor is shutting down", task["cross_post_error"])
+
+    def test_schedule_cross_post_snapshots_youtube_synthetic_disclosure(self):
+        slots = MagicMock()
+        slots.acquire.return_value = True
+        executor = MagicMock()
+        with (
+            patch.object(tm, "_cross_post_slots", slots),
+            patch.object(tm, "_cross_post_executor", executor),
+            patch.object(tm, "_register_cross_post_future"),
+            patch.object(
+                tm.upload_post.upload_post_service,
+                "snapshot_account",
+                return_value={"solo_stack_mode": True},
+            ),
+        ):
+            error = tm._schedule_cross_post(
+                task_id="cross-post-disclosure-snapshot",
+                video_paths=["final.mp4"],
+                params=VideoParams(video_subject="AI software"),
+                video_script="A sourced product overview.",
+                platforms=["youtube"],
+                youtube_privacy_status="private",
+                youtube_made_for_kids=False,
+                youtube_contains_synthetic_media=True,
+            )
+
+        self.assertIsNone(error)
+        args = executor.submit.call_args.args
+        self.assertTrue(args[8])
+        self.assertEqual(args[9], {"solo_stack_mode": True})
 
     def test_cross_post_worker_always_releases_queue_slot(self):
         """发布工作异常退出时也必须归还容量，避免后续发布永久被拒绝。"""
