@@ -3,6 +3,7 @@ Upload-Post API integration for cross-posting videos to TikTok, Instagram and Yo
 
 Docs: https://docs.upload-post.com
 """
+from contextlib import ExitStack
 import os
 import time
 from typing import Callable, Optional
@@ -18,6 +19,25 @@ from app.config import config
 _UPLOAD_STATUS_POLL_INTERVAL_SECONDS = 10
 _UPLOAD_STATUS_TIMEOUT_SECONDS = 3600
 _MAX_CONSECUTIVE_STATUS_ERRORS = 3
+_MAX_YOUTUBE_THUMBNAIL_BYTES = 2 * 1024 * 1024
+
+
+def _validate_youtube_thumbnail_path(path: str) -> str | None:
+    """Validate a local thumbnail before any provider request is made."""
+    if not isinstance(path, str) or not path.strip():
+        return "YouTube thumbnail path is invalid"
+    extension = os.path.splitext(path)[1].casefold()
+    if extension not in {".jpg", ".jpeg", ".png"}:
+        return "YouTube thumbnail must be a JPG or PNG image"
+    if not os.path.isfile(path):
+        return "YouTube thumbnail file does not exist"
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return "YouTube thumbnail file cannot be inspected"
+    if isinstance(size, bool) or not isinstance(size, int) or not 4 <= size <= _MAX_YOUTUBE_THUMBNAIL_BYTES:
+        return "YouTube thumbnail must be between 4 bytes and 2 MiB"
+    return None
 
 
 class UploadPostService:
@@ -278,6 +298,12 @@ class UploadPostService:
             return {"success": False, "error": f"Video file not found: {video_path}"}
 
         has_youtube = any(p.startswith("youtube") for p in platforms)
+        thumbnail_path = (youtube_extra or {}).get("thumbnail_path") if has_youtube else None
+        if thumbnail_path is not None:
+            thumbnail_error = _validate_youtube_thumbnail_path(thumbnail_path)
+            if thumbnail_error:
+                logger.error(thumbnail_error)
+                return {"success": False, "error": thumbnail_error}
         if has_youtube:
             # 后台任务传入排队时的声明快照；直接调用服务时才读取当前配置。
             made_for_kids = (youtube_extra or {}).get(
@@ -320,8 +346,14 @@ class UploadPostService:
             }
 
         try:
-            with open(video_path, 'rb') as video_file:
-                files = {'video': video_file}
+            with ExitStack() as stack:
+                video_file = stack.enter_context(open(video_path, "rb"))
+                files = {"video": video_file}
+                if thumbnail_path is not None:
+                    # Upload-Post accepts a local multipart `thumbnail` file for
+                    # YouTube. Keep the 2 MiB limit conservative for Shorts and
+                    # standard videos alike; the image comes from a real video frame.
+                    files["thumbnail"] = stack.enter_context(open(thumbnail_path, "rb"))
 
                 data = [
                     ('user', self.username),
