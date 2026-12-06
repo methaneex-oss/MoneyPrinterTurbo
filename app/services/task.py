@@ -2339,6 +2339,7 @@ def _run_cross_post(
             if isinstance(upload_account, dict) and "solo_stack_mode" in upload_account
             else config.app.get("solo_stack_mode") is True
         )
+        has_youtube = any(platform.startswith("youtube") for platform in platforms)
         attribution_block = (
             _build_solo_stack_attribution_block(task_id, video_paths)
             if solo_stack_mode and platforms
@@ -2361,7 +2362,6 @@ def _run_cross_post(
             )
         youtube_extra = None
         post_title = video_subject or "Check out this video! #shorts #viral"
-        has_youtube = any(platform.startswith("youtube") for platform in platforms)
         if platforms:
             social_platform = "youtube_shorts"
             if not has_youtube:
