@@ -27,6 +27,62 @@ RUN_INTEGRATION_TESTS = os.environ.get("MPT_RUN_INTEGRATION_TESTS", "").lower() 
 
 
 class TestSoloStackThumbnailPipeline(unittest.TestCase):
+    def test_material_trim_ranges_are_recovered_from_task_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "script.json").write_text(
+                json.dumps(
+                    {
+                        "material_sources": [
+                            {
+                                "local_file": "screen-1.mp4",
+                                "trim_start_seconds": 2.5,
+                                "trim_end_seconds": 12.0,
+                            },
+                            {"local_file": "screen-2.mp4"},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(tm.utils, "task_dir", return_value=directory):
+                ranges = tm._get_material_source_trim_ranges(
+                    "task-trim",
+                    ["/tmp/screen-1.mp4", "/tmp/screen-2.mp4"],
+                )
+
+        self.assertEqual(
+            ranges,
+            {
+                "/tmp/screen-1.mp4": {
+                    "start_seconds": 2.5,
+                    "end_seconds": 12.0,
+                }
+            },
+        )
+
+    def test_invalid_material_trim_manifest_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "script.json").write_text(
+                json.dumps(
+                    {
+                        "material_sources": [
+                            {
+                                "local_file": "screen.mp4",
+                                "trim_start_seconds": 8.0,
+                                "trim_end_seconds": 4.0,
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(tm.utils, "task_dir", return_value=directory):
+                with self.assertRaisesRegex(ValueError, "invalid trim end"):
+                    tm._get_material_source_trim_ranges(
+                        "task-trim", ["/tmp/screen.mp4"]
+                    )
+
+
     def test_thumbnail_generation_persists_provenance_for_each_final_video(self):
         with tempfile.TemporaryDirectory() as directory:
             generated = []
