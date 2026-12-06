@@ -2679,6 +2679,8 @@ def _generate_solo_stack_thumbnails(
                 headline,
                 frame_offset_seconds=frame_offset,
             )
+            record = dict(record)
+            record["video_index"] = index + 1
             thumbnail_paths[index] = record["path"]
             thumbnail_records.append(record)
         except Exception as exc:
