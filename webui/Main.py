@@ -6943,10 +6943,10 @@ def _render_video_settings(panel, params):
                     uploaded_files or st.session_state.get("local_video_materials")
                 ):
                     st.caption(
-                        "Optional manual scene mapping: prefix a filename with "
-                        "Scene Name__ (for example Pricing__dashboard.mp4). Unlabelled "
-                        "uploads are distributed across expected scenes in upload order; "
-                        "reorder files to control that default."
+                        "Optional manual scene mapping: prefix a filename with the exact "
+                        "script scene label followed by __ (for example Pricing__dashboard.mp4). "
+                        "Unlabelled uploads are distributed across expected scenes in upload "
+                        "order; reorder files to control that default."
                     )
                 if uploaded_files or st.session_state.get("local_video_materials"):
                     st.checkbox(
