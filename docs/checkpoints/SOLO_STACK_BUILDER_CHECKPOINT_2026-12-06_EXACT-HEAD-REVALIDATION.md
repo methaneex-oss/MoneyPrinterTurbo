@@ -121,3 +121,24 @@ Corrected on this branch:
 A separate isolated logic check exercised those six cases and returned the expected results. The checked-in test module now contains 11 test methods, but has **not** been run in the repository environment.
 
 This is a conservative metadata eligibility gate, not a legal opinion or proof that an asset's uploader owned the rights. The source/creator/licence URL/attribution records remain visible provenance; third-party legal review is not claimed complete.
+
+
+## Builder self-review finding and correction — exact script scene order
+
+A further final-render QA review found that set-based scene coverage still allowed a timeline containing all expected scenes in the wrong order. Presence alone does not prove the narration sequence is respected.
+
+Corrected on this branch:
+
+- `inspect_scene_coverage()` now collapses consecutive same-scene clips into a scene sequence and compares that sequence to the script's expected scene order.
+- Final scene QA fails for missing scenes, off-script scene labels, unlabelled segments, or a scene sequence that is out of order.
+- The QA report records `present_scene_order` and `scene_order_matches`; task errors include the observed order.
+- Added a direct unit regression and a task-level final-render regression for Hook → CTA → Pricing when the script expects Hook → Pricing → CTA.
+
+The current checked-in files were re-fetched and confirmed at the branch tip before this checkpoint refresh:
+- `test/services/test_video_qa.py`: 17 test methods.
+- `test/services/test_task.py`: 100 test methods.
+- `test/services/test_web_media_discovery.py`: 11 test methods.
+
+An isolated copy of the scene-coverage logic was exercised against five cases (correct order, out-of-order, unexpected scene, unlabelled segment and missing scene); all five returned expected results. This is a logic harness, not execution of the repository's checked-in test modules. No full pytest, Ruff, compileall, exact-head Actions, Docker E2E, production render, Independent Reviewer or Blind Fresh Tester result is claimed.
+
+**Code/test HEAD before this checkpoint refresh:** `783bb53534a5c8de30c5cc9b8f2d047816982819`.
