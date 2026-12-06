@@ -98,6 +98,18 @@ class TestVideoQA(unittest.TestCase):
         self.assertTrue(report["coverage_passed"])
         self.assertEqual(report["missing_scenes"], [])
 
+    def test_scene_coverage_rejects_unlabelled_timeline_segments(self):
+        report = video_qa.inspect_scene_coverage(
+            ["Hook", "Pricing"],
+            [
+                {"scene": "Hook"},
+                {"scene": ""},
+                {"scene": "Pricing"},
+            ],
+        )
+        self.assertFalse(report["coverage_passed"])
+        self.assertEqual(report["unlabelled_segments"], [1])
+
     def test_scene_coverage_rejects_empty_expected_scene_list(self):
         report = video_qa.inspect_scene_coverage([], [{"scene": "unrequested clip"}])
         self.assertFalse(report["coverage_passed"])
