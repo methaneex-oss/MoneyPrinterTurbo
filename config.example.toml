@@ -111,6 +111,12 @@ video_source = "free_multi"
 # The Solo Stack Colab initializer enables this in its private config.toml.
 solo_stack_mode = false
 solo_stack_presenter_enabled = true
+# Generate a truthful 1080x1920 cover from a real frame of the finished video.
+# The headline is editorial text over the frame, never a fabricated product UI.
+solo_stack_thumbnail_enabled = true
+# Empty uses the video subject; set a concise custom headline for manual control.
+solo_stack_thumbnail_headline = ""
+solo_stack_thumbnail_frame_offset_seconds = 0.5
 
 # Optional authorized public-web media discovery for the free_multi source.
 # Queries Wikimedia Commons and Internet Archive public APIs. Official pages
