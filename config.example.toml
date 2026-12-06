@@ -797,6 +797,10 @@ upload_post_youtube_privacy_status = "public"
 # 未配置时，后续 YouTube 上传默认声明为非面向儿童；儿童内容请显式设置为 true。
 # 与旧版省略声明字段不同，此设置不会修改已上传的视频。
 upload_post_youtube_made_for_kids = false
+# Required before YouTube publishing: explicitly choose true or false in WebUI.
+# Set true when realistic AI-generated/altered content could be mistaken for real footage.
+# Leave unset to require an explicit choice before publishing.
+# upload_post_youtube_contains_synthetic_media = false
 # Maximum number of running and queued cross-post jobs per process. When the
 # limit is reached, video generation still succeeds and only cross-posting is
 # rejected.
