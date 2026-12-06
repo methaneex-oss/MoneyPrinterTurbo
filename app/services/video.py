@@ -1086,6 +1086,50 @@ def _apply_required_presenter_overlay(clip, **kwargs):
     return rendered
 
 
+def _resolve_source_trim_range(
+    source_trim_ranges: dict[str, dict[str, float | None]] | None,
+    video_path: str,
+    clip_duration: float,
+) -> tuple[float, float]:
+    """Resolve and validate a manual local-source trim range."""
+    entry = (
+        source_trim_ranges.get(os.path.basename(video_path))
+        if isinstance(source_trim_ranges, dict)
+        else None
+    )
+    if entry is None:
+        return 0.0, clip_duration
+    if not isinstance(entry, dict):
+        raise ValueError(f"invalid trim metadata for {os.path.basename(video_path)}")
+    start = entry.get("start_seconds", 0.0)
+    end = entry.get("end_seconds")
+    if (
+        isinstance(start, bool)
+        or not isinstance(start, (int, float))
+        or not math.isfinite(float(start))
+        or float(start) < 0
+    ):
+        raise ValueError(f"invalid trim start for {os.path.basename(video_path)}")
+    if end is None:
+        end_value = clip_duration
+    elif (
+        isinstance(end, bool)
+        or not isinstance(end, (int, float))
+        or not math.isfinite(float(end))
+        or float(end) <= float(start)
+    ):
+        raise ValueError(f"invalid trim end for {os.path.basename(video_path)}")
+    else:
+        end_value = float(end)
+    start_value = float(start)
+    if start_value >= clip_duration or end_value > clip_duration:
+        raise ValueError(
+            f"trim range exceeds source duration for {os.path.basename(video_path)} "
+            f"(duration {clip_duration:.3f}s)"
+        )
+    return start_value, end_value
+
+
 def combine_videos(
     combined_video_path: str,
     video_paths: List[str],
@@ -1105,6 +1149,7 @@ def combine_videos(
     local_video_zoom_amount: float = 0.06,
     solo_stack_presenter_enabled: bool = False,
     presenter_direction: dict | None = None,
+    source_trim_ranges: dict[str, dict[str, float | None]] | None = None,
 ) -> str:
     # Direct callers and persisted tasks can still supply the raw string.
     # Normalize it once for all downstream enum access.
@@ -1196,11 +1241,15 @@ def combine_videos(
         finally:
             close_clip(clip)
         
-        start_time = 0
+        start_time, trim_end_time = _resolve_source_trim_range(
+            source_trim_ranges,
+            video_path,
+            clip_duration,
+        )
         segments = []
 
-        while start_time < clip_duration:
-            end_time = min(start_time + source_clip_duration, clip_duration)
+        while start_time < trim_end_time:
+            end_time = min(start_time + source_clip_duration, trim_end_time)
 
             # 保留所有有效分段。
             # 这样既不会丢掉“整段视频本身就短于 max_clip_duration”的素材，
