@@ -422,6 +422,112 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
         self.assertIn("YouTube and Instagram only", result["error"])
         mock_post.assert_not_called()
 
+    @staticmethod
+    def _account_response(plan="Free", remaining=10, include_usage=True):
+        response = MagicMock()
+        response.status_code = 200
+        payload = {"success": True, "plan": plan}
+        if include_usage:
+            payload["api_usage"] = {
+                "used": 0,
+                "limit": 10,
+                "remaining": remaining,
+                "resets_at": "2026-12-31T00:00:00Z",
+            }
+        response.json.return_value = payload
+        response.raise_for_status = MagicMock()
+        return response
+
+    @patch("app.services.upload_post.config.app", {**_CONFIG_BASE, "solo_stack_mode": True})
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.get")
+    @patch("app.services.upload_post.requests.post")
+    def test_solo_stack_verifies_free_plan_and_platform_credits_before_upload(
+        self, mock_post, mock_get, _exists
+    ):
+        mock_get.return_value = self._account_response(remaining=2)
+        mock_post.return_value = _mock_response()
+
+        result = UploadPostService().upload_video(
+            "/fake/v.mp4", "Title", platforms=["youtube", "instagram"]
+        )
+
+        self.assertTrue(result["success"])
+        self.assertEqual(
+            mock_get.call_args.args[0],
+            "https://api.upload-post.com/api/uploadposts/me",
+        )
+        self.assertIs(mock_get.call_args.kwargs.get("allow_redirects"), False)
+        self.assertEqual(mock_get.call_args.kwargs.get("timeout"), 15)
+        mock_post.assert_called_once()
+
+    @patch("app.services.upload_post.config.app", {**_CONFIG_BASE, "solo_stack_mode": True})
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.get")
+    @patch("app.services.upload_post.requests.post")
+    def test_solo_stack_blocks_paid_plan_before_upload(self, mock_post, mock_get, _exists):
+        mock_get.return_value = self._account_response(
+            plan="Professional", remaining=100
+        )
+
+        result = UploadPostService().upload_video("/fake/v.mp4", "Title")
+
+        self.assertFalse(result["success"])
+        self.assertIn("requires a verified Upload-Post Free plan", result["error"])
+        mock_post.assert_not_called()
+
+    @patch("app.services.upload_post.config.app", {**_CONFIG_BASE, "solo_stack_mode": True})
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.get")
+    @patch("app.services.upload_post.requests.post")
+    def test_solo_stack_blocks_when_platform_credit_count_exceeds_remaining(
+        self, mock_post, mock_get, _exists
+    ):
+        mock_get.return_value = self._account_response(remaining=1)
+
+        result = UploadPostService().upload_video(
+            "/fake/v.mp4", "Title", platforms=["youtube", "instagram"]
+        )
+
+        self.assertFalse(result["success"])
+        self.assertIn("1 remaining, 2 required", result["error"])
+        mock_post.assert_not_called()
+
+    @patch("app.services.upload_post.config.app", {**_CONFIG_BASE, "solo_stack_mode": True})
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.get")
+    @patch("app.services.upload_post.requests.post")
+    def test_solo_stack_blocks_when_quota_metadata_is_missing(
+        self, mock_post, mock_get, _exists
+    ):
+        mock_get.return_value = self._account_response(include_usage=False)
+
+        result = UploadPostService().upload_video("/fake/v.mp4", "Title")
+
+        self.assertFalse(result["success"])
+        self.assertIn("did not provide monthly quota data", result["error"])
+        mock_post.assert_not_called()
+
+    @patch("app.services.upload_post.config.app", {**_CONFIG_BASE, "solo_stack_mode": True})
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.get")
+    @patch("app.services.upload_post.requests.post")
+    def test_solo_stack_blocks_when_account_quota_cannot_be_verified(
+        self, mock_post, mock_get, _exists
+    ):
+        mock_get.side_effect = requests.exceptions.Timeout("account lookup timed out")
+
+        result = UploadPostService().upload_video("/fake/v.mp4", "Title")
+
+        self.assertFalse(result["success"])
+        self.assertIn("Could not verify the Upload-Post plan and quota", result["error"])
+        mock_post.assert_not_called()
+
     @patch("app.services.upload_post.config.app", _CONFIG_BASE)
     @patch("app.services.upload_post.os.path.exists", return_value=True)
     @patch("builtins.open", mock_open(read_data=b"fake"))
