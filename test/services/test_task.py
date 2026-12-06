@@ -3012,14 +3012,19 @@ class TestTaskService(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
-            final_video = Path(task_directory) / "final.mp4"
-            Path(f"{final_video}.timeline.json").write_text(
+            combined_video = Path(task_directory) / "combined-1.mp4"
+            Path(f"{combined_video}.timeline.json").write_text(
                 json.dumps({"segments": [{"source_file": str(Path(task_directory) / "ccby.mp4") }]}),
                 encoding="utf-8",
             )
-            with patch.object(tm.utils, "task_dir", return_value=task_directory):
+            state = MemoryState()
+            state.update_task("attribution-task", combined_videos=[str(combined_video)])
+            with (
+                patch.object(tm.sm, "state", state),
+                patch.object(tm.utils, "task_dir", return_value=task_directory),
+            ):
                 block = tm._build_solo_stack_attribution_block(
-                    "attribution-task", [str(final_video)]
+                    "attribution-task", ["final-1.mp4"]
                 )
 
         self.assertIn("Jane Doe", block)
@@ -3045,14 +3050,19 @@ class TestTaskService(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
-            final_video = Path(task_directory) / "final.mp4"
-            Path(f"{final_video}.timeline.json").write_text(
+            combined_video = Path(task_directory) / "combined-1.mp4"
+            Path(f"{combined_video}.timeline.json").write_text(
                 json.dumps({"segments": [{"source_file": str(Path(task_directory) / "official.mp4") }]}),
                 encoding="utf-8",
             )
-            with patch.object(tm.utils, "task_dir", return_value=task_directory):
+            state = MemoryState()
+            state.update_task("official-visual-task", combined_videos=[str(combined_video)])
+            with (
+                patch.object(tm.sm, "state", state),
+                patch.object(tm.utils, "task_dir", return_value=task_directory),
+            ):
                 block = tm._build_solo_stack_attribution_block(
-                    "official-visual-task", [str(final_video)]
+                    "official-visual-task", ["final-1.mp4"]
                 )
 
         self.assertIn("Official visual for Pricing", block)
@@ -3074,15 +3084,20 @@ class TestTaskService(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
-            final_video = Path(task_directory) / "final.mp4"
-            Path(f"{final_video}.timeline.json").write_text(
+            combined_video = Path(task_directory) / "combined-1.mp4"
+            Path(f"{combined_video}.timeline.json").write_text(
                 json.dumps({"segments": [{"source_file": str(Path(task_directory) / "unverified.mp4") }]}),
                 encoding="utf-8",
             )
-            with patch.object(tm.utils, "task_dir", return_value=task_directory):
+            state = MemoryState()
+            state.update_task("unverified-rights-task", combined_videos=[str(combined_video)])
+            with (
+                patch.object(tm.sm, "state", state),
+                patch.object(tm.utils, "task_dir", return_value=task_directory),
+            ):
                 with self.assertRaisesRegex(RuntimeError, "not eligible for automatic use"):
                     tm._build_solo_stack_attribution_block(
-                        "unverified-rights-task", [str(final_video)]
+                        "unverified-rights-task", ["final-1.mp4"]
                     )
 
     def test_solo_stack_cross_post_adds_required_credit_to_youtube_description(self):
@@ -3092,7 +3107,8 @@ class TestTaskService(unittest.TestCase):
             task_id,
             state=tm.const.TASK_STATE_COMPLETE,
             progress=100,
-            videos=["final.mp4"],
+            videos=["final-1.mp4"],
+            combined_videos=[],
             cross_post_state=tm.const.CROSS_POST_STATE_PENDING,
         )
         with tempfile.TemporaryDirectory() as task_directory:
@@ -3113,11 +3129,13 @@ class TestTaskService(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
-            final_video = Path(task_directory) / "final.mp4"
-            Path(f"{final_video}.timeline.json").write_text(
+            final_video = Path(task_directory) / "final-1.mp4"
+            combined_video = Path(task_directory) / "combined-1.mp4"
+            Path(f"{combined_video}.timeline.json").write_text(
                 json.dumps({"segments": [{"source_file": str(Path(task_directory) / "ccby.mp4") }]}),
                 encoding="utf-8",
             )
+            state.update_task(task_id, combined_videos=[str(combined_video)])
             with (
                 patch.object(tm.sm, "state", state),
                 patch.object(tm.utils, "task_dir", return_value=task_directory),
@@ -3167,8 +3185,8 @@ class TestTaskService(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
-            final_video = Path(task_directory) / "final.mp4"
-            Path(f"{final_video}.timeline.json").write_text(
+            combined_video = Path(task_directory) / "combined-1.mp4"
+            Path(f"{combined_video}.timeline.json").write_text(
                 json.dumps({
                     "segments": [
                         {"source_file": str(Path(task_directory) / "recorded-demo.mp4")},
@@ -3177,10 +3195,15 @@ class TestTaskService(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
-            with patch.object(tm.utils, "task_dir", return_value=task_directory):
+            state = MemoryState()
+            state.update_task("missing-source-rights-task", combined_videos=[str(combined_video)])
+            with (
+                patch.object(tm.sm, "state", state),
+                patch.object(tm.utils, "task_dir", return_value=task_directory),
+            ):
                 with self.assertRaisesRegex(RuntimeError, "missing source-rights records"):
                     tm._build_solo_stack_attribution_block(
-                        "missing-source-rights-task", [str(final_video)]
+                        "missing-source-rights-task", ["final-1.mp4"]
                     )
 
     def test_solo_stack_cross_post_blocks_when_rights_manifest_is_missing(self):
