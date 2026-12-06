@@ -897,7 +897,16 @@ def _append_local_material_source_records(task_id, local_materials):
         identity = (record.get("provider"), record.get("local_file"))
         existing_record = existing_by_identity.get(identity)
         if existing_record is not None:
-            if not existing_record.get("search_term") and record.get("search_term"):
+            if (
+                record.get("scene_assignment") == "user_supplied_filename"
+                and existing_record.get("scene_assignment") != "user_supplied_filename"
+                and record.get("search_term")
+            ):
+                # A deliberate filename mapping must override a prior automatic
+                # upload-order assignment for the same persisted local asset.
+                existing_record["search_term"] = record["search_term"]
+                existing_record["scene_assignment"] = "user_supplied_filename"
+            elif not existing_record.get("search_term") and record.get("search_term"):
                 existing_record["search_term"] = record["search_term"]
                 existing_record["scene_assignment"] = record.get(
                     "scene_assignment", "user_supplied"
