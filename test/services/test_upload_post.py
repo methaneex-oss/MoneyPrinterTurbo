@@ -367,6 +367,25 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
 
     @patch(
         "app.services.upload_post.config.app",
+        {
+            key: value
+            for key, value in _CONFIG_BASE.items()
+            if key != "upload_post_youtube_contains_synthetic_media"
+        },
+    )
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.post")
+    def test_missing_configured_synthetic_disclosure_defaults_to_false(self, mock_post, _exists):
+        mock_post.return_value = _mock_response()
+        result = UploadPostService().upload_video("/fake/v.mp4", "T")
+
+        self.assertTrue(result["success"])
+        data = mock_post.call_args[1]["data"]
+        self.assertEqual(_get(data, "containsSyntheticMedia"), "false")
+
+    @patch(
+        "app.services.upload_post.config.app",
         {**_CONFIG_BASE, "upload_post_youtube_contains_synthetic_media": None},
     )
     @patch("app.services.upload_post.os.path.exists", return_value=True)
