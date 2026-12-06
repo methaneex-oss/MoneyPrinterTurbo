@@ -2771,6 +2771,35 @@ def _render_generation_task_snapshot(task_id, task):
             f"video_files={video_files}, error={exc}"
         )
 
+    thumbnail_records = task.get("thumbnails") or []
+    thumbnail_warnings = task.get("thumbnail_warnings") or []
+    if thumbnail_records:
+        st.subheader("Solo Stack thumbnail")
+        for index, record in enumerate(thumbnail_records):
+            if not isinstance(record, Mapping):
+                continue
+            thumbnail_path = record.get("path")
+            if not isinstance(thumbnail_path, str) or not os.path.isfile(thumbnail_path):
+                st.warning(f"Thumbnail {index + 1} is unavailable.")
+                continue
+            st.image(
+                thumbnail_path,
+                caption=f"Generated from the finished video — thumbnail {index + 1}",
+                use_container_width=True,
+            )
+            with open(thumbnail_path, "rb") as thumbnail_file:
+                st.download_button(
+                    f"Download thumbnail {index + 1}",
+                    data=thumbnail_file,
+                    file_name=f"solo-stack-thumbnail-{index + 1}.jpg",
+                    mime="image/jpeg",
+                    key=f"download_solo_stack_thumbnail_{task_id}_{index}",
+                    on_click="ignore",
+                    use_container_width=True,
+                )
+    for warning in thumbnail_warnings:
+        st.warning(str(warning))
+
     _render_material_source_provenance(task_id)
     _render_generation_logs(task_id)
     if (
