@@ -120,6 +120,17 @@ def inspect_scene_coverage(
     present_set = set(present)
     missing = [scene for scene in expected if scene not in present_set]
     unexpected_scenes = [scene for scene in present if scene not in expected_set]
+    present_scene_order = []
+    for segment in timeline_segments:
+        if (
+            isinstance(segment, dict)
+            and isinstance(segment.get("scene"), str)
+            and segment.get("scene", "").strip()
+        ):
+            scene = segment["scene"].strip()
+            if not present_scene_order or present_scene_order[-1] != scene:
+                present_scene_order.append(scene)
+    scene_order_matches = present_scene_order == expected
     unlabelled_segments = [
         index
         for index, segment in enumerate(timeline_segments)
@@ -134,11 +145,14 @@ def inspect_scene_coverage(
         "present_scenes": present,
         "missing_scenes": missing,
         "unexpected_scenes": unexpected_scenes,
+        "present_scene_order": present_scene_order,
+        "scene_order_matches": scene_order_matches,
         "unlabelled_segments": unlabelled_segments,
         "coverage_passed": (
             bool(expected)
             and not missing
             and not unexpected_scenes
+            and scene_order_matches
             and not unlabelled_segments
         ),
     }
