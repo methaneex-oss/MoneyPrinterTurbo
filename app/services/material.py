@@ -339,19 +339,35 @@ def _persist_material_sources(
     中断成片主流程。``patch_script_data`` 会负责原子替换和异常日志；这里仅在
     成功后记录数量，便于确认任务追溯信息是否已经落盘。
     """
+    trim_metadata_required = any(
+        isinstance(record, dict)
+        and (
+            "trim_start_seconds" in record
+            or "trim_end_seconds" in record
+        )
+        for record in material_sources
+    )
     try:
         saved = task_artifacts.patch_script_data(
             task_id,
             material_sources=material_sources,
         )
-        if saved:
+        if saved is True:
             logger.info(
                 f"saved material source records: "
                 f"task_id={task_id}, count={len(material_sources)}"
             )
+        elif trim_metadata_required:
+            raise RuntimeError("operator trim instructions were not persisted")
     except Exception as exc:
-        # task_artifacts 自身已经按失败降级设计，这里仍保留最后一道隔离，
-        # 防止未来实现调整或目录解析异常意外影响素材下载返回值。
+        if trim_metadata_required:
+            raise RuntimeError(
+                "cannot safely render because local recording trim provenance "
+                "could not be persisted"
+            ) from exc
+        # Ordinary media provenance remains best-effort; explicit operator trim
+        # instructions are different because losing them would silently change
+        # the user's edit.
         logger.warning(
             "failed to persist material source records: "
             f"task_id={task_id}, error={type(exc).__name__}, detail={exc}"
