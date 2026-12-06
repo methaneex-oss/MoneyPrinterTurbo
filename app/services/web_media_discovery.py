@@ -80,7 +80,7 @@ def _license_rights_status(license_name: str, license_url: str) -> str:
         or "/publicdomain/mark/" in normalized_url
     )
     is_cc_by = (
-        bool(re.search(r"\\bcc by(?:\\s|$)", normalized_name))
+        bool(re.search(r"\bcc by(?:\s|$)", normalized_name))
         or "creative commons attribution" in normalized_name
         or "/licenses/by/" in normalized_url
     )
