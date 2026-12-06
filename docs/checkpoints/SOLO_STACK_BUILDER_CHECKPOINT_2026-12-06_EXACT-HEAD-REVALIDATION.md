@@ -386,3 +386,32 @@ At the reviewed source snapshot, 13 selected test modules contain **480 test met
 A separate draft trigger-only PR (#20) was created against the same base branch and updated to the Builder branch snapshot to request repository-managed automatic checks. It did not create an Actions run. No workflow dispatch action is available through the connected GitHub integration; do not report CI as triggered or passed.
 
 **Builder verdict: PARTIALLY CLEAR for the reviewed changes; overall PR remains NOT VERIFIED / NOT ACCEPTED.** The identified code defects were corrected and bounded isolated checks passed, but the complete repository and production workflow have not been independently executed. PR #19 remains draft/open/unmerged. No deployment, publishing, merge, rebase or checkpoint activation occurred.
+
+
+## Per-recording manual trim controls
+
+Implemented a first bounded manual editing control for uploaded local screen recordings:
+
+- Solo Stack WebUI now exposes per-file source start and optional end seconds. End `0` means use the remaining source; end at/before start is rejected in the UI.
+- Trim values are persisted in local `MaterialInfo.source_info` and copied into the task's material-source manifest only for `provider=local` with `rights_status=user_confirmed`. Third-party provider metadata cannot inject local trim instructions.
+- If an operator trim was requested, failure to persist the material manifest now fails the material pipeline instead of silently rendering the untrimmed source.
+- Before rendering, the task compares persisted trim instructions with the operator's current `MaterialInfo`; missing or changed trim metadata blocks rendering.
+- `video.combine_videos()` validates finite, non-negative source ranges against the actual source duration and slices only the selected source interval. End beyond source duration or start beyond duration fails rather than silently reverting to the full clip.
+- The trim mapping is keyed to the local material filename and only resolved from permission-confirmed local records. The feature is passed through the render-backend contract only in Solo Stack mode; standard MoneyPrinterTurbo rendering remains unchanged.
+- Existing local screen-recording zoom remains restricted to files under the local upload directory.
+- Added regression coverage for UI-to-manifest data, local-only metadata, persistence failure, task-level manifest recovery and mismatch, render-backend propagation, and trim-range validation.
+
+This provides per-recording trim plus the existing local-recording zoom/fit controls. It does not yet provide a full nonlinear timeline editor or arbitrary keyframed pan/crop.
+
+### Current authored regression inventory
+
+At code/test HEAD `c5f764260919f2ae5c97da589d99be5cd37226f3`:
+- `test/services/test_task.py`: 120 test methods.
+- `test/services/test_video.py`: 81 test methods.
+- `test/services/test_material.py`: 96 test methods.
+- `test/services/test_upload_post.py`: 35 test methods.
+- `test/services/test_thumbnail.py`: 4 test methods.
+- `test/services/test_video_qa.py`: 17 test methods.
+- `test/services/test_web_media_discovery.py`: 11 test methods.
+
+Total authored test methods in these seven modules: 364. This is not a passing-test count. No repository tests, Ruff, compileall, Docker build/E2E or production render has run at this exact HEAD.
