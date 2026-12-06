@@ -2084,18 +2084,39 @@ def _build_solo_stack_attribution_block(
             "Solo Stack publishing is blocked because final video paths are missing."
         )
 
-    # Attribute only media actually used in the final MP4s. The sidecar timeline
-    # is produced by the compositor and is also consumed by final-scene QA.
+    # Attribute only media actually used in the final MP4s. The compositor
+    # writes the timeline beside each combined-N.mp4; the task state preserves
+    # that exact path alongside final-N.mp4 for the background publishing worker.
     task_root = Path(utils.task_dir(task_id)).resolve()
+    try:
+        task_state = sm.state.get_task(task_id)
+    except Exception as exc:
+        raise RuntimeError(
+            "Solo Stack publishing is blocked because the task's combined-video "
+            "manifest could not be read."
+        ) from exc
+    combined_video_paths = (
+        task_state.get("combined_videos") if isinstance(task_state, dict) else None
+    )
+    if (
+        not isinstance(combined_video_paths, list)
+        or len(combined_video_paths) != len(video_paths)
+        or not combined_video_paths
+    ):
+        raise RuntimeError(
+            "Solo Stack publishing is blocked because combined-video timeline "
+            "paths are missing from task state."
+        )
+
     used_files = set()
-    for video_path in video_paths:
-        video_file = Path(video_path)
+    for combined_video_path in combined_video_paths:
+        video_file = Path(combined_video_path)
         if not video_file.is_absolute():
             video_file = task_root / video_file
         video_file = video_file.resolve()
         if task_root not in video_file.parents:
             raise RuntimeError(
-                "Solo Stack publishing is blocked: a final video is outside its task directory."
+                "Solo Stack publishing is blocked: a combined video is outside its task directory."
             )
         timeline_path = Path(f"{video_file}.timeline.json")
         if not timeline_path.is_file():
