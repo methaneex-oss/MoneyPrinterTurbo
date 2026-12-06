@@ -282,6 +282,11 @@ class UploadPostService:
                 error = "YouTube made-for-kids setting must be a boolean"
                 logger.error(error)
                 return {"success": False, "error": error}
+            synthetic_disclosure = (youtube_extra or {}).get("containsSyntheticMedia")
+            if synthetic_disclosure is not None and not isinstance(synthetic_disclosure, bool):
+                error = "YouTube synthetic-content disclosure setting must be a boolean"
+                logger.error(error)
+                return {"success": False, "error": error}
 
         # Validate every local payload field before spending even a read-only
         # provider request; the quota check still runs before the upload POST.
@@ -338,7 +343,11 @@ class UploadPostService:
                         data.append(('youtube_description', youtube_extra["youtube_description"]))
                     for tag in youtube_extra.get("tags", []):
                         data.append(('tags[]', tag))
-                    data.append(('containsSyntheticMedia', "true"))
+                    if "containsSyntheticMedia" in youtube_extra:
+                        data.append((
+                            "containsSyntheticMedia",
+                            str(youtube_extra["containsSyntheticMedia"]).lower(),
+                        ))
 
                 headers = {'Authorization': f'Apikey {self.api_key}'}
 
