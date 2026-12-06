@@ -10,6 +10,7 @@ from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from functools import partial
 from os import path
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from loguru import logger
@@ -2023,6 +2024,151 @@ def recover_interrupted_cross_posts(page_size: int = 100) -> int | None:
     return recovered
 
 
+def _safe_attribution_https_url(value: object) -> str:
+    """Accept only plain HTTPS URLs for user-visible source and licence credits."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    raw = value.strip()
+    try:
+        parsed = urlsplit(raw)
+        port = parsed.port
+    except ValueError:
+        return ""
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or port not in (None, 443)
+    ):
+        return ""
+    return raw
+
+
+def _clean_attribution_text(value: object, limit: int = 500) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split())[:limit]
+
+
+def _build_solo_stack_attribution_block(task_id: str) -> str:
+    """
+    Validate the persisted media-rights manifest before automatic publishing.
+
+    CC BY/Coverr-style required credits are included in the destination caption.
+    User-attested official visuals retain their source and rights reference.
+    Missing or unresolved rights metadata blocks auto-publishing; it never
+    retroactively blocks a completed local render.
+    """
+    manifest_path = Path(utils.task_dir(task_id)) / "script.json"
+    try:
+        with manifest_path.open("r", encoding="utf-8") as manifest_file:
+            manifest = json.load(manifest_file)
+    except (OSError, ValueError, TypeError) as exc:
+        raise RuntimeError(
+            "Solo Stack publishing is blocked because the media-rights manifest "
+            "could not be read."
+        ) from exc
+
+    records = manifest.get("material_sources") if isinstance(manifest, dict) else None
+    if not isinstance(records, list) or not records:
+        raise RuntimeError(
+            "Solo Stack publishing is blocked because no persisted media-rights "
+            "records are available."
+        )
+
+    credits = []
+    seen = set()
+    allowed_official_bases = {
+        "user_owned",
+        "permission_granted",
+        "public_domain",
+        "license_allows_commercial_reuse",
+    }
+    for index, record in enumerate(records, start=1):
+        if not isinstance(record, dict):
+            raise RuntimeError(
+                f"Solo Stack publishing is blocked: media-rights record {index} is invalid."
+            )
+
+        provider = record.get("provider")
+        if provider == "official_visual_review":
+            rights_basis = record.get("rights_basis")
+            rights_reference = _clean_attribution_text(record.get("rights_reference"))
+            source_url = _safe_attribution_https_url(record.get("source_page_url"))
+            scene = _clean_attribution_text(
+                record.get("scene_label") or record.get("search_term") or "product visual",
+                limit=160,
+            )
+            if (
+                record.get("rights_status") != "user_attested"
+                or rights_basis not in allowed_official_bases
+                or not rights_reference
+                or not source_url
+            ):
+                raise RuntimeError(
+                    "Solo Stack publishing is blocked: an approved official visual "
+                    "has incomplete source or rights-reference metadata."
+                )
+            line = (
+                f"- Official visual for {scene}: {source_url}; "
+                f"rights basis: {rights_basis}; reference: {rights_reference}"
+            )
+        else:
+            if record.get("rights_eligible_for_auto_use") is not True:
+                raise RuntimeError(
+                    "Solo Stack publishing is blocked: a rendered media asset is not "
+                    "eligible for automatic use under its recorded rights status."
+                )
+            attribution_required = record.get("attribution_required")
+            if not isinstance(attribution_required, bool):
+                raise RuntimeError(
+                    "Solo Stack publishing is blocked: a media asset has no verified "
+                    "attribution requirement status."
+                )
+            if not attribution_required:
+                continue
+
+            attribution = _clean_attribution_text(record.get("attribution_text"))
+            license_name = _clean_attribution_text(record.get("license_name"), limit=160)
+            source_url = _safe_attribution_https_url(record.get("source_page"))
+            license_url = _safe_attribution_https_url(record.get("license_url"))
+            if not attribution or not license_name or not source_url or not license_url:
+                raise RuntimeError(
+                    "Solo Stack publishing is blocked: a required media attribution "
+                    "is missing its creator, source page or licence reference."
+                )
+            line = (
+                f"- {attribution}. Source: {source_url}. "
+                f"Licence: {license_name} ({license_url})"
+            )
+
+        if line not in seen:
+            seen.add(line)
+            credits.append(line)
+
+    if not credits:
+        return ""
+    return "Sources and required attribution:\n" + "\n".join(credits)
+
+
+def _append_attribution_block(
+    description: object,
+    attribution_block: str,
+    *,
+    max_chars: int,
+    field_name: str,
+) -> str:
+    base = description if isinstance(description, str) else ""
+    combined = f"{base.rstrip()}\n\n{attribution_block}".strip()
+    if len(combined) > max_chars:
+        raise RuntimeError(
+            f"Solo Stack publishing is blocked: required source credits exceed "
+            f"the {field_name} character limit."
+        )
+    return combined
+
+
 def _run_cross_post(
     task_id: str,
     video_paths: tuple[str, ...],
@@ -2059,6 +2205,16 @@ def _run_cross_post(
         logger.info(
             f"cross-post started, task_id: {task_id}, platforms: {', '.join(platforms)}"
         )
+        solo_stack_mode = (
+            upload_account.get("solo_stack_mode") is True
+            if isinstance(upload_account, dict) and "solo_stack_mode" in upload_account
+            else config.app.get("solo_stack_mode") is True
+        )
+        attribution_block = (
+            _build_solo_stack_attribution_block(task_id)
+            if solo_stack_mode and platforms
+            else ""
+        )
         youtube_extra = None
         post_title = video_subject or "Check out this video! #shorts #viral"
         if platforms:
@@ -2075,9 +2231,17 @@ def _run_cross_post(
                 platform=social_platform,
             )
             if has_youtube:
+                youtube_description = metadata.get("caption", "")
+                if attribution_block:
+                    youtube_description = _append_attribution_block(
+                        youtube_description,
+                        attribution_block,
+                        max_chars=5000,
+                        field_name="YouTube description",
+                    )
                 youtube_extra = {
                     "youtube_title": metadata.get("title", video_subject),
-                    "youtube_description": metadata.get("caption", ""),
+                    "youtube_description": youtube_description,
                     "tags": metadata.get("hashtags", []),
                     "privacyStatus": youtube_privacy_status,
                     "selfDeclaredMadeForKids": youtube_made_for_kids,
@@ -2089,6 +2253,15 @@ def _run_cross_post(
                 or video_subject
                 or "Check out this video! #shorts #viral"
             )
+            if attribution_block and any(
+                not platform.startswith("youtube") for platform in platforms
+            ):
+                post_title = _append_attribution_block(
+                    post_title,
+                    attribution_block,
+                    max_chars=2200,
+                    field_name="social caption",
+                )
 
         for video_path in video_paths:
             pending_result_index = None
