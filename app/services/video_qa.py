@@ -117,11 +117,21 @@ def inspect_scene_coverage(
         and segment.get("scene", "").strip()
     ))
     missing = [scene for scene in expected if scene not in set(present)]
+    unlabelled_segments = [
+        index
+        for index, segment in enumerate(timeline_segments)
+        if (
+            not isinstance(segment, dict)
+            or not isinstance(segment.get("scene"), str)
+            or not segment.get("scene", "").strip()
+        )
+    ]
     return {
         "expected_scenes": expected,
         "present_scenes": present,
         "missing_scenes": missing,
-        "coverage_passed": bool(expected) and not missing,
+        "unlabelled_segments": unlabelled_segments,
+        "coverage_passed": bool(expected) and not missing and not unlabelled_segments,
     }
 
 
