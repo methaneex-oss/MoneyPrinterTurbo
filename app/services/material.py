@@ -31,6 +31,7 @@ from app.services import (
     codex_image,
     generation_progress,
     infistar_video,
+    image_materials,
     jalapeno_video,
     material_cache,
     material_upload,
@@ -170,6 +171,15 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
         record["asset_id"] = str(asset_id)
     if source_page:
         record["source_page"] = source_page
+
+    # Commons requires attribution/license details to travel with downloaded assets.
+    for field in ("license", "artist", "credit"):
+        value = source.get(field)
+        if isinstance(value, str) and value.strip():
+            record[field] = value.strip()[:500]
+    license_url = _safe_public_url(source.get("license_url"))
+    if license_url:
+        record["license_url"] = license_url
 
     creator = _creator_info(source.get("creator"))
     if creator:
@@ -2584,6 +2594,90 @@ def _save_aigei_material(
     return path
 
 
+def _download_videos_commons_images_on_demand(
+    *,
+    task_id: str,
+    search_terms: List[str],
+    audio_duration: float,
+    max_clip_duration: int,
+    material_directory: str,
+    image_motion: ImageMotion = ImageMotion.zoom,
+) -> List[str]:
+    """Fetch free Commons images per script term and render locally into MP4 clips."""
+    image_motion = ImageMotion(image_motion)
+    if not material_directory:
+        material_directory = utils.task_dir(task_id)
+    try:
+        required_duration = float(audio_duration)
+    except (TypeError, ValueError):
+        required_duration = 0.0
+    if required_duration <= 0:
+        return []
+
+    image_dir = os.path.join(material_directory, "commons_images")
+    video_paths: list[str] = []
+    material_sources: list[dict[str, Any]] = []
+    total_duration = 0.0
+    seen_urls: set[str] = set()
+
+    for term in search_terms:
+        if total_duration >= required_duration:
+            break
+        try:
+            candidates = image_materials.search_commons_images(term, limit=3)
+        except Exception as exc:
+            logger.warning(
+                "Commons image search failed; skip term: "
+                f"term={term!r}, error={type(exc).__name__}"
+            )
+            continue
+        for candidate in candidates:
+            url = candidate.get("url", "")
+            if not url or url in seen_urls or total_duration >= required_duration:
+                continue
+            seen_urls.add(url)
+            image_path = image_materials.download_commons_image(candidate, image_dir)
+            if not image_path:
+                continue
+            video_path = _render_openai_image_video(
+                image_path, max_clip_duration, image_motion=image_motion
+            )
+            if not video_path:
+                logger.warning("Commons image failed local rendering; skip candidate")
+                continue
+            item = MaterialInfo(
+                provider="wikimedia_commons",
+                url=image_path,
+                duration=max_clip_duration,
+                source_info={
+                    "provider": "wikimedia_commons",
+                    "search_term": term,
+                    "source_page": candidate.get("source_page"),
+                    "license": candidate.get("license"),
+                    "license_url": candidate.get("license_url"),
+                    "artist": candidate.get("artist"),
+                    "credit": candidate.get("credit"),
+                    "asset_id": candidate.get("title"),
+                },
+            )
+            video_paths.append(video_path)
+            try:
+                material_sources.append(_material_source_record(item, video_path))
+            except Exception as exc:
+                logger.warning(
+                    "failed to record Commons attribution: "
+                    f"error={type(exc).__name__}"
+                )
+            total_duration += min(max_clip_duration, max(0, item.duration))
+            logger.info(
+                "rendered free Commons image clip: "
+                f"term={term!r}, coverage={total_duration:.1f}/{required_duration:.1f}s"
+            )
+            break
+    _persist_material_sources(task_id, material_sources)
+    return video_paths
+
+
 def download_videos(
     task_id: str,
     search_terms: List[str],
@@ -2653,6 +2747,15 @@ def download_videos(
     elif material_directory and not os.path.isdir(material_directory):
         material_directory = ""
 
+    if source == "commons":
+        return _download_videos_commons_images_on_demand(
+            task_id=task_id,
+            search_terms=search_terms,
+            audio_duration=audio_duration,
+            max_clip_duration=max_clip_duration,
+            material_directory=material_directory,
+            image_motion=image_motion,
+        )
     if source == "infistar":
         return _download_videos_infistar_on_demand(
             task_id=task_id, search_terms=search_terms, video_aspect=video_aspect,
