@@ -84,13 +84,19 @@ def _render_cover(frame: Image.Image, headline: str) -> Image.Image:
 
     # Preserve the source frame while adding a restrained dark gradient that
     # keeps white editorial text readable on varied footage.
-    gradient = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    pixels = gradient.load()
-    for y in range(THUMBNAIL_HEIGHT):
-        distance = max(0.0, min(1.0, (y - 520) / 1400))
-        alpha = int(24 + 176 * distance)
-        for x in range(THUMBNAIL_WIDTH):
-            pixels[x, y] = (5, 12, 22, alpha)
+    alpha = Image.new("L", (1, THUMBNAIL_HEIGHT))
+    alpha.putdata(
+        [
+            int(24 + 176 * max(0.0, min(1.0, (y - 520) / 1400)))
+            for y in range(THUMBNAIL_HEIGHT)
+        ]
+    )
+    alpha = alpha.resize(
+        (THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT),
+        resample=Image.Resampling.BILINEAR,
+    )
+    gradient = Image.new("RGBA", image.size, (5, 12, 22, 0))
+    gradient.putalpha(alpha)
     image = Image.alpha_composite(image, gradient)
     draw = ImageDraw.Draw(image)
 
