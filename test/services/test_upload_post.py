@@ -602,6 +602,7 @@ class TestUploadPostServiceDynamicConfig(unittest.TestCase):
             self.assertFalse(service.is_configured())
 
     
+    @patch("app.services.upload_post.config.app", {**_CONFIG_BASE, "solo_stack_mode": False})
     @patch("app.services.upload_post.os.path.exists", return_value=True)
     @patch("builtins.open", mock_open(read_data=b"fake"))
     @patch("app.services.upload_post.requests.get")
