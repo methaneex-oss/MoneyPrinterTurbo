@@ -207,8 +207,23 @@ class UploadPostService:
         usage = account.get("api_usage")
         if not isinstance(usage, dict):
             return False, "Upload-Post did not provide monthly quota data; publishing is blocked."
+        used = usage.get("used")
+        limit = usage.get("limit")
         remaining = usage.get("remaining")
-        if isinstance(remaining, bool) or not isinstance(remaining, int) or remaining < 0:
+        if (
+            usage.get("unlimited") is True
+            or isinstance(used, bool)
+            or not isinstance(used, int)
+            or used < 0
+            or isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or limit <= 0
+            or isinstance(remaining, bool)
+            or not isinstance(remaining, int)
+            or remaining < 0
+            or used > limit
+            or remaining > limit
+        ):
             return False, "Upload-Post monthly quota data is invalid; publishing is blocked."
 
         required_credits = len(requested_platforms)
