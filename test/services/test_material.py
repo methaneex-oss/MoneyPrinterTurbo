@@ -100,6 +100,22 @@ class TestLocalMaterialTrimProvenance(unittest.TestCase):
         self.assertEqual(record["trim_start_seconds"], 2.5)
         self.assertEqual(record["trim_end_seconds"], 18.0)
 
+    def test_external_provider_metadata_cannot_inject_local_trim_ranges(self):
+        item = SimpleNamespace(
+            provider="pixabay",
+            duration=30,
+            source_info={
+                "rights_status": "user_confirmed",
+                "trim_start_seconds": 5.0,
+                "trim_end_seconds": 12.0,
+            },
+        )
+
+        record = material._material_source_record(item, "/storage/tasks/stock.mp4")
+
+        self.assertNotIn("trim_start_seconds", record)
+        self.assertNotIn("trim_end_seconds", record)
+
     def test_invalid_operator_trim_is_rejected(self):
         item = SimpleNamespace(
             provider="local",
