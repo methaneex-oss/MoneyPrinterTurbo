@@ -1114,6 +1114,59 @@ class TestTaskService(unittest.TestCase):
             },
         )
 
+    def test_solo_stack_render_blocks_when_trim_manifest_does_not_match_settings(self):
+        with tempfile.TemporaryDirectory() as task_directory:
+            task_root = Path(task_directory)
+            (task_root / "script.json").write_text(
+                json.dumps(
+                    {
+                        "material_sources": [
+                            {
+                                "provider": "local",
+                                "rights_status": "user_confirmed",
+                                "local_file": "screen.mp4",
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            params = VideoParams(
+                video_subject="AI software",
+                video_count=1,
+                video_source="local",
+            )
+            local_material = MaterialInfo()
+            local_material.provider = "local"
+            local_material.url = "/storage/local/screen.mp4"
+            local_material.source_info = {
+                "rights_status": "user_confirmed",
+                "trim_start_seconds": 2.5,
+                "trim_end_seconds": 8.0,
+            }
+            params.video_materials = [local_material]
+
+            with (
+                patch.dict(
+                    tm.config.app,
+                    {"solo_stack_mode": True, "solo_stack_presenter_enabled": False},
+                ),
+                patch.object(tm.utils, "task_dir", return_value=task_directory),
+                patch.object(tm, "_get_material_source_groups", return_value={}),
+                patch.object(tm.video, "combine_videos") as combine_videos,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "trim provenance is missing or changed"):
+                    tm.generate_final_videos(
+                        task_id="local-trim-manifest-mismatch",
+                        params=params,
+                        downloaded_videos=[str(task_root / "screen.mp4")],
+                        audio_file="audio.mp3",
+                        subtitle_path="",
+                        audio_duration=5,
+                    )
+
+        combine_videos.assert_not_called()
+
     def test_generate_final_videos_forwards_clip_speed_and_fit_mode(self):
         """任务编排层必须把画面速度和适配模式传给视频合成服务。"""
         params = VideoParams(
