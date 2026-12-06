@@ -255,3 +255,39 @@ A re-review caught a mismatch between the preceding checkpoint statement and the
 Corrected `app/services/upload_post.py`: YouTube title/description/tags remain conditional on `youtube_extra`, but `containsSyntheticMedia` is now appended for every YouTube upload using the validated per-job override or configured value. The existing checked-in regression `test_missing_configured_synthetic_disclosure_defaults_to_false` explicitly calls `upload_video()` without `youtube_extra` and asserts the request contains `false`; it should now exercise the corrected path. This checked-in test has not been run in the full repository environment.
 
 This correction is a Builder self-review fix. It does not change the current verification boundary: no exact-head CI, full repository tests, Docker E2E or production render has been executed.
+
+
+## Further Builder self-review correction — require an explicit YouTube disclosure choice
+
+A deeper review found that the earlier implementation defaulted a missing `upload_post_youtube_contains_synthetic_media` setting to `false`. That silently converted an unanswered disclosure question into a negative declaration. This is not acceptable for a workflow that may generate realistic AI presenters or altered footage.
+
+Corrected on this branch:
+
+- Upload-Post service lookup now returns `None` when the setting is absent.
+- The WebUI selectbox starts unselected when no valid saved boolean exists; it does not silently preselect “No”.
+- Task scheduling and worker signatures use `bool | None`; YouTube scheduling rejects a missing/non-boolean choice before acquiring queue capacity or invoking the provider.
+- Direct YouTube upload also rejects missing/non-boolean declarations before any network request.
+- The configuration example documents the required explicit choice and leaves the setting commented out.
+- Added regression coverage for direct-upload unset rejection and queued-publish unset rejection; explicit true/false paths remain tested.
+- Error copy now tells the operator to choose Yes or No before publishing.
+
+The synthetic-content question remains distinct from whether AI was used at all: the UI guidance limits disclosure to realistic generated/altered content that could be mistaken for real footage. The software does not infer a user's answer.
+
+## Docker E2E branch trigger
+
+Added `feat/solo-stack-verified-production-v1-20261204` to the Docker production E2E workflow's push branch filter. The workflow already supports manual dispatch and pull-request path filters; the new branch now has the same push-trigger eligibility as the visual-intelligence branch.
+
+The E2E script currently validates the production CLI, Edge TTS, subtitles, ASR alignment, MP4 streams/resolution, strict render QA report and Streamlit health using synthetic test footage. It is not a real editorial episode, authentic stock-media test or production acceptance.
+
+## Current authored regression inventory
+
+At code/test HEAD `8bc0bd7226f2b9acd7812f872446b4c70b84cc80`:
+- `test/services/test_task.py`: 109 test methods.
+- `test/services/test_video_qa.py`: 17 test methods.
+- `test/services/test_web_media_discovery.py`: 11 test methods.
+- `test/services/test_material.py`: 89 test methods.
+- `test/services/test_upload_post.py`: 32 test methods.
+
+These counts do not represent executed or passing tests.
+
+No Actions run or commit status was returned for this exact code/test HEAD. The checked-in test modules, Ruff, compileall, Docker build/E2E and WebUI runtime remain unexecuted in this session. The current connector exposes no workflow-dispatch action; do not report the added workflow trigger as a successful run.
