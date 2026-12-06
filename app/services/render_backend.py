@@ -46,6 +46,7 @@ class RenderBackend(Protocol):
         local_video_zoom_amount: float = 0.06,
         solo_stack_presenter_enabled: bool = False,
         presenter_direction: dict | None = None,
+        source_trim_ranges: dict[str, dict[str, float | None]] | None = None,
     ) -> str: ...
 
     def generate_video(
