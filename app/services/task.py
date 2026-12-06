@@ -1684,6 +1684,46 @@ def generate_final_videos(
         if config.app.get("solo_stack_mode") is True
         else {}
     )
+    if config.app.get("solo_stack_mode") is True:
+        expected_trim_ranges = {}
+        for local_material in params.video_materials or []:
+            source_info = (
+                local_material.source_info
+                if isinstance(local_material.source_info, dict)
+                else {}
+            )
+            if (
+                local_material.provider != "local"
+                or source_info.get("rights_status") != "user_confirmed"
+            ):
+                continue
+            trim_start = source_info.get("trim_start_seconds", 0.0)
+            trim_end = source_info.get("trim_end_seconds")
+            if (
+                isinstance(trim_start, bool)
+                or not isinstance(trim_start, (int, float))
+                or not math.isfinite(float(trim_start))
+                or float(trim_start) < 0
+            ):
+                raise ValueError("local recording trim start is invalid")
+            if trim_end is not None and (
+                isinstance(trim_end, bool)
+                or not isinstance(trim_end, (int, float))
+                or not math.isfinite(float(trim_end))
+                or float(trim_end) <= float(trim_start)
+            ):
+                raise ValueError("local recording trim end is invalid")
+            if float(trim_start) > 0 or trim_end is not None:
+                expected_trim_ranges[os.path.basename(local_material.url)] = {
+                    "start_seconds": float(trim_start),
+                    "end_seconds": float(trim_end) if trim_end is not None else None,
+                }
+        for local_file, expected_range in expected_trim_ranges.items():
+            if source_trim_ranges.get(local_file) != expected_range:
+                raise RuntimeError(
+                    "local recording trim provenance is missing or changed for "
+                    f"{local_file}; refusing to render with different edit instructions"
+                )
     video_music_provider = _VIDEO_MUSIC_PROVIDERS.get(params.bgm_type)
     video_music_requested = (
         video_music_provider is not None
