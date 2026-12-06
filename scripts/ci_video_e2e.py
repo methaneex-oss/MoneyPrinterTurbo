@@ -93,6 +93,9 @@ def install_local_asr_model() -> Path:
 
 def generate_video(clips: list[Path], model_path: Path) -> dict:
     env = os.environ.copy()
+    # This synthetic pipeline fixture is not a real product-review episode.
+    # Production research remains enabled by default in the application.
+    env["SOLO_STACK_RESEARCH_ENABLED"] = "0"
     env["SOLO_STACK_ASR_MODEL_PATH"] = str(model_path)
     env["SOLO_STACK_REQUIRE_ASR_ALIGNMENT"] = "1"
     env["SOLO_STACK_REQUIRE_FINAL_SCENE_QA"] = "0"

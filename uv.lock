@@ -1644,6 +1644,7 @@ dependencies = [
     { name = "streamlit" },
     { name = "streamlit-tour" },
     { name = "toml" },
+    { name = "urllib3" },
     { name = "uvicorn" },
 ]
 
@@ -1689,6 +1690,7 @@ requires-dist = [
     { name = "streamlit-tour", specifier = "==1.1.0" },
     { name = "toml", specifier = "==0.10.2" },
     { name = "twelvelabs", marker = "extra == 'twelvelabs'", specifier = ">=1.2.8" },
+    { name = "urllib3", specifier = ">=2.0,<3" },
     { name = "uvicorn", specifier = "==0.32.1" },
 ]
 provides-extras = ["twelvelabs"]

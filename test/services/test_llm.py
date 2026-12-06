@@ -88,6 +88,20 @@ class TestScriptPromptOptions(unittest.TestCase):
         with self.assertRaises(ValueError):
             llm._normalize_text_response("hidden reasoning\n</THINK>\n", "ollama")
 
+    def test_build_script_prompt_includes_untrusted_research_context_and_integrity_rules(self):
+        prompt = llm.build_script_prompt(
+            video_subject="Acme",
+            research_context=(
+                "PRICING: Pro is $20/month | source=https://acme.com/pricing "
+                "| checked=2026-12-04T12:00:00Z"
+            ),
+        )
+        self.assertIn("Verified Product Research Context", prompt)
+        self.assertIn("source=https://acme.com/pricing", prompt)
+        self.assertIn("Do not invent", prompt)
+        self.assertIn("first-person", prompt)
+        self.assertIn("open loop", prompt)
+
     def test_build_script_prompt_appends_advanced_requirements(self):
         """
         高级文案要求只作为附加约束，不替换默认系统提示词。
@@ -145,6 +159,34 @@ class TestScriptPromptOptions(unittest.TestCase):
         self.assertEqual(result, "第一段。\n\n第二段。")
         self.assertIn("- number of paragraphs: 2", captured["prompt"])
         self.assertIn("开头更有悬念", captured["prompt"])
+
+    def test_solo_stack_script_prompt_requests_natural_spoken_delivery(self):
+        prompt = llm.build_script_prompt(
+            video_subject="AI proposal tools",
+            research_context="Verified source-backed product facts.",
+        )
+
+        self.assertIn("natural spoken English", prompt)
+        self.assertIn("2-4 silent pause tags", prompt)
+        self.assertIn("Subtitles must contain", prompt)
+
+    def test_generate_script_preserves_pause_tags_but_strips_stage_directions(self):
+        response = (
+            "[Scene: Hook] This saves time. [pause: 0.4s] "
+            "Now look at the evidence. (camera zoom) [location: office]"
+        )
+        with patch.object(llm, "_generate_response", return_value=response):
+            result = llm.generate_script(
+                video_subject="AI proposal tools",
+                research_context="Verified source-backed product facts.",
+            )
+
+        self.assertIn("[pause: 0.4s]", result)
+        self.assertIn("This saves time.", result)
+        self.assertIn("Now look at the evidence.", result)
+        self.assertNotIn("[Scene: Hook]", result)
+        self.assertNotIn("(camera zoom)", result)
+        self.assertNotIn("[location: office]", result)
 
     def test_generate_script_reuses_submitted_config_snapshot(self):
         """WebUI 后台任务结束后应用新配置，不能改变正在重试的模型请求。"""
@@ -348,11 +390,42 @@ class TestScriptPromptOptions(unittest.TestCase):
             )
 
 
+class TestSoloStackLLMFreeOnlyGuard(unittest.TestCase):
+    def test_paid_provider_is_rejected_before_client_creation(self):
+        app_config = {
+            "llm_provider": "openai",
+            "openai_api_key": "test-key",
+            "openai_model_name": "gpt-5.5",
+            "openai_base_url": "https://api.openai.com/v1",
+            "solo_stack_mode": True,
+        }
+        with patch("app.services.llm.OpenAI") as client:
+            result = llm._generate_response("hello", app_config=app_config)
+        self.assertIn("free-only policy", result)
+        client.assert_not_called()
+
+    def test_openrouter_paid_model_is_rejected_before_client_creation(self):
+        app_config = {
+            "llm_provider": "openrouter",
+            "openrouter_api_key": "test-key",
+            "openrouter_model_name": "openai/gpt-5.5",
+            "openrouter_base_url": "https://openrouter.ai/api/v1",
+            "solo_stack_mode": True,
+        }
+        with patch("app.services.llm.OpenAI") as client:
+            result = llm._generate_response("hello", app_config=app_config)
+        self.assertIn("ends in :free", result)
+        client.assert_not_called()
+
+
 class TestLLMConnection(unittest.TestCase):
     def setUp(self):
         self.original_app_config = dict(config.app)
+        self.free_policy_patcher = patch("app.services.llm.validate_llm_route")
+        self.free_policy_patcher.start()
 
     def tearDown(self):
+        self.free_policy_patcher.stop()
         config.app.clear()
         config.app.update(self.original_app_config)
 
@@ -446,8 +519,11 @@ class TestLLMConnection(unittest.TestCase):
 class TestGenerateResponseTransportLimits(unittest.TestCase):
     def setUp(self):
         self.original_app_config = dict(config.app)
+        self.free_policy_patcher = patch("app.services.llm.validate_llm_route")
+        self.free_policy_patcher.start()
 
     def tearDown(self):
+        self.free_policy_patcher.stop()
         config.app.clear()
         config.app.update(self.original_app_config)
 
@@ -546,8 +622,11 @@ class TestGenerateResponseTransportLimits(unittest.TestCase):
 class TestLiteLLMProvider(unittest.TestCase):
     def setUp(self):
         self.original_app_config = dict(config.app)
+        self.free_policy_patcher = patch("app.services.llm.validate_llm_route")
+        self.free_policy_patcher.start()
 
     def tearDown(self):
+        self.free_policy_patcher.stop()
         config.app.clear()
         config.app.update(self.original_app_config)
 
@@ -1852,6 +1931,29 @@ class TestLiteLLMProvider(unittest.TestCase):
                     },
                 )
                 self.assertEqual(result, "hello\niflytek")
+    @patch("app.services.llm.trace_sdk_call", return_value=None)
+    @patch("app.services.llm.OpenAI")
+    def test_openrouter_request_has_zero_price_cap_and_no_fallback(
+        self, mock_openai, mock_trace
+    ):
+        config.app.clear()
+        config.app.update(
+            {
+                "llm_provider": "openrouter",
+                "openrouter_api_key": "test-key",
+                "openrouter_model_name": "nvidia/nemotron-3.5-super-vl:free",
+                "openrouter_base_url": "https://openrouter.ai/api/v1",
+            }
+        )
+        llm._generate_response("test prompt")
+        provider_policy = mock_trace.call_args.kwargs["extra_body"]["provider"]
+        self.assertEqual(provider_policy["allow_fallbacks"], False)
+        self.assertEqual(
+            provider_policy["max_price"],
+            {"prompt": 0, "completion": 0},
+        )
+        mock_openai.assert_called_once()
+
     def test_openrouter_provider_uses_openai_compatible_client(self):
         """
         OpenRouter exposes OpenAI-compatible Chat Completions through one
@@ -2268,12 +2370,15 @@ class TestClaudeCodeProvider(unittest.TestCase):
 
     def setUp(self):
         self.original_app_config = dict(config.app)
+        self.free_policy_patcher = patch("app.services.llm.validate_llm_route")
+        self.free_policy_patcher.start()
         config.app["llm_provider"] = "claude_code"
         config.app["claude_code_model_name"] = ""
         config.app["claude_code_cli_path"] = ""
         config.app["claude_code_timeout"] = ""
 
     def tearDown(self):
+        self.free_policy_patcher.stop()
         config.app.clear()
         config.app.update(self.original_app_config)
 
@@ -2799,6 +2904,33 @@ class TestSocialMetadata(unittest.TestCase):
     def test_parse_social_metadata_requires_title_or_caption(self):
         with self.assertRaises(ValueError):
             llm._parse_social_metadata('{"hashtags":["#x"]}', "tiktok")
+
+    def test_social_metadata_prompt_forbids_unsupported_factual_claims(self):
+        prompt = llm.build_social_metadata_prompt(
+            video_subject="AI proposal tools",
+            video_script="The free plan supports three active proposals.",
+            platform="youtube_shorts",
+        )
+
+        self.assertIn("not explicitly supported by the supplied video script", prompt)
+        self.assertIn("Do not add unsupported superlatives", prompt)
+
+    def test_generate_social_metadata_removes_pause_tags_before_copy_generation(self):
+        payload = (
+            '{"title":"Proposal tools","caption":"Compare the free plans.",'
+            '"hashtags":["#AI","#Freelance","#Shorts"]}'
+        )
+        with patch.object(llm, "_generate_response", return_value=payload) as generate:
+            result = llm.generate_social_metadata(
+                video_subject="AI proposal tools",
+                video_script="Compare the free plans. [pause: 0.4s] Then choose.",
+                platform="youtube_shorts",
+            )
+
+        prompt = generate.call_args.args[0]
+        self.assertNotIn("[pause:", prompt)
+        self.assertIn("Compare the free plans. Then choose.", prompt)
+        self.assertEqual(result["title"], "Proposal tools")
 
     def test_generate_social_metadata_uses_llm_response(self):
         payload = (

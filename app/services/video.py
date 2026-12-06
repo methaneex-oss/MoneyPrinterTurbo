@@ -1028,6 +1028,108 @@ def _write_scene_timeline_manifest(
     return timeline_path
 
 
+def _select_presenter_scene_indices(
+    subclipped_items: list[SubClippedVideoClip],
+    source_groups: dict[str, str] | None,
+) -> set[int]:
+    """Select opening/final story beats, at most once per material scene group."""
+    if not source_groups:
+        return set()
+    eligible = []
+    seen_scene_labels = set()
+    for index, item in enumerate(subclipped_items):
+        source_path = item.source_file_path
+        label = source_groups.get(source_path, "")
+        scene_key = " ".join(str(label).casefold().split())
+        if scene_key and scene_key not in seen_scene_labels:
+            eligible.append(index)
+            seen_scene_labels.add(scene_key)
+    if not eligible:
+        return set()
+    if len(eligible) == 1:
+        return {eligible[0]}
+    if len(eligible) == 2:
+        return {eligible[0], eligible[-1]}
+    return {eligible[0], eligible[-2], eligible[-1]}
+
+
+class RequiredPresenterOverlayError(RuntimeError):
+    """Raised when an enabled Solo Stack presenter beat cannot be rendered."""
+
+
+def _require_presenter_scene_indices(
+    subclipped_items: list[SubClippedVideoClip],
+    source_groups: dict[str, str] | None,
+) -> set[int]:
+    selected = _select_presenter_scene_indices(subclipped_items, source_groups)
+    if not selected:
+        raise RequiredPresenterOverlayError(
+            "Solo Stack presenter is enabled, but no scene-labelled material "
+            "groups are available. Add scene labels or explicitly disable the presenter."
+        )
+    return selected
+
+
+def _apply_required_presenter_overlay(clip, **kwargs):
+    from app.services import solo_stack_presenter
+
+    try:
+        rendered = solo_stack_presenter.add_presenter_overlay(clip, **kwargs)
+    except Exception as exc:
+        raise RequiredPresenterOverlayError(
+            "Solo Stack presenter overlay failed for a required story beat."
+        ) from exc
+    if rendered is None or rendered is clip:
+        raise RequiredPresenterOverlayError(
+            "Solo Stack presenter overlay was not applied to the selected story beat."
+        )
+    return rendered
+
+
+def _resolve_source_trim_range(
+    source_trim_ranges: dict[str, dict[str, float | None]] | None,
+    video_path: str,
+    clip_duration: float,
+) -> tuple[float, float]:
+    """Resolve and validate a manual local-source trim range."""
+    entry = (
+        source_trim_ranges.get(os.path.basename(video_path))
+        if isinstance(source_trim_ranges, dict)
+        else None
+    )
+    if entry is None:
+        return 0.0, clip_duration
+    if not isinstance(entry, dict):
+        raise ValueError(f"invalid trim metadata for {os.path.basename(video_path)}")
+    start = entry.get("start_seconds", 0.0)
+    end = entry.get("end_seconds")
+    if (
+        isinstance(start, bool)
+        or not isinstance(start, (int, float))
+        or not math.isfinite(float(start))
+        or float(start) < 0
+    ):
+        raise ValueError(f"invalid trim start for {os.path.basename(video_path)}")
+    if end is None:
+        end_value = clip_duration
+    elif (
+        isinstance(end, bool)
+        or not isinstance(end, (int, float))
+        or not math.isfinite(float(end))
+        or float(end) <= float(start)
+    ):
+        raise ValueError(f"invalid trim end for {os.path.basename(video_path)}")
+    else:
+        end_value = float(end)
+    start_value = float(start)
+    if start_value >= clip_duration or end_value > clip_duration:
+        raise ValueError(
+            f"trim range exceeds source duration for {os.path.basename(video_path)} "
+            f"(duration {clip_duration:.3f}s)"
+        )
+    return start_value, end_value
+
+
 def combine_videos(
     combined_video_path: str,
     video_paths: List[str],
@@ -1043,6 +1145,11 @@ def combine_videos(
     source_groups: dict[str, str] | None = None,
     used_video_paths: List[str] | None = None,
     progress_callback: Callable[[float], None] | None = None,
+    local_video_zoom: bool = False,
+    local_video_zoom_amount: float = 0.06,
+    solo_stack_presenter_enabled: bool = False,
+    presenter_direction: dict | None = None,
+    source_trim_ranges: dict[str, dict[str, float | None]] | None = None,
 ) -> str:
     # Direct callers and persisted tasks can still supply the raw string.
     # Normalize it once for all downstream enum access.
@@ -1062,6 +1169,22 @@ def combine_videos(
     finally:
         close_clip(audio_clip)
     logger.info(f"audio duration: {audio_duration} seconds")
+    audio_activity = []
+    audio_activity_fps = 25
+    if solo_stack_presenter_enabled:
+        try:
+            from app.services.solo_stack_lipsync import build_audio_activity_envelope
+
+            audio_activity = build_audio_activity_envelope(audio_file, audio_activity_fps)
+            logger.info(
+                "presenter audio-reactive mouth envelope prepared: "
+                f"{len(audio_activity)} frames at {audio_activity_fps} fps"
+            )
+        except Exception as exc:
+            logger.warning(
+                "presenter mouth animation will use a neutral fallback: "
+                f"{type(exc).__name__}"
+            )
     logger.info(f"maximum clip duration: {max_clip_duration} seconds")
     required_video_duration = _get_required_video_duration(audio_duration)
     logger.info(
@@ -1118,11 +1241,15 @@ def combine_videos(
         finally:
             close_clip(clip)
         
-        start_time = 0
+        start_time, trim_end_time = _resolve_source_trim_range(
+            source_trim_ranges,
+            video_path,
+            clip_duration,
+        )
         segments = []
 
-        while start_time < clip_duration:
-            end_time = min(start_time + source_clip_duration, clip_duration)
+        while start_time < trim_end_time:
+            end_time = min(start_time + source_clip_duration, trim_end_time)
 
             # 保留所有有效分段。
             # 这样既不会丢掉“整段视频本身就短于 max_clip_duration”的素材，
@@ -1161,7 +1288,16 @@ def combine_videos(
         sources = dict.fromkeys(item.source_file_path for item in subclipped_items)
         rounds = itertools.zip_longest(*(later_items[source] for source in sources))
         subclipped_items += [item for row in rounds for item in row if item is not None]
-        
+
+    presenter_scene_indices = (
+        _require_presenter_scene_indices(subclipped_items, source_groups)
+        if solo_stack_presenter_enabled else set()
+    )
+    if solo_stack_presenter_enabled:
+        logger.info(
+            "Solo Stack presenter scene selection: "
+            f"{sorted(presenter_scene_indices)} (hook, verdict, CTA only)"
+        )
     logger.debug(f"total subclipped items: {len(subclipped_items)}")
     
     # Add downloaded clips over and over until the duration of the audio (max_duration) has been reached
@@ -1185,6 +1321,20 @@ def combine_videos(
             # 浮点误差或异常素材时长的安全兜底，保证最终片段不突破配置上限。
             if normalized_clip_speed != 1.0:
                 clip = clip.with_speed_scaled(normalized_clip_speed)
+            if local_video_zoom and local_video_zoom_amount > 0:
+                local_videos_dir = os.path.realpath(
+                    utils.storage_dir("local_videos", create=False)
+                )
+                source_path = os.path.realpath(subclipped_item.source_file_path)
+                try:
+                    is_user_recording = (
+                        os.path.commonpath([local_videos_dir, source_path])
+                        == local_videos_dir
+                    )
+                except ValueError:
+                    is_user_recording = False
+                if is_user_recording:
+                    clip = _smooth_zoom_video_clip(clip, local_video_zoom_amount)
             # Normalize every source clip before transitions are applied. In cover mode
             # the clip fills the canvas and the excess edges are cropped; contain keeps
             # the complete source frame and uses black bars for the unused area.
@@ -1205,21 +1355,47 @@ def combine_videos(
                     fit_mode=fit_mode,
                 )
 
-            # Presenter-free motion design: a compact, animated chapter card
-            # identifies each scene without obscuring the footage for its full duration.
+            # Downloaded filenames are often opaque cache hashes. Prefer
+            # the original narration-derived search term recorded in the
+            # task manifest so overlays describe the actual scene.
+            scene_label = (source_groups or {}).get(
+                subclipped_item.source_file_path, ""
+            )
             try:
-                # Downloaded filenames are often opaque cache hashes. Prefer
-                # the original narration-derived search term recorded in the
-                # task manifest so the overlay describes the actual scene.
-                scene_label = (source_groups or {}).get(
-                    subclipped_item.source_file_path,
-                    subclipped_item.source_file_path,
-                )
-                clip = motion_graphics.add_scene_motion_graphics(clip, scene_label)
-                clip = motion_graphics.add_infographic_scene(clip, scene_label)
+                # Only use a real narration-derived scene label from the task
+                # manifest. A cache filename is not editorial evidence.
+                if scene_label:
+                    clip = motion_graphics.add_scene_motion_graphics(clip, scene_label)
+                    clip = motion_graphics.add_infographic_scene(clip, scene_label)
                 clip = motion_graphics.add_motion_wipe(clip)
             except Exception as graphics_error:
                 logger.warning(f"scene motion graphics skipped: {graphics_error}")
+
+            if solo_stack_presenter_enabled and index in presenter_scene_indices:
+                from app.services import solo_stack_director
+
+                scene_direction = solo_stack_director.plan_scene_performance(
+                    scene_label=scene_label,
+                    scene_index=index,
+                    base_direction=presenter_direction,
+                )
+                audio_offset = sum(
+                    min(
+                        float(max_clip_duration),
+                        max(0.0, (item.end_time - item.start_time) / normalized_clip_speed),
+                    )
+                    for item in subclipped_items[:index]
+                )
+                clip = _apply_required_presenter_overlay(
+                    clip,
+                    acting_direction=scene_direction,
+                    corner="auto",
+                    max_duration=3.2,
+                    duration_fraction=0.48,
+                    audio_activity=audio_activity,
+                    audio_activity_fps=audio_activity_fps,
+                    audio_offset=audio_offset,
+                )
 
             shuffle_side = random.choice(["left", "right", "top", "bottom"])
             # Short footage and faster playback can leave less than one second.
@@ -1278,6 +1454,8 @@ def combine_videos(
             )
             clip_file = None
             return processed_clip
+        except RequiredPresenterOverlayError:
+            raise
         except Exception as exc:
             logger.error(f"failed to process clip: {str(exc)}")
             return None
@@ -2135,6 +2313,35 @@ def _smooth_zoom_clip(clip, zoom_amount: float):
         )
         zoomed = zoomed.with_mask(mask)
     return zoomed.with_position("center")
+
+
+def _smooth_zoom_video_clip(clip, zoom_amount: float):
+    """Apply a subtle, continuous center zoom to an uploaded video clip."""
+    amount = max(0.0, min(float(zoom_amount), 0.2))
+    if amount <= 0:
+        return clip
+    width, height = (int(value) for value in clip.size)
+    duration = float(clip.duration or 1.0)
+
+    def make_frame(t):
+        frame = np.asarray(clip.get_frame(t)).astype("uint8")
+        image = Image.fromarray(frame)
+        progress = min(max(float(t), 0.0), duration) / duration
+        scale = 1.0 + amount * progress
+        scaled_width = max(width, math.ceil(width * scale))
+        scaled_height = max(height, math.ceil(height * scale))
+        resized = image.resize((scaled_width, scaled_height), Image.BICUBIC)
+        left = max(0, (scaled_width - width) // 2)
+        top = max(0, (scaled_height - height) // 2)
+        return np.asarray(resized.crop((left, top, left + width, top + height)))
+
+    zoomed = VideoClip(make_frame, duration=clip.duration)
+    source_fps = getattr(clip, "fps", None)
+    if source_fps:
+        zoomed = zoomed.with_fps(source_fps)
+    if getattr(clip, "audio", None) is not None:
+        zoomed = zoomed.with_audio(clip.audio)
+    return zoomed
 
 
 def render_image_zoom_video(
