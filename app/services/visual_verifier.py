@@ -380,7 +380,7 @@ def verify_video_segment(
     if not frames:
         return VisualMatch(
             False, 0.0, "No readable frames were available for this final scene.",
-            verifier=os.environ["SOLO_STACK_VISION_MODEL"].strip(),
+            verifier=settings["model"],
         )
     return _request_scene_verdict(
         frames,
