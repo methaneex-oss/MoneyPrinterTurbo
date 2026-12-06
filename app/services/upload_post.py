@@ -34,6 +34,7 @@ class UploadPostService:
             "upload_post_api_key": settings.get("upload_post_api_key", ""),
             "upload_post_username": settings.get("upload_post_username", ""),
             "upload_post_enabled": settings.get("upload_post_enabled", False),
+            "solo_stack_mode": bool(settings.get("solo_stack_mode", False)),
         }
 
     def _account_setting(self, key: str, default):
@@ -254,7 +255,12 @@ class UploadPostService:
         if platforms is None:
             platforms = self.platforms
 
-        if bool(config.app.get("solo_stack_mode", False)):
+        # A queued job uses the mode captured when it was scheduled, not a later
+        # WebUI toggle that could silently disable the free-only publishing guard.
+        solo_stack_mode = bool(
+            self._account_setting("solo_stack_mode", config.app.get("solo_stack_mode", False))
+        )
+        if solo_stack_mode:
             from app.services.solo_stack_policy import validate_publish_platforms
             try:
                 validate_publish_platforms(platforms)
@@ -279,7 +285,7 @@ class UploadPostService:
 
         # Validate every local payload field before spending even a read-only
         # provider request; the quota check still runs before the upload POST.
-        if bool(config.app.get("solo_stack_mode", False)):
+        if solo_stack_mode:
             quota_ok, quota_error = self._validate_solo_stack_free_plan_quota(platforms)
             if not quota_ok:
                 logger.warning(quota_error)
