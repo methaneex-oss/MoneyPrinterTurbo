@@ -172,11 +172,23 @@ def inspect_subtitle_readability(
     max_cue_duration: float = 9.0,
 ) -> dict[str, Any]:
     """Apply deterministic reading-speed and cue-duration checks to SRT captions."""
+    numeric_thresholds = (
+        max_characters_per_second,
+        max_words_per_second,
+        min_cue_duration,
+        max_cue_duration,
+    )
     if (
-        not math.isfinite(max_characters_per_second)
+        any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+            for value in numeric_thresholds
+        )
         or max_characters_per_second <= 0
-        or not math.isfinite(max_words_per_second)
         or max_words_per_second <= 0
+        or isinstance(max_characters_per_cue, bool)
+        or not isinstance(max_characters_per_cue, int)
         or max_characters_per_cue < 1
         or min_cue_duration <= 0
         or max_cue_duration < min_cue_duration
