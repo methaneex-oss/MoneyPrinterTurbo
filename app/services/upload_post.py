@@ -170,6 +170,11 @@ class UploadPostService:
         # 上传前严格校验类型，避免将 TOML 字符串 "false" 当作真值而误报受众。
         return config.app.get("upload_post_youtube_made_for_kids", False)
 
+    @property
+    def youtube_contains_synthetic_media(self) -> bool:
+        """Return the configured YouTube altered/synthetic-content declaration."""
+        return self._account_setting("upload_post_youtube_contains_synthetic_media", False)
+
     def _validate_solo_stack_free_plan_quota(self, platforms: list) -> tuple[bool, str]:
         """Fail closed unless the account is Free and has enough monthly upload credits."""
         requested_platforms = {
@@ -282,11 +287,11 @@ class UploadPostService:
                 error = "YouTube made-for-kids setting must be a boolean"
                 logger.error(error)
                 return {"success": False, "error": error}
-            synthetic_disclosure = (youtube_extra or {}).get("containsSyntheticMedia")
-            if (
-                "containsSyntheticMedia" in (youtube_extra or {})
-                and not isinstance(synthetic_disclosure, bool)
-            ):
+            synthetic_disclosure = (youtube_extra or {}).get(
+                "containsSyntheticMedia",
+                self.youtube_contains_synthetic_media,
+            )
+            if not isinstance(synthetic_disclosure, bool):
                 error = "YouTube synthetic-content disclosure setting must be a boolean"
                 logger.error(error)
                 return {"success": False, "error": error}
@@ -346,11 +351,10 @@ class UploadPostService:
                         data.append(('youtube_description', youtube_extra["youtube_description"]))
                     for tag in youtube_extra.get("tags", []):
                         data.append(('tags[]', tag))
-                    if "containsSyntheticMedia" in youtube_extra:
-                        data.append((
-                            "containsSyntheticMedia",
-                            str(youtube_extra["containsSyntheticMedia"]).lower(),
-                        ))
+                    data.append((
+                        "containsSyntheticMedia",
+                        str(synthetic_disclosure).lower(),
+                    ))
 
                 headers = {'Authorization': f'Apikey {self.api_key}'}
 
