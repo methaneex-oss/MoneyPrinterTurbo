@@ -415,3 +415,23 @@ At code/test HEAD `c5f764260919f2ae5c97da589d99be5cd37226f3`:
 - `test/services/test_web_media_discovery.py`: 11 test methods.
 
 Total authored test methods in these seven modules: 364. This is not a passing-test count. No repository tests, Ruff, compileall, Docker build/E2E or production render has run at this exact HEAD.
+
+
+## Deterministic subtitle readability QA — 2026-12-07
+
+Added a final-render caption readability gate for Solo Stack when subtitles are enabled:
+
+- Parses final SRT cues and checks cue duration, characters per cue, characters per second and words per second.
+- Current defaults: maximum 24 characters/second, 4.5 words/second, 84 characters per cue, and cue durations from 0.25 to 9 seconds.
+- Removes common SRT/ASS/HTML presentation markup before measuring visible caption text.
+- Rejects missing/empty subtitle files, invalid threshold types/values, too-fast/overlong cues and cue durations outside the configured bounds.
+- Wired into final MP4 QA only when Solo Stack and subtitles are enabled. Standard MoneyPrinterTurbo mode is not changed.
+- Added tests for readable cues, fast/overlong cues, invalid thresholds, strict final-MP4 rejection and task-level propagation of the strict flag.
+
+An isolated helper check exercised readable captions, fast/overlong captions, empty SRT and five invalid-threshold cases. It passed. This is not execution of the checked-in repository test module.
+
+**Code/test HEAD before this checkpoint refresh:** `1826d3110789df94294cf3fc691181d79a7ce426`.
+
+Current selected authored test inventory: **486 test methods across 13 modules** (task 120; video 81; material 96; Upload-Post 35; video QA 21; web-media discovery 11; thumbnail 4; product research 60; visual verifier 23; Solo Stack policy 9; presenter integration 9; presenter quality 15; notebook 2). These are method counts, not executed or passing tests.
+
+No full repository pytest/coverage, Ruff, full compileall, Docker E2E, full WebUI run or real editorial production render has completed. The trigger-only draft PR #20 has no Actions run/status for the exact code/test head; no CI pass is claimed.
