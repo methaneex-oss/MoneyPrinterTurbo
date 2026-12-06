@@ -40,6 +40,7 @@ from app.services import (
     solo_stack_policy,
     subtitle,
     task_artifacts,
+    thumbnail,
     twelvelabs,
     useapi,
     video,
@@ -2306,6 +2307,8 @@ def _run_cross_post(
     youtube_made_for_kids: bool = False,
     youtube_contains_synthetic_media: bool | None = None,
     upload_account: dict | None = None,
+    youtube_thumbnail_paths: tuple[str | None, ...] | None = None,
+    youtube_thumbnail_required: bool = False,
 ) -> None:
     """后台执行跨平台发布，并只补充发布相关的任务字段。"""
     results = []
@@ -2389,8 +2392,16 @@ def _run_cross_post(
                     field_name="social caption",
                 )
 
-        for video_path in video_paths:
+        for video_index, video_path in enumerate(video_paths):
             pending_result_index = None
+            per_video_youtube_extra = dict(youtube_extra or {})
+            if (
+                has_youtube
+                and youtube_thumbnail_paths is not None
+                and video_index < len(youtube_thumbnail_paths)
+                and youtube_thumbnail_paths[video_index]
+            ):
+                per_video_youtube_extra["thumbnail_path"] = youtube_thumbnail_paths[video_index]
 
             def record_background_request(request_id: str) -> None:
                 nonlocal pending_result_index
@@ -2419,7 +2430,7 @@ def _run_cross_post(
                 video_path=video_path,
                 title=post_title,
                 platforms=list(platforms),
-                youtube_extra=youtube_extra,
+                youtube_extra=per_video_youtube_extra or None,
                 on_background_start=record_background_request,
                 **upload_kwargs,
             )
@@ -2536,6 +2547,8 @@ def _schedule_cross_post(
     youtube_privacy_status: str,
     youtube_made_for_kids: bool = False,
     youtube_contains_synthetic_media: bool | None = None,
+    youtube_thumbnail_paths: list[str | None] | None = None,
+    youtube_thumbnail_required: bool = False,
 ) -> str | None:
     """提交后台发布任务；成功返回 None，调度失败返回可查询的错误原因。"""
     if (
@@ -2543,6 +2556,27 @@ def _schedule_cross_post(
         and not isinstance(youtube_contains_synthetic_media, bool)
     ):
         error = "Choose Yes or No for YouTube's realistic synthetic-content disclosure before publishing."
+        _patch_cross_post_state(
+            task_id,
+            cross_post_state=const.CROSS_POST_STATE_FAILED,
+            cross_post_error=error,
+            cross_post_owner=None,
+        )
+        return error
+
+    if (
+        any(platform.startswith("youtube") for platform in platforms)
+        and youtube_thumbnail_required
+        and (
+            not isinstance(youtube_thumbnail_paths, list)
+            or len(youtube_thumbnail_paths) != len(video_paths)
+            or any(
+                not isinstance(item, str) or not item or not Path(item).is_file()
+                for item in youtube_thumbnail_paths
+            )
+        )
+    ):
+        error = "YouTube publishing is blocked because a required generated thumbnail is missing."
         _patch_cross_post_state(
             task_id,
             cross_post_state=const.CROSS_POST_STATE_FAILED,
@@ -2578,6 +2612,8 @@ def _schedule_cross_post(
             youtube_made_for_kids,
             youtube_contains_synthetic_media,
             upload_post.upload_post_service.snapshot_account(),
+            tuple(youtube_thumbnail_paths or ()),
+            bool(youtube_thumbnail_required),
         )
         _register_cross_post_future(task_id, future)
         future.add_done_callback(partial(_finalize_cross_post_future, task_id))
@@ -3049,6 +3085,53 @@ def _run_pipeline(
         f"task {task_id} finished, generated {len(final_video_paths)} videos."
     )
 
+    # Generate covers from actual rendered frames. The optional overlay is
+    # branding/headline text only; it never invents a product screenshot.
+    solo_stack_mode = bool(config.app.get("solo_stack_mode", False))
+    thumbnail_paths: list[str | None] = [None] * len(final_video_paths)
+    thumbnail_records: list[dict] = []
+    thumbnail_warnings: list[str] = []
+    thumbnail_enabled = config.app.get("solo_stack_thumbnail_enabled", True)
+    if solo_stack_mode and thumbnail_enabled is True:
+        headline = str(
+            config.app.get("solo_stack_thumbnail_headline")
+            or params.video_subject
+            or ""
+        )
+        frame_offset = config.app.get(
+            "solo_stack_thumbnail_frame_offset_seconds", 0.5
+        )
+        for index, final_path in enumerate(final_video_paths):
+            destination = Path(utils.task_dir(task_id)) / (
+                f"solo-stack-thumbnail-{index + 1}.jpg"
+            )
+            try:
+                record = thumbnail.generate_solo_stack_thumbnail(
+                    final_path,
+                    destination,
+                    headline,
+                    frame_offset_seconds=frame_offset,
+                )
+                thumbnail_paths[index] = record["path"]
+                thumbnail_records.append(record)
+            except Exception as exc:
+                message = (
+                    f"thumbnail {index + 1} could not be generated "
+                    f"({type(exc).__name__})"
+                )
+                thumbnail_warnings.append(message)
+                logger.warning(f"task {task_id}: {message}")
+        if thumbnail_records:
+            try:
+                task_artifacts.patch_script_data(
+                    task_id,
+                    solo_stack_thumbnails=thumbnail_records,
+                )
+            except Exception as exc:
+                message = f"thumbnail provenance could not be persisted ({type(exc).__name__})"
+                thumbnail_warnings.append(message)
+                logger.warning(f"task {task_id}: {message}")
+
     # 7. 先完成视频生成任务，再按需提交跨平台发布。第三方上传可能耗时
     # 数分钟，不应阻塞视频结果返回，也不能反向影响已经生成的成片。
     cross_post_enabled = (
@@ -3079,6 +3162,9 @@ def _run_pipeline(
         "cross_post_error": None,
         "cross_post_owner": _cross_post_process_owner if should_cross_post else None,
         "warnings": generation_warnings or None,
+        "thumbnails": thumbnail_records or None,
+        "thumbnail_paths": thumbnail_paths if thumbnail_records else None,
+        "thumbnail_warnings": thumbnail_warnings or None,
     }
     sm.state.update_task(
         task_id, state=const.TASK_STATE_COMPLETE, progress=100, **kwargs
@@ -3102,6 +3188,12 @@ def _run_pipeline(
             # background publish job is queued; do not infer it from AI assistance.
             youtube_contains_synthetic_media=config.app.get(
                 "upload_post_youtube_contains_synthetic_media"
+            ),
+            youtube_thumbnail_paths=thumbnail_paths,
+            youtube_thumbnail_required=bool(
+                solo_stack_mode
+                and config.app.get("solo_stack_thumbnail_enabled", True) is True
+                and any(platform.startswith("youtube") for platform in platforms)
             ),
         )
         # 队列满或线程池关闭属于同步可知的调度失败。任务状态已经由调度函数
