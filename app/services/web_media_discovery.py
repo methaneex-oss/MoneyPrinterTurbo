@@ -74,6 +74,7 @@ def _license_rights_status(license_name: str, license_url: str) -> str:
     normalized_name = re.sub(r"[^a-z0-9]+", " ", str(license_name or "").casefold()).strip()
     try:
         parsed_license_url = urlsplit(str(license_url or ""))
+        license_port = parsed_license_url.port
     except ValueError:
         return "rights_review_required"
     license_host = (parsed_license_url.hostname or "").casefold().rstrip(".")
@@ -83,7 +84,7 @@ def _license_rights_status(license_name: str, license_url: str) -> str:
         or license_host != "creativecommons.org"
         or parsed_license_url.username
         or parsed_license_url.password
-        or parsed_license_url.port not in (None, 443)
+        or license_port not in (None, 443)
     ):
         return "rights_review_required"
     is_public_domain_name = (
