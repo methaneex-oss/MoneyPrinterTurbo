@@ -600,3 +600,34 @@ class TestUploadPostServiceDynamicConfig(unittest.TestCase):
             test_app_config["upload_post_enabled"] = False
             self.assertFalse(service.enabled)
             self.assertFalse(service.is_configured())
+
+    
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.get")
+    @patch("app.services.upload_post.requests.post")
+    def test_queued_snapshot_keeps_solo_stack_free_plan_guard_after_global_toggle(
+        self, mock_post, mock_get, _exists
+    ):
+        settings = {**_CONFIG_BASE, "solo_stack_mode": True}
+        with patch("app.services.upload_post.config.app", settings):
+            account_snapshot = UploadPostService().snapshot_account()
+
+        settings["solo_stack_mode"] = False
+        account_response = MagicMock()
+        account_response.status_code = 200
+        account_response.json.return_value = {
+            "success": True,
+            "plan": "Professional",
+            "api_usage": {"used": 0, "limit": 100, "remaining": 100},
+        }
+        account_response.raise_for_status = MagicMock()
+        mock_get.return_value = account_response
+
+        service = UploadPostService(account=account_snapshot)
+        result = service.upload_video("/fake/v.mp4", "Title")
+
+        self.assertTrue(account_snapshot["solo_stack_mode"])
+        self.assertFalse(result["success"])
+        self.assertIn("requires a verified Upload-Post Free plan", result["error"])
+        mock_post.assert_not_called()
