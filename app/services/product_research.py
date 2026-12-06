@@ -717,6 +717,7 @@ def record_script_evidence_review(
     *,
     verdict: str,
     rationale: str,
+    expected_trace_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Persist an operator's paragraph/claim assessment without asserting semantic truth."""
     allowed_verdicts = {
@@ -742,6 +743,11 @@ def record_script_evidence_review(
         trace = json.loads(trace_bytes)
     except (OSError, ValueError, TypeError) as exc:
         raise ValueError("The script evidence trace is unavailable or invalid.") from exc
+    trace_sha256 = hashlib.sha256(trace_bytes).hexdigest()
+    if expected_trace_sha256 is not None and trace_sha256 != expected_trace_sha256:
+        raise ValueError(
+            "The script evidence trace changed after it was displayed. Reload the task and review the current trace."
+        )
     if not isinstance(trace, dict) or trace.get("schema_version") != 1:
         raise ValueError("The script evidence trace has an unsupported structure.")
     paragraphs = trace.get("paragraphs")
@@ -801,7 +807,7 @@ def record_script_evidence_review(
             "claim_sha256": hashlib.sha256(
                 str(candidate.get("claim_text") or "").encode("utf-8")
             ).hexdigest(),
-            "trace_sha256": hashlib.sha256(trace_bytes).hexdigest(),
+            "trace_sha256": trace_sha256,
             "verdict": verdict,
             "rationale": note,
             "reviewed_at": datetime.now(timezone.utc).isoformat(),
