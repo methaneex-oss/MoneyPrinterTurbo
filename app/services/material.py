@@ -266,6 +266,34 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
                 if safe_subjects:
                     record["visual_verification"]["observed_subjects"] = safe_subjects
 
+    original_filename = source.get("original_filename")
+    if isinstance(original_filename, str) and original_filename.strip():
+        safe_original_name = re.split(r"[\\/]", original_filename.strip())[-1]
+        safe_original_name = re.sub(r"[\\x00-\\x1f\\x7f]+", "", safe_original_name)
+        if safe_original_name:
+            record["original_filename"] = safe_original_name[:255]
+
+    trim_start = source.get("trim_start_seconds", 0.0)
+    trim_end = source.get("trim_end_seconds")
+    if (
+        isinstance(trim_start, bool)
+        or not isinstance(trim_start, (int, float))
+        or not math.isfinite(float(trim_start))
+        or float(trim_start) < 0
+    ):
+        raise ValueError("local material trim start must be finite and non-negative")
+    if trim_end is not None and (
+        isinstance(trim_end, bool)
+        or not isinstance(trim_end, (int, float))
+        or not math.isfinite(float(trim_end))
+        or float(trim_end) <= float(trim_start)
+    ):
+        raise ValueError("local material trim end must be finite and greater than start")
+    if float(trim_start) > 0:
+        record["trim_start_seconds"] = float(trim_start)
+    if trim_end is not None:
+        record["trim_end_seconds"] = float(trim_end)
+
     raw_rendition = source.get("rendition")
     if isinstance(raw_rendition, dict):
         rendition = {}
