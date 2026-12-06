@@ -71,3 +71,25 @@ These results are useful narrow smoke evidence only. They are **not** execution 
 4. In the user-controlled production environment, provision the independent runtime and persistent data access, then render a real AI-tool/software topic using authentic media and natural narration. Inspect the actual MP4, subtitles, timeline, presenter placement, scene relevance, provenance, crop, pacing and audio before any publish decision.
 
 **No 75%+ assurance is claimed at this checkpoint.** Code-level progress is substantial, but exact-head CI, full application execution, independent review and real production-video QA remain open gates.
+
+
+## Builder self-review finding and correction — final scene coverage
+
+A further source-level self-review found a concrete gap in the final-scene QA gate:
+
+- `video_qa.inspect_scene_coverage()` previously passed whenever every expected script scene appeared at least once.
+- It did not reject extra timeline segments with an empty/missing scene label.
+- `task.generate_final_videos()` verified only labelled segments. Therefore an unrelated/unmapped clip could be present in the final timeline while all expected scenes were represented elsewhere, and the scene QA gate could incorrectly remain `checked`.
+
+Corrected on this branch:
+
+1. `app/services/video_qa.py` now records indices of every malformed or unlabelled timeline segment and makes `coverage_passed` false if any exist.
+2. `app/services/task.py` now fails the required final-scene QA status when any unlabelled segment exists and includes the offending timeline indices in the QA error.
+3. `test/services/test_video_qa.py` adds direct coverage for an unlabelled segment between two valid scene labels.
+4. `test/services/test_task.py` adds an integration-level regression proving that a final timeline containing Hook + an unmapped clip + Pricing fails even when the labelled Hook and Pricing clips both pass the visual verifier.
+
+**Current code/test HEAD before this checkpoint refresh:** `0547c47027265114e551f16c6cc85478a0c2a240`.
+
+**Verification boundary:** the changed source and tests were re-fetched from the branch and confirmed present. The checked-in test files now contain 98 task tests and 15 video-QA tests. These new tests have **not** been executed. No full pytest, Ruff, compileall, Docker E2E, Actions run, live WebUI, production render, independent review or blind test is claimed.
+
+This correction closes the specific unlabelled-segment bypass by source inspection and regression-test authoring. It does not establish overall PR clearance. The current-head Actions runs and status checks remain empty; exact-head independent review and blind testing remain pending.
