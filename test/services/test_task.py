@@ -987,7 +987,7 @@ class TestTaskService(unittest.TestCase):
                 patch.object(tm.task_artifacts, "patch_script_data", return_value=True),
                 patch.object(tm.sm.state, "update_task"),
             ):
-                with self.assertRaisesRegex(RuntimeError, "scene label\(s\) outside the script"):
+                with self.assertRaisesRegex(RuntimeError, r"scene label\(s\) outside the script"):
                     tm.generate_final_videos(
                         task_id="local-scene-qa-off-script",
                         params=params,
