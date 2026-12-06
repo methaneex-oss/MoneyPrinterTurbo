@@ -218,6 +218,28 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
     if isinstance(source_retrieved_at, str) and source_retrieved_at.strip():
         record["source_retrieved_at"] = source_retrieved_at.strip()[:80]
 
+    if "trim_start_seconds" in source or "trim_end_seconds" in source:
+        trim_start = source.get("trim_start_seconds", 0.0)
+        trim_end = source.get("trim_end_seconds")
+        if (
+            isinstance(trim_start, bool)
+            or not isinstance(trim_start, (int, float))
+            or not math.isfinite(float(trim_start))
+            or float(trim_start) < 0
+        ):
+            raise ValueError("local material trim start must be finite and non-negative")
+        if trim_end is not None and (
+            isinstance(trim_end, bool)
+            or not isinstance(trim_end, (int, float))
+            or not math.isfinite(float(trim_end))
+            or float(trim_end) <= float(trim_start)
+        ):
+            raise ValueError("local material trim end must be finite and greater than start")
+        record["trim_start_seconds"] = float(trim_start)
+        record["trim_end_seconds"] = (
+            float(trim_end) if trim_end is not None else None
+        )
+
     search_term = source.get("search_term")
     asset_id = source.get("asset_id")
     source_page = _safe_public_url(source.get("source_page"))
