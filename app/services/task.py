@@ -2032,6 +2032,7 @@ def _run_cross_post(
     platforms: tuple[str, ...],
     youtube_privacy_status: str,
     youtube_made_for_kids: bool = False,
+    youtube_contains_synthetic_media: bool = False,
     upload_account: dict | None = None,
 ) -> None:
     """后台执行跨平台发布，并只补充发布相关的任务字段。"""
@@ -2080,7 +2081,7 @@ def _run_cross_post(
                     "tags": metadata.get("hashtags", []),
                     "privacyStatus": youtube_privacy_status,
                     "selfDeclaredMadeForKids": youtube_made_for_kids,
-                    "containsSyntheticMedia": True,
+                    "containsSyntheticMedia": youtube_contains_synthetic_media,
                 }
             post_title = (
                 metadata.get("caption")
@@ -2235,8 +2236,22 @@ def _schedule_cross_post(
     platforms: list[str],
     youtube_privacy_status: str,
     youtube_made_for_kids: bool = False,
+    youtube_contains_synthetic_media: bool = False,
 ) -> str | None:
     """提交后台发布任务；成功返回 None，调度失败返回可查询的错误原因。"""
+    if (
+        any(platform.startswith("youtube") for platform in platforms)
+        and not isinstance(youtube_contains_synthetic_media, bool)
+    ):
+        error = "YouTube synthetic-content disclosure setting must be a boolean; publishing was skipped."
+        _patch_cross_post_state(
+            task_id,
+            cross_post_state=const.CROSS_POST_STATE_FAILED,
+            cross_post_error=error,
+            cross_post_owner=None,
+        )
+        return error
+
     if not _cross_post_slots.acquire(blocking=False):
         error = "cross-post queue is full; publishing was skipped"
         logger.warning(
@@ -2262,6 +2277,7 @@ def _schedule_cross_post(
             tuple(platforms),
             youtube_privacy_status,
             youtube_made_for_kids,
+            youtube_contains_synthetic_media,
             upload_post.upload_post_service.snapshot_account(),
         )
         _register_cross_post_future(task_id, future)
@@ -2782,6 +2798,11 @@ def _run_pipeline(
             # 固定排队时的受众选择，之后修改 WebUI 不应改变已排队视频的声明。
             youtube_made_for_kids=(
                 upload_post.upload_post_service.youtube_made_for_kids
+            ),
+            # Capture the user's explicit YouTube AI-disclosure choice when the
+            # background publish job is queued; do not infer it from AI assistance.
+            youtube_contains_synthetic_media=config.app.get(
+                "upload_post_youtube_contains_synthetic_media", False
             ),
         )
         # 队列满或线程池关闭属于同步可知的调度失败。任务状态已经由调度函数
