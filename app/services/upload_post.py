@@ -344,13 +344,14 @@ class UploadPostService:
                     )))
                     logger.info(f"YouTube audience declaration: made_for_kids={made_for_kids}")
 
-                if youtube_extra and has_youtube:
-                    if "youtube_title" in youtube_extra:
-                        data.append(('youtube_title', youtube_extra["youtube_title"][:100]))
-                    if "youtube_description" in youtube_extra:
-                        data.append(('youtube_description', youtube_extra["youtube_description"]))
-                    for tag in youtube_extra.get("tags", []):
-                        data.append(('tags[]', tag))
+                if has_youtube:
+                    if youtube_extra:
+                        if "youtube_title" in youtube_extra:
+                            data.append(('youtube_title', youtube_extra["youtube_title"][:100]))
+                        if "youtube_description" in youtube_extra:
+                            data.append(('youtube_description', youtube_extra["youtube_description"]))
+                        for tag in youtube_extra.get("tags", []):
+                            data.append(('tags[]', tag))
                     data.append((
                         "containsSyntheticMedia",
                         str(synthetic_disclosure).lower(),
