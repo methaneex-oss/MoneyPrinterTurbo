@@ -1632,7 +1632,7 @@ def _get_material_source_trim_ranges(
         }
 
     return {
-        video_path: ranges[os.path.basename(video_path)]
+        os.path.basename(video_path): ranges[os.path.basename(video_path)]
         for video_path in video_paths
         if os.path.basename(video_path) in ranges
     }
