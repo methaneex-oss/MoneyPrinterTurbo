@@ -34,6 +34,8 @@ class TestSoloStackThumbnailPipeline(unittest.TestCase):
                     {
                         "material_sources": [
                             {
+                                "provider": "local",
+                                "rights_status": "user_confirmed",
                                 "local_file": "screen-1.mp4",
                                 "trim_start_seconds": 2.5,
                                 "trim_end_seconds": 12.0,
@@ -67,6 +69,8 @@ class TestSoloStackThumbnailPipeline(unittest.TestCase):
                     {
                         "material_sources": [
                             {
+                                "provider": "local",
+                                "rights_status": "user_confirmed",
                                 "local_file": "screen.mp4",
                                 "trim_start_seconds": 8.0,
                                 "trim_end_seconds": 4.0,
