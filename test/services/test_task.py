@@ -3464,6 +3464,28 @@ class TestTaskService(unittest.TestCase):
         self.assertEqual(task["cross_post_state"], tm.const.CROSS_POST_STATE_FAILED)
         self.assertIn("executor is shutting down", task["cross_post_error"])
 
+    def test_schedule_cross_post_rejects_unset_youtube_synthetic_disclosure(self):
+        slots = MagicMock()
+        executor = MagicMock()
+        with (
+            patch.object(tm, "_cross_post_slots", slots),
+            patch.object(tm, "_cross_post_executor", executor),
+            patch.object(tm, "_patch_cross_post_state", return_value=True) as patch_state,
+        ):
+            error = tm._schedule_cross_post(
+                task_id="cross-post-disclosure-unset",
+                video_paths=["final.mp4"],
+                params=VideoParams(video_subject="AI software"),
+                video_script="A sourced product overview.",
+                platforms=["youtube"],
+                youtube_privacy_status="private",
+            )
+
+        self.assertIn("Choose Yes or No", error)
+        slots.acquire.assert_not_called()
+        executor.submit.assert_not_called()
+        patch_state.assert_called_once()
+
     def test_schedule_cross_post_snapshots_youtube_synthetic_disclosure(self):
         slots = MagicMock()
         slots.acquire.return_value = True
