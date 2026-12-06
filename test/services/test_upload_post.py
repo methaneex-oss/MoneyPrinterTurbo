@@ -345,6 +345,57 @@ class TestUploadPostService(unittest.TestCase):
 class TestUploadPostYouTubePayload(unittest.TestCase):
     @patch("app.services.upload_post.config.app", _CONFIG_BASE)
     @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("app.services.upload_post.os.path.isfile", return_value=True)
+    @patch("app.services.upload_post.os.path.getsize", return_value=1024)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.post")
+    def test_youtube_thumbnail_is_attached_as_multipart_file(
+        self, mock_post, _size, _isfile, _exists
+    ):
+        mock_post.return_value = _mock_response()
+        result = UploadPostService().upload_video(
+            "/fake/v.mp4",
+            "Title",
+            youtube_extra={"thumbnail_path": "/fake/cover.jpg"},
+        )
+
+        self.assertTrue(result["success"])
+        files = mock_post.call_args.kwargs["files"]
+        self.assertIn("video", files)
+        self.assertIn("thumbnail", files)
+
+    @patch("app.services.upload_post.config.app", _CONFIG_BASE)
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("app.services.upload_post.requests.post")
+    def test_youtube_thumbnail_rejects_unsupported_extension(self, mock_post, _exists):
+        result = UploadPostService().upload_video(
+            "/fake/v.mp4",
+            "Title",
+            youtube_extra={"thumbnail_path": "/fake/cover.gif"},
+        )
+
+        self.assertFalse(result["success"])
+        self.assertIn("JPG or PNG", result["error"])
+        mock_post.assert_not_called()
+
+    @patch("app.services.upload_post.config.app", _CONFIG_BASE)
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("app.services.upload_post.os.path.isfile", return_value=True)
+    @patch("app.services.upload_post.os.path.getsize", return_value=3 * 1024 * 1024)
+    @patch("app.services.upload_post.requests.post")
+    def test_youtube_thumbnail_rejects_oversized_file(self, mock_post, _size, _isfile, _exists):
+        result = UploadPostService().upload_video(
+            "/fake/v.mp4",
+            "Title",
+            youtube_extra={"thumbnail_path": "/fake/cover.jpg"},
+        )
+
+        self.assertFalse(result["success"])
+        self.assertIn("2 MiB", result["error"])
+        mock_post.assert_not_called()
+
+    @patch("app.services.upload_post.config.app", _CONFIG_BASE)
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
     @patch("builtins.open", mock_open(read_data=b"fake"))
     @patch("app.services.upload_post.requests.post")
     def test_youtube_fields_en_payload(self, mock_post, _exists):
