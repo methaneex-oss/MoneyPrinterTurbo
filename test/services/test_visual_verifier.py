@@ -15,6 +15,8 @@ class TestVisualVerifier(unittest.TestCase):
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "true",
             "SOLO_STACK_VISION_MODEL": "llava",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
         }, clear=True):
             self.assertTrue(visual_verifier.verifier_configured())
 
@@ -96,6 +98,8 @@ class TestVisualVerifier(unittest.TestCase):
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "1",
             "SOLO_STACK_VISION_MODEL": "llava",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
         }):
             with self.assertRaisesRegex(ValueError, "non-empty scene"):
                 visual_verifier.verify_image_scene("/does/not/matter.png", "  ")
@@ -141,6 +145,37 @@ class TestVisualVerifier(unittest.TestCase):
         self.assertTrue(encoded)
         self.assertLess(len(encoded), 20000)
 
+    @patch.object(visual_verifier, "_vision_settings", return_value={
+        "provider_id": "openrouter",
+        "base_url": "https://openrouter.ai/api/v1",
+        "api_key": "test-key",
+        "model": "nvidia/nemotron-3.5-super-vl:free",
+    })
+    @patch("app.services.visual_verifier.OpenAI")
+    def test_openrouter_vision_request_has_zero_price_cap(
+        self, mock_openai, _settings
+    ):
+        create = mock_openai.return_value.chat.completions.create
+        create.return_value.choices[0].message.content = (
+            '{"matches_scene":true,"match_score":0.99,"rationale":"relevant",'
+            '"observed_subjects":["software interface"],'
+            '"authenticity_hint":"screen_recording"}'
+        )
+        with patch.dict("os.environ", {"SOLO_STACK_VISION_VERIFY": "1"}):
+            result = visual_verifier._request_scene_verdict(
+                ["c2FtcGxl"],
+                "A genuine software pricing page",
+                min_score=0.65,
+            )
+        self.assertTrue(result.accepted)
+        request = create.call_args.kwargs
+        provider_policy = request["extra_body"]["provider"]
+        self.assertFalse(provider_policy["allow_fallbacks"])
+        self.assertEqual(
+            provider_policy["max_price"],
+            {"prompt": 0, "completion": 0},
+        )
+
     def test_image_scene_uses_configured_local_verifier(self):
         from PIL import Image
         import tempfile
@@ -154,6 +189,8 @@ class TestVisualVerifier(unittest.TestCase):
             with patch.dict("os.environ", {
                 "SOLO_STACK_VISION_VERIFY": "1",
                 "SOLO_STACK_VISION_MODEL": "local-vision",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
             }, clear=True), patch.object(
                 visual_verifier, "_request_scene_verdict", return_value=expected
             ) as request:
@@ -172,6 +209,8 @@ class TestVisualVerifier(unittest.TestCase):
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "1",
             "SOLO_STACK_VISION_MODEL": "local-vision",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
         }, clear=True), patch.object(
             visual_verifier, "OpenAI", return_value=client
         ):
@@ -202,6 +241,8 @@ class TestVisualVerifier(unittest.TestCase):
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "1",
             "SOLO_STACK_VISION_MODEL": "local-vision",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
         }, clear=True), patch.object(
             visual_verifier, "VideoFileClip"
         ) as video_clip:
@@ -225,11 +266,54 @@ class TestVisualVerifier(unittest.TestCase):
             with patch.dict("os.environ", {
                 "SOLO_STACK_VISION_VERIFY": "1",
                 "SOLO_STACK_VISION_MODEL": "local-vision",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
             }, clear=True):
                 result = visual_verifier.verify_image_scene(str(path), "specific scene")
         self.assertFalse(result.accepted)
         self.assertEqual(result.score, 0.0)
 
+
+    def test_image_decode_failure_uses_configured_model_without_model_environment_variable(self):
+        settings = {
+            "openrouter_api_key": "test-key",
+            "openrouter_base_url": "https://openrouter.ai/api/v1",
+            "openrouter_vision_model": "nvidia/nemotron-3.5-super-vl:free",
+        }
+        with (
+            patch.dict("os.environ", {"SOLO_STACK_VISION_VERIFY": "1"}, clear=True),
+            patch.dict(visual_verifier.config.app, settings, clear=True),
+            patch.object(visual_verifier, "_encode_image_file", side_effect=OSError("broken image")),
+        ):
+            result = visual_verifier.verify_image_scene("/broken/image.png", "software pricing page")
+
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.verifier, "nvidia/nemotron-3.5-super-vl:free")
+
+    def test_empty_video_segment_uses_configured_model_without_model_environment_variable(self):
+        settings = {
+            "openrouter_api_key": "test-key",
+            "openrouter_base_url": "https://openrouter.ai/api/v1",
+            "openrouter_vision_model": "nvidia/nemotron-3.5-super-vl:free",
+        }
+
+        class EmptySegmentClip:
+            duration = 2.0
+
+            def close(self):
+                return None
+
+        with (
+            patch.dict("os.environ", {"SOLO_STACK_VISION_VERIFY": "1"}, clear=True),
+            patch.dict(visual_verifier.config.app, settings, clear=True),
+            patch.object(visual_verifier, "VideoFileClip", return_value=EmptySegmentClip()),
+        ):
+            result = visual_verifier.verify_video_segment(
+                "/unused/final.mp4", "software pricing page", 1.99, 2.0
+            )
+
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.verifier, "nvidia/nemotron-3.5-super-vl:free")
 
     def test_video_scene_uses_shared_scene_verification_request(self):
         expected = visual_verifier.VisualMatch(
@@ -238,6 +322,8 @@ class TestVisualVerifier(unittest.TestCase):
         with patch.dict("os.environ", {
             "SOLO_STACK_VISION_VERIFY": "1",
             "SOLO_STACK_VISION_MODEL": "local-vision",
+            "SOLO_STACK_VISION_BASE_URL": "http://localhost:11434/v1",
+            "SOLO_STACK_VISION_API_KEY": "ollama",
         }, clear=True), patch.object(
             visual_verifier, "_sample_video_frames", return_value=["encoded-frame"]
         ), patch.object(

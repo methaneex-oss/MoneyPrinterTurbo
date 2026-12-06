@@ -17,6 +17,7 @@ from loguru import logger
 from moviepy import (
     ImageClip,
     VideoFileClip,
+    VideoClip,
 )
 
 # add project root to python path
@@ -76,6 +77,48 @@ class _FakeMoviePyClip:
 
     def with_audio(self, _audio):
         return self.with_audio_result
+
+
+class TestSourceTrimRange(unittest.TestCase):
+    def test_default_and_operator_ranges_are_resolved_by_source_basename(self):
+        self.assertEqual(
+            vd._resolve_source_trim_range(None, "/media/clip.mp4", 12.0),
+            (0.0, 12.0),
+        )
+        self.assertEqual(
+            vd._resolve_source_trim_range(
+                {"clip.mp4": {"start_seconds": 2.5, "end_seconds": 8.0}},
+                "/media/clip.mp4",
+                12.0,
+            ),
+            (2.5, 8.0),
+        )
+        self.assertEqual(
+            vd._resolve_source_trim_range(
+                {"clip.mp4": {"start_seconds": 3.0, "end_seconds": None}},
+                "/media/clip.mp4",
+                12.0,
+            ),
+            (3.0, 12.0),
+        )
+
+    def test_invalid_or_out_of_source_ranges_fail_closed(self):
+        invalid_ranges = [
+            {"start_seconds": -1, "end_seconds": None},
+            {"start_seconds": float("nan"), "end_seconds": None},
+            {"start_seconds": True, "end_seconds": None},
+            {"start_seconds": 5, "end_seconds": 4},
+            {"start_seconds": 12, "end_seconds": None},
+            {"start_seconds": 0, "end_seconds": 13},
+        ]
+        for item in invalid_ranges:
+            with self.subTest(item=item):
+                with self.assertRaises(ValueError):
+                    vd._resolve_source_trim_range(
+                        {"clip.mp4": item},
+                        "/media/clip.mp4",
+                        12.0,
+                    )
 
 
 class TestVideoService(unittest.TestCase):
@@ -606,6 +649,22 @@ class TestVideoService(unittest.TestCase):
         finally:
             if os.path.exists(safe_img_path):
                 os.remove(safe_img_path)
+
+    def test_smooth_zoom_video_clip_preserves_canvas_and_changes_frames(self):
+        frame = np.zeros((64, 64, 3), dtype=np.uint8)
+        frame[:8, :, :] = 255
+        frame[:, :8, :] = 255
+        source = VideoClip(lambda _time: frame.copy(), duration=1).with_fps(5)
+        zoomed = vd._smooth_zoom_video_clip(source, 0.1)
+        try:
+            self.assertEqual(zoomed.size, source.size)
+            self.assertAlmostEqual(zoomed.duration, source.duration)
+            first = zoomed.get_frame(0)
+            last = zoomed.get_frame(1)
+            self.assertFalse(np.array_equal(first, last))
+        finally:
+            zoomed.close()
+            source.close()
 
     def test_image_zoom_renders_keep_distinct_clip_durations(self):
         """Two tasks must not overwrite one image render with another duration."""
@@ -2176,6 +2235,47 @@ class TestVideoService(unittest.TestCase):
                 with patch("sys.platform", platform):
                     result = vd._get_temp_audio_dir("/some/output/dir")
                     self.assertEqual(result, "/some/output/dir")
+
+
+class TestSourceTrimRange(unittest.TestCase):
+    def test_resolves_task_manifest_basename_key_for_absolute_video_path(self):
+        self.assertEqual(
+            vd._resolve_source_trim_range(
+                {
+                    "screen-1.mp4": {
+                        "start_seconds": 2.5,
+                        "end_seconds": 12.0,
+                    }
+                },
+                "/tmp/task/screen-1.mp4",
+                20.0,
+            ),
+            (2.5, 12.0),
+        )
+
+    def test_missing_trim_metadata_keeps_the_complete_source(self):
+        self.assertEqual(
+            vd._resolve_source_trim_range({}, "/tmp/task/screen-1.mp4", 20.0),
+            (0.0, 20.0),
+        )
+
+    def test_open_ended_trim_uses_source_duration(self):
+        self.assertEqual(
+            vd._resolve_source_trim_range(
+                {"screen-1.mp4": {"start_seconds": 3.0, "end_seconds": None}},
+                "/tmp/task/screen-1.mp4",
+                20.0,
+            ),
+            (3.0, 20.0),
+        )
+
+    def test_trim_end_beyond_source_duration_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "exceeds source duration"):
+            vd._resolve_source_trim_range(
+                {"screen-1.mp4": {"start_seconds": 3.0, "end_seconds": 21.0}},
+                "/tmp/task/screen-1.mp4",
+                20.0,
+            )
 
 
 class TestMaterialResolutionTolerance(unittest.TestCase):

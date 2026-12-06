@@ -3,6 +3,7 @@ Upload-Post API integration for cross-posting videos to TikTok, Instagram and Yo
 
 Docs: https://docs.upload-post.com
 """
+from contextlib import ExitStack
 import os
 import time
 from typing import Callable, Optional
@@ -18,6 +19,25 @@ from app.config import config
 _UPLOAD_STATUS_POLL_INTERVAL_SECONDS = 10
 _UPLOAD_STATUS_TIMEOUT_SECONDS = 3600
 _MAX_CONSECUTIVE_STATUS_ERRORS = 3
+_MAX_YOUTUBE_THUMBNAIL_BYTES = 2 * 1024 * 1024
+
+
+def _validate_youtube_thumbnail_path(path: str) -> str | None:
+    """Validate a local thumbnail before any provider request is made."""
+    if not isinstance(path, str) or not path.strip():
+        return "YouTube thumbnail path is invalid"
+    extension = os.path.splitext(path)[1].casefold()
+    if extension not in {".jpg", ".jpeg", ".png"}:
+        return "YouTube thumbnail must be a JPG or PNG image"
+    if not os.path.isfile(path):
+        return "YouTube thumbnail file does not exist"
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return "YouTube thumbnail file cannot be inspected"
+    if isinstance(size, bool) or not isinstance(size, int) or not 4 <= size <= _MAX_YOUTUBE_THUMBNAIL_BYTES:
+        return "YouTube thumbnail must be between 4 bytes and 2 MiB"
+    return None
 
 
 class UploadPostService:
@@ -34,6 +54,7 @@ class UploadPostService:
             "upload_post_api_key": settings.get("upload_post_api_key", ""),
             "upload_post_username": settings.get("upload_post_username", ""),
             "upload_post_enabled": settings.get("upload_post_enabled", False),
+            "solo_stack_mode": bool(settings.get("solo_stack_mode", False)),
         }
 
     def _account_setting(self, key: str, default):
@@ -152,7 +173,7 @@ class UploadPostService:
 
     @property
     def platforms(self) -> list:
-        return config.app.get("upload_post_platforms", ["tiktok", "instagram"])
+        return config.app.get("upload_post_platforms", ["youtube", "instagram"])
 
     @property
     def auto_upload(self) -> bool:
@@ -168,6 +189,77 @@ class UploadPostService:
         # 这与旧版省略声明字段不同，但不会修改已上传的视频。
         # 上传前严格校验类型，避免将 TOML 字符串 "false" 当作真值而误报受众。
         return config.app.get("upload_post_youtube_made_for_kids", False)
+
+    @property
+    def youtube_contains_synthetic_media(self) -> bool | None:
+        """Return the configured YouTube altered/synthetic-content declaration."""
+        return self._account_setting("upload_post_youtube_contains_synthetic_media", None)
+
+    def _validate_solo_stack_free_plan_quota(self, platforms: list) -> tuple[bool, str]:
+        """Fail closed unless the account is Free and has enough monthly upload credits."""
+        requested_platforms = {
+            str(platform or "").strip().lower()
+            for platform in platforms
+            if str(platform or "").strip()
+        }
+        if not requested_platforms:
+            return False, "Select at least one publishing destination before uploading."
+
+        headers = {"Authorization": f"Apikey {self.api_key}"}
+        try:
+            response = trace_http_call(
+                "GET",
+                requests.get,
+                f"{self.API_BASE}/api/uploadposts/me",
+                headers=headers,
+                timeout=15,
+                allow_redirects=False,
+            )
+            if 300 <= response.status_code < 400:
+                return False, "Upload-Post account verification returned a redirect; publishing is blocked."
+            response.raise_for_status()
+            account = response.json()
+        except requests.exceptions.RequestException:
+            return False, "Could not verify the Upload-Post plan and quota; publishing is blocked."
+        except (ValueError, TypeError):
+            return False, "Upload-Post returned invalid account/quota data; publishing is blocked."
+
+        if not isinstance(account, dict) or account.get("success") is not True:
+            return False, "Upload-Post account verification was not successful; publishing is blocked."
+        plan = account.get("plan")
+        if not isinstance(plan, str) or plan.strip().casefold() != "free":
+            return False, "Solo Stack publishing requires a verified Upload-Post Free plan; no upload was sent."
+
+        usage = account.get("api_usage")
+        if not isinstance(usage, dict):
+            return False, "Upload-Post did not provide monthly quota data; publishing is blocked."
+        used = usage.get("used")
+        limit = usage.get("limit")
+        remaining = usage.get("remaining")
+        if (
+            usage.get("unlimited") is True
+            or isinstance(used, bool)
+            or not isinstance(used, int)
+            or used < 0
+            or isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or limit <= 0
+            or isinstance(remaining, bool)
+            or not isinstance(remaining, int)
+            or remaining < 0
+            or used > limit
+            or remaining > limit
+        ):
+            return False, "Upload-Post monthly quota data is invalid; publishing is blocked."
+
+        required_credits = len(requested_platforms)
+        if remaining < required_credits:
+            return False, (
+                "Insufficient Upload-Post Free-plan credits: "
+                f"{remaining} remaining, {required_credits} required for the selected platforms. "
+                "No upload was sent."
+            )
+        return True, ""
 
     def is_configured(self) -> bool:
         return bool(self.api_key and self.username and self.enabled)
@@ -188,11 +280,30 @@ class UploadPostService:
         if platforms is None:
             platforms = self.platforms
 
+        # A queued job uses the mode captured when it was scheduled, not a later
+        # WebUI toggle that could silently disable the free-only publishing guard.
+        solo_stack_mode = bool(
+            self._account_setting("solo_stack_mode", config.app.get("solo_stack_mode", False))
+        )
+        if solo_stack_mode:
+            from app.services.solo_stack_policy import validate_publish_platforms
+            try:
+                validate_publish_platforms(platforms)
+            except ValueError as exc:
+                logger.warning(str(exc))
+                return {"success": False, "error": str(exc)}
+
         if not os.path.exists(video_path):
             logger.error(f"Video file not found: {video_path}")
             return {"success": False, "error": f"Video file not found: {video_path}"}
 
         has_youtube = any(p.startswith("youtube") for p in platforms)
+        thumbnail_path = (youtube_extra or {}).get("thumbnail_path") if has_youtube else None
+        if thumbnail_path is not None:
+            thumbnail_error = _validate_youtube_thumbnail_path(thumbnail_path)
+            if thumbnail_error:
+                logger.error(thumbnail_error)
+                return {"success": False, "error": thumbnail_error}
         if has_youtube:
             # 后台任务传入排队时的声明快照；直接调用服务时才读取当前配置。
             made_for_kids = (youtube_extra or {}).get(
@@ -202,6 +313,22 @@ class UploadPostService:
                 error = "YouTube made-for-kids setting must be a boolean"
                 logger.error(error)
                 return {"success": False, "error": error}
+            synthetic_disclosure = (youtube_extra or {}).get(
+                "containsSyntheticMedia",
+                self.youtube_contains_synthetic_media,
+            )
+            if not isinstance(synthetic_disclosure, bool):
+                error = "Choose Yes or No for YouTube's realistic synthetic-content disclosure before publishing"
+                logger.error(error)
+                return {"success": False, "error": error}
+
+        # Validate every local payload field before spending even a read-only
+        # provider request; the quota check still runs before the upload POST.
+        if solo_stack_mode:
+            quota_ok, quota_error = self._validate_solo_stack_free_plan_quota(platforms)
+            if not quota_ok:
+                logger.warning(quota_error)
+                return {"success": False, "error": quota_error}
 
         logger.info(f"Cross-posting video to {', '.join(platforms)} via Upload-Post...")
 
@@ -219,8 +346,14 @@ class UploadPostService:
             }
 
         try:
-            with open(video_path, 'rb') as video_file:
-                files = {'video': video_file}
+            with ExitStack() as stack:
+                video_file = stack.enter_context(open(video_path, "rb"))
+                files = {"video": video_file}
+                if thumbnail_path is not None:
+                    # Upload-Post accepts a local multipart `thumbnail` file for
+                    # YouTube. Keep the 2 MiB limit conservative for Shorts and
+                    # standard videos alike; the image comes from a real video frame.
+                    files["thumbnail"] = stack.enter_context(open(thumbnail_path, "rb"))
 
                 data = [
                     ('user', self.username),
@@ -243,14 +376,18 @@ class UploadPostService:
                     )))
                     logger.info(f"YouTube audience declaration: made_for_kids={made_for_kids}")
 
-                if youtube_extra and has_youtube:
-                    if "youtube_title" in youtube_extra:
-                        data.append(('youtube_title', youtube_extra["youtube_title"][:100]))
-                    if "youtube_description" in youtube_extra:
-                        data.append(('youtube_description', youtube_extra["youtube_description"]))
-                    for tag in youtube_extra.get("tags", []):
-                        data.append(('tags[]', tag))
-                    data.append(('containsSyntheticMedia', "true"))
+                if has_youtube:
+                    if youtube_extra:
+                        if "youtube_title" in youtube_extra:
+                            data.append(('youtube_title', youtube_extra["youtube_title"][:100]))
+                        if "youtube_description" in youtube_extra:
+                            data.append(('youtube_description', youtube_extra["youtube_description"]))
+                        for tag in youtube_extra.get("tags", []):
+                            data.append(('tags[]', tag))
+                    data.append((
+                        "containsSyntheticMedia",
+                        str(synthetic_disclosure).lower(),
+                    ))
 
                 headers = {'Authorization': f'Apikey {self.api_key}'}
 

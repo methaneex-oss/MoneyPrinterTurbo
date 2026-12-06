@@ -53,6 +53,125 @@ class _FakeVideoDownloadResponse:
         yield self.content_bytes
 
 
+class TestLocalMaterialTrimPersistence(unittest.TestCase):
+    def test_operator_trim_manifest_persistence_failure_blocks_material_pipeline(self):
+        with patch.object(
+            material.task_artifacts,
+            "patch_script_data",
+            return_value=False,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "trim provenance"):
+                material._persist_material_sources(
+                    "task-trim",
+                    [{"local_file": "screen.mp4", "trim_start_seconds": 2.0}],
+                )
+
+    def test_ordinary_material_provenance_remains_best_effort(self):
+        with patch.object(
+            material.task_artifacts,
+            "patch_script_data",
+            return_value=False,
+        ):
+            self.assertIsNone(
+                material._persist_material_sources(
+                    "task-ordinary",
+                    [{"local_file": "stock.mp4", "provider": "pixabay"}],
+                )
+            )
+
+
+class TestLocalMaterialTrimProvenance(unittest.TestCase):
+    def test_operator_trim_and_original_filename_are_persisted(self):
+        item = SimpleNamespace(
+            provider="local",
+            duration=30,
+            source_info={
+                "original_filename": "Pricing__screen-recording.mp4",
+                "rights_status": "user_confirmed",
+                "trim_start_seconds": 2.5,
+                "trim_end_seconds": 18.0,
+            },
+        )
+
+        record = material._material_source_record(item, "/storage/local/abc123.mp4")
+
+        self.assertEqual(record["local_file"], "abc123.mp4")
+        self.assertEqual(record["original_filename"], "Pricing__screen-recording.mp4")
+        self.assertEqual(record["trim_start_seconds"], 2.5)
+        self.assertEqual(record["trim_end_seconds"], 18.0)
+
+    def test_external_provider_metadata_cannot_inject_local_trim_ranges(self):
+        item = SimpleNamespace(
+            provider="pixabay",
+            duration=30,
+            source_info={
+                "rights_status": "user_confirmed",
+                "trim_start_seconds": 5.0,
+                "trim_end_seconds": 12.0,
+            },
+        )
+
+        record = material._material_source_record(item, "/storage/tasks/stock.mp4")
+
+        self.assertNotIn("trim_start_seconds", record)
+        self.assertNotIn("trim_end_seconds", record)
+
+    def test_invalid_operator_trim_is_rejected(self):
+        item = SimpleNamespace(
+            provider="local",
+            duration=30,
+            source_info={
+                "rights_status": "user_confirmed",
+                "trim_start_seconds": 8.0,
+                "trim_end_seconds": 4.0,
+            },
+        )
+
+        with self.assertRaisesRegex(ValueError, "trim end"):
+            material._material_source_record(item, "/storage/local/abc123.mp4")
+
+
+class TestAuthorizedWebCachePolicy(unittest.TestCase):
+    def test_authorized_web_cache_is_versioned_after_license_policy_hardening(self):
+        item = material.MaterialInfo()
+        item.provider = "wikimedia_commons"
+        item.url = "https://upload.wikimedia.org/example.mp4"
+        item.duration = 12
+        item.source_info = {
+            "provider": "wikimedia_commons",
+            "rights_eligible_for_auto_use": True,
+        }
+
+        def search_videos(**kwargs):
+            return [item]
+
+        with (
+            patch.object(
+                material.material_cache,
+                "load_material_search_cache",
+                return_value=None,
+            ) as load_cache,
+            patch.object(material.material_cache, "save_material_search_cache") as save_cache,
+        ):
+            result = material._search_videos_with_cache(
+                provider="authorized_web",
+                search_videos=search_videos,
+                search_term="factory automation",
+                minimum_duration=5,
+                video_aspect=material.VideoAspect.portrait,
+            )
+
+        self.assertEqual(result, [item])
+        self.assertEqual(
+            load_cache.call_args.kwargs["provider"],
+            "authorized_web_rights_v2",
+        )
+        self.assertEqual(
+            save_cache.call_args.kwargs["provider"],
+            "authorized_web_rights_v2",
+        )
+
+
 class TestMaterialTlsVerification(unittest.TestCase):
     def setUp(self):
         self.original_app_config = dict(config.app)
@@ -63,6 +182,143 @@ class TestMaterialTlsVerification(unittest.TestCase):
         config.app.update(self.original_app_config)
         config.proxy.clear()
         config.proxy.update(self.original_proxy_config)
+
+    def test_material_tag_relevance_scores_and_rejects_unrelated_stock(self):
+        relevant = SimpleNamespace(
+            source_info={"tags": "software developer coding laptop"}
+        )
+        unrelated = SimpleNamespace(
+            source_info={"tags": "water dam river landscape"}
+        )
+        untagged = SimpleNamespace(source_info={})
+
+        self.assertGreater(
+            material._material_tag_relevance(
+                "software developer coding assistant", relevant
+            ),
+            0,
+        )
+        self.assertEqual(
+            material._material_tag_relevance(
+                "software developer coding assistant", unrelated
+            ),
+            0,
+        )
+        self.assertIsNone(
+            material._material_tag_relevance(
+                "software developer coding assistant", untagged
+            )
+        )
+
+    def test_material_source_record_preserves_license_provenance(self):
+        item = material.MaterialInfo(
+            provider="coverr",
+            duration=12,
+            source_info={
+                "provider": "coverr",
+                "source_page": "https://coverr.co/video/demo",
+                "license_name": "Coverr Stock Library License",
+                "license_url": "https://coverr.co/license",
+                "attribution_required": True,
+                "attribution_text": "Video by Example Creator on Coverr",
+                "rights_status": "provider_license_reference_attribution_required",
+                "third_party_rights_review_required": True,
+                "source_retrieved_at": "2026-12-04T12:00:00+00:00",
+            },
+        )
+        record = material._material_source_record(item, "/tmp/demo.mp4")
+        self.assertEqual(record["license_name"], "Coverr Stock Library License")
+        self.assertEqual(record["license_url"], "https://coverr.co/license")
+        self.assertTrue(record["attribution_required"])
+        self.assertTrue(record["third_party_rights_review_required"])
+        self.assertEqual(record["local_file"], "demo.mp4")
+
+    def test_local_scene_label_from_filename_extracts_and_normalizes_prefix(self):
+        self.assertEqual(
+            material.local_scene_label_from_filename("Pricing__dashboard.mp4"),
+            "Pricing",
+        )
+        self.assertEqual(
+            material.local_scene_label_from_filename(
+                "uploads/[Feature walkthrough]__screen-recording.mp4"
+            ),
+            "Feature walkthrough",
+        )
+        self.assertIsNone(material.local_scene_label_from_filename("dashboard.mp4"))
+        self.assertIsNone(
+            material.local_scene_label_from_filename(("x" * 301) + "__clip.mp4")
+        )
+
+    def test_material_source_record_preserves_user_scene_assignment(self):
+        item = material.MaterialInfo(
+            provider="local",
+            duration=12,
+            source_info={
+                "provider": "local",
+                "search_term": "Pricing",
+                "scene_assignment": "user_supplied_filename",
+            },
+        )
+        record = material._material_source_record(item, "/tmp/pricing.mp4")
+        self.assertEqual(record["search_term"], "Pricing")
+        self.assertEqual(record["scene_assignment"], "user_supplied_filename")
+
+    def test_material_source_record_preserves_local_trim_metadata(self):
+        item = material.MaterialInfo(
+            provider="local",
+            duration=12,
+            source_info={
+                "provider": "local",
+                "trim_start_seconds": 2.5,
+                "trim_end_seconds": 10.0,
+            },
+        )
+
+        record = material._material_source_record(item, "/tmp/screen-1.mp4")
+
+        self.assertEqual(record["local_file"], "screen-1.mp4")
+        self.assertEqual(record["trim_start_seconds"], 2.5)
+        self.assertEqual(record["trim_end_seconds"], 10.0)
+
+    def test_material_source_record_rejects_invalid_local_trim_metadata(self):
+        invalid_sources = (
+            {"trim_start_seconds": True, "trim_end_seconds": None},
+            {"trim_start_seconds": -1.0, "trim_end_seconds": None},
+            {"trim_start_seconds": 3.0, "trim_end_seconds": 3.0},
+            {"trim_start_seconds": 3.0, "trim_end_seconds": float("inf")},
+        )
+        for source_info in invalid_sources:
+            with self.subTest(source_info=source_info):
+                item = material.MaterialInfo(
+                    provider="local",
+                    duration=12,
+                    source_info={"provider": "local", **source_info},
+                )
+                with self.assertRaisesRegex(ValueError, "trim"):
+                    material._material_source_record(item, "/tmp/screen-1.mp4")
+
+    def test_apply_local_scene_label_attaches_user_supplied_mapping(self):
+        item = material.MaterialInfo(
+            provider="local",
+            duration=12,
+            source_info={"provider": "local", "rights_status": "user_confirmed"},
+        )
+        result = material.apply_local_scene_label(item, "Pricing__dashboard.mp4")
+        self.assertIs(result, item)
+        self.assertEqual(item.source_info["search_term"], "Pricing")
+        self.assertEqual(item.source_info["scene_assignment"], "user_supplied_filename")
+        self.assertEqual(item.source_info["rights_status"], "user_confirmed")
+
+    def test_apply_local_scene_label_leaves_unlabelled_upload_unchanged(self):
+        item = material.MaterialInfo(
+            provider="local",
+            duration=12,
+            source_info={"provider": "local", "rights_status": "user_confirmed"},
+        )
+        before = dict(item.source_info)
+        result = material.apply_local_scene_label(item, "dashboard.mp4")
+        self.assertIs(result, item)
+        self.assertEqual(item.source_info, before)
 
     def test_search_pexels_uses_tls_verification_by_default(self):
         """
@@ -113,6 +369,18 @@ class TestMaterialTlsVerification(unittest.TestCase):
             "https://www.pexels.com/@creator/",
         )
         self.assertEqual(results[0].source_info["rendition"]["id"], "987")
+        self.assertEqual(results[0].source_info["license_name"], "Pexels License")
+        self.assertEqual(results[0].source_info["license_url"], "https://www.pexels.com/license/")
+        self.assertFalse(results[0].source_info["attribution_required"])
+        self.assertTrue(results[0].source_info["third_party_rights_review_required"])
+        self.assertTrue(results[0].source_info["rights_eligible_for_auto_use"])
+        self.assertEqual(results[0].source_info["license_name"], "Pexels License")
+        self.assertEqual(
+            results[0].source_info["license_url"],
+            "https://www.pexels.com/license/",
+        )
+        self.assertFalse(results[0].source_info["attribution_required"])
+        self.assertTrue(results[0].source_info["source_retrieved_at"])
 
     def test_search_pexels_skips_malformed_entries_without_losing_good_videos(self):
         config.app["pexels_api_keys"] = ["pexels-key"]
@@ -191,6 +459,9 @@ class TestMaterialTlsVerification(unittest.TestCase):
                     {
                         "id": 2,
                         "duration": 8,
+                        "pageURL": "https://pixabay.com/videos/example-2/",
+                        "user": "Pixabay Creator",
+                        "tags": "cat pet animal",
                         "videos": {
                             "large": {
                                 "width": 1080,
@@ -210,6 +481,10 @@ class TestMaterialTlsVerification(unittest.TestCase):
             [item.url for item in results],
             ["https://example.com/pixabay-good.mp4"],
         )
+        self.assertEqual(results[0].source_info["tags"], "cat pet animal")
+        self.assertEqual(results[0].source_info["license_name"], "Pixabay Content License")
+        self.assertTrue(results[0].source_info["rights_eligible_for_auto_use"])
+        self.assertTrue(results[0].source_info["third_party_rights_review_required"])
 
     def test_search_coverr_skips_malformed_hit_without_losing_good_video(self):
         config.app["coverr_api_keys"] = ["coverr-key"]
@@ -421,7 +696,9 @@ class TestMaterialTlsVerification(unittest.TestCase):
         self.assertIn("/v1/videos/search?", pexels_url)
         self.assertIn("orientation=portrait", pexels_url)
         self.assertIn("page_size=20", coverr_url)
-        self.assertIn("filter=is_vertical%3Atrue", coverr_url)
+        self.assertIn("is_premium%3Afalse", coverr_url)
+        self.assertIn("is_ai_generated%3Afalse", coverr_url)
+        self.assertIn("is_vertical%3Atrue", coverr_url)
         for results in (pexels_results, pixabay_results, coverr_results):
             self.assertEqual(
                 [item.url for item in results],
@@ -485,8 +762,8 @@ class TestMaterialTlsVerification(unittest.TestCase):
         config.proxy.clear()
         fake_response = SimpleNamespace(json=lambda: {"hits": []})
         cases = (
-            (material.VideoAspect.portrait, "filter=is_vertical%3Atrue"),
-            (material.VideoAspect.landscape, "filter=is_vertical%3Afalse"),
+            (material.VideoAspect.portrait, "is_vertical%3Atrue"),
+            (material.VideoAspect.landscape, "is_vertical%3Afalse"),
             (material.VideoAspect.square, None),
         )
 
@@ -1981,6 +2258,11 @@ class TestCoverrProvider(unittest.TestCase):
             item.source_info["creator"]["profile_page"],
             "https://coverr.co/creators/example",
         )
+        self.assertEqual(item.source_info["license_name"], "Coverr Stock Library License")
+        self.assertEqual(item.source_info["license_url"], "https://coverr.co/license")
+        self.assertTrue(item.source_info["attribution_required"])
+        self.assertIn("Coverr Creator", item.source_info["attribution_text"])
+        self.assertTrue(item.source_info["third_party_rights_review_required"])
         # Bearer auth + TLS verify on by default
         self.assertEqual(
             get.call_args.kwargs["headers"]["Authorization"], "Bearer coverr-key"

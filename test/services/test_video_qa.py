@@ -20,6 +20,60 @@ class TestVideoQA(unittest.TestCase):
                 [(0.0, 1.2), (1.3, 2.0)],
             )
 
+    def test_subtitle_readability_accepts_concise_timed_captions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            subtitle = Path(directory) / "readable.srt"
+            subtitle.write_text(
+                "1\n00:00:00,000 --> 00:00:02,000\n"
+                "A clear readable caption.\n\n"
+                "2\n00:00:02,100 --> 00:00:04,000\n"
+                "Another concise line.\n",
+                encoding="utf-8",
+            )
+            report = video_qa.inspect_subtitle_readability(str(subtitle))
+
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["cue_count"], 2)
+
+    def test_subtitle_readability_rejects_fast_or_overlong_cues(self):
+        with tempfile.TemporaryDirectory() as directory:
+            subtitle = Path(directory) / "unreadable.srt"
+            subtitle.write_text(
+                "1\n00:00:00,000 --> 00:00:00,500\n"
+                "This is a very long caption that is spoken far too quickly.\n\n"
+                "2\n00:00:01,000 --> 00:00:06,000\n"
+                + ("A" * 100)
+                + "\n",
+                encoding="utf-8",
+            )
+            report = video_qa.inspect_subtitle_readability(str(subtitle))
+
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("reading speed" in item for item in report["violations"]))
+        self.assertTrue(any("characters" in item for item in report["violations"]))
+
+    def test_subtitle_readability_rejects_invalid_threshold_types_and_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            subtitle = Path(directory) / "readable.srt"
+            subtitle.write_text(
+                "1\\n00:00:00,000 --> 00:00:02,000\\n"
+                "A clear readable caption.\\n",
+                encoding="utf-8",
+            )
+            invalid_thresholds = (
+                {"max_characters_per_second": float("nan")},
+                {"max_words_per_second": 0},
+                {"max_characters_per_cue": True},
+                {"min_cue_duration": float("nan")},
+                {"max_cue_duration": 0.1},
+            )
+            for kwargs in invalid_thresholds:
+                with self.subTest(kwargs=kwargs):
+                    with self.assertRaisesRegex(ValueError, "thresholds"):
+                        video_qa.inspect_subtitle_readability(
+                            str(subtitle), **kwargs
+                        )
+
     def test_parse_srt_timeline_rejects_reversed_or_overlapping_cues(self):
         with tempfile.TemporaryDirectory() as directory:
             subtitle = Path(directory) / "captions.srt"
@@ -67,13 +121,56 @@ class TestVideoQA(unittest.TestCase):
                     expected_duration=5.0,
                     expected_resolution=(1080, 1920),
                     subtitle_path=str(srt),
+                    strict_caption_readability=True,
                 )
         self.assertTrue(report.passed, report.errors)
+        self.assertTrue(report.checks["subtitle_readability"]["passed"])
         self.assertEqual(report.checks["subtitle_cue_count"], 1)
         self.assertTrue(report.checks["audio_stream"])
         self.assertEqual(report.checks["resolution"], [1080, 1920])
 
 
+
+    def test_strict_render_qa_rejects_unreadable_subtitle_cues(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mp4 = Path(directory) / "final.mp4"
+            mp4.write_bytes(b"fake-mp4")
+            srt = Path(directory) / "captions.srt"
+            srt.write_text(
+                "1\n00:00:00,000 --> 00:00:00,500\n"
+                "This caption is much too fast to read comfortably.\n",
+                encoding="utf-8",
+            )
+            metadata = {
+                "format": {"duration": "5.1", "format_name": "mov,mp4"},
+                "streams": [
+                    {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920},
+                    {"codec_type": "audio", "codec_name": "aac"},
+                ],
+            }
+            with (
+                patch.object(video_qa, "_probe", return_value=metadata),
+                patch.object(video_qa, "_decode_video", return_value=True),
+                patch.object(
+                    video_qa,
+                    "_measure_audio_levels",
+                    return_value={
+                        "mean_volume_db": -20.0,
+                        "peak_volume_db": -1.0,
+                        "measurements_finite": True,
+                    },
+                ),
+            ):
+                report = video_qa.inspect_rendered_video(
+                    str(mp4),
+                    expected_duration=5.0,
+                    expected_resolution=(1080, 1920),
+                    subtitle_path=str(srt),
+                    strict_caption_readability=True,
+                )
+
+        self.assertFalse(report.passed)
+        self.assertIn("subtitle readability failed", " ".join(report.errors))
 
     def test_scene_coverage_requires_every_expected_narration_scene(self):
         report = video_qa.inspect_scene_coverage(
@@ -97,6 +194,44 @@ class TestVideoQA(unittest.TestCase):
         )
         self.assertTrue(report["coverage_passed"])
         self.assertEqual(report["missing_scenes"], [])
+
+    def test_scene_coverage_rejects_timeline_scenes_outside_the_script(self):
+        report = video_qa.inspect_scene_coverage(
+            ["Hook", "Pricing"],
+            [
+                {"scene": "Hook"},
+                {"scene": "unrelated product montage"},
+                {"scene": "Pricing"},
+            ],
+        )
+        self.assertFalse(report["coverage_passed"])
+        self.assertEqual(report["unexpected_scenes"], ["unrelated product montage"])
+        self.assertEqual(report["missing_scenes"], [])
+
+    def test_scene_coverage_rejects_out_of_order_timeline_scenes(self):
+        report = video_qa.inspect_scene_coverage(
+            ["Hook", "Pricing", "CTA"],
+            [
+                {"scene": "Hook"},
+                {"scene": "CTA"},
+                {"scene": "Pricing"},
+            ],
+        )
+        self.assertFalse(report["coverage_passed"])
+        self.assertEqual(report["present_scene_order"], ["Hook", "CTA", "Pricing"])
+        self.assertFalse(report["scene_order_matches"])
+
+    def test_scene_coverage_rejects_unlabelled_timeline_segments(self):
+        report = video_qa.inspect_scene_coverage(
+            ["Hook", "Pricing"],
+            [
+                {"scene": "Hook"},
+                {"scene": ""},
+                {"scene": "Pricing"},
+            ],
+        )
+        self.assertFalse(report["coverage_passed"])
+        self.assertEqual(report["unlabelled_segments"], [1])
 
     def test_scene_coverage_rejects_empty_expected_scene_list(self):
         report = video_qa.inspect_scene_coverage([], [{"scene": "unrequested clip"}])

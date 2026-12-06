@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import datetime, timezone
+from html import unescape
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
@@ -25,6 +27,126 @@ _ISO_DURATION = re.compile(
     r"^PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$",
     re.IGNORECASE,
 )
+
+
+def _metadata_text(value: Any) -> str:
+    """Convert MediaWiki metadata values to bounded plain text."""
+    if isinstance(value, dict):
+        value = value.get("value", "")
+    text = unescape(str(value or ""))
+    text = re.sub(r"<[^>]*>", " ", text)
+    return re.sub(r"\s+", " ", text).strip()[:2000]
+
+
+def _safe_metadata_url(value: Any) -> str:
+    raw = _metadata_text(value)
+    try:
+        parsed = urlsplit(raw)
+    except ValueError:
+        return ""
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+        return ""
+    if parsed.username or parsed.password:
+        return ""
+    return raw
+
+
+def _source_retrieved_at() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _license_restrictions(license_name: str, license_url: str = "") -> list[str]:
+    normalized = f"{license_name or ''} {license_url or ''}".casefold()
+    restrictions = []
+    if "noncommercial" in normalized or re.search(r"\b(?:nc)\b", normalized):
+        restrictions.append("noncommercial")
+    if "no derivatives" in normalized or re.search(r"\bnd\b", normalized):
+        restrictions.append("no_derivatives")
+    if "share alike" in normalized or re.search(r"\bsa\b", normalized):
+        restrictions.append("share_alike")
+    return restrictions
+
+
+def _license_rights_status(license_name: str, license_url: str) -> str:
+    """Recognize only explicitly supported permissive licenses; unknown is not clearance."""
+    if _license_restrictions(license_name, license_url):
+        return "license_restrictions_require_review"
+    normalized_name = re.sub(r"[^a-z0-9]+", " ", str(license_name or "").casefold()).strip()
+    try:
+        parsed_license_url = urlsplit(str(license_url or ""))
+        license_port = parsed_license_url.port
+    except ValueError:
+        return "rights_review_required"
+    license_host = (parsed_license_url.hostname or "").casefold().rstrip(".")
+    license_path = parsed_license_url.path.casefold()
+    if (
+        parsed_license_url.scheme != "https"
+        or license_host != "creativecommons.org"
+        or parsed_license_url.username
+        or parsed_license_url.password
+        or license_port not in (None, 443)
+    ):
+        return "rights_review_required"
+    # Accept only canonical versioned Creative Commons URLs, not arbitrary
+    # paths on the right host. If the source label includes a version, it must
+    # agree with the URL version.
+    source_version_match = re.search(
+        r"(?<!\d)(1\.0|2\.0|2\.5|3\.0|4\.0)(?!\d)",
+        str(license_name or "").casefold(),
+    )
+    source_version = source_version_match.group(1) if source_version_match else None
+    zero_match = re.fullmatch(r"/publicdomain/zero/(1\.0)/?", license_path)
+    mark_match = re.fullmatch(r"/publicdomain/mark/(1\.0)/?", license_path)
+    by_match = re.fullmatch(
+        r"/licenses/by/(1\.0|2\.0|2\.5|3\.0|4\.0)/?",
+        license_path,
+    )
+    is_public_domain_name = (
+        bool(re.search(r"\bcc0(?:\s|$)", normalized_name))
+        or "public domain" in normalized_name
+    )
+    is_cc_by_name = (
+        bool(re.search(r"\bcc by(?:\s|$)", normalized_name))
+        or "creative commons attribution" in normalized_name
+    )
+    public_domain_match = zero_match or mark_match
+    if (
+        is_public_domain_name
+        and public_domain_match
+        and (source_version is None or source_version == public_domain_match.group(1))
+    ) or (
+        is_cc_by_name
+        and by_match
+        and (source_version is None or source_version == by_match.group(1))
+    ):
+        return "asset_license_metadata_present"
+    return "rights_review_required"
+
+
+def _license_auto_use_eligible(
+    license_name: str, license_url: str, attribution_text: str
+) -> bool:
+    """Require a recognized permissive license and its required attribution data."""
+    if _license_rights_status(license_name, license_url) != "asset_license_metadata_present":
+        return False
+    attribution_required = _attribution_required(license_name, license_url)
+    if attribution_required is False:
+        return True
+    return attribution_required is True and bool(str(attribution_text or "").strip())
+
+
+def _attribution_required(license_name: str, license_url: str = "") -> bool | None:
+    normalized = f"{license_name or ''} {license_url or ''}".casefold()
+    if "cc0" in normalized or "public domain" in normalized or "/zero/" in normalized:
+        return False
+    if (
+        "cc by" in normalized
+        or "creative commons attribution" in normalized
+        or "/licenses/by/" in normalized
+        or "/licenses/by-" in normalized
+    ):
+        return True
+    return None
 
 
 def _duration_seconds(value: str) -> float | None:
@@ -92,7 +214,9 @@ def search_videos_wikimedia_commons(
         direct_url = info.get("url")
         width, height = info.get("width"), info.get("height")
         metadata = info.get("extmetadata") or {}
-        duration_field = metadata.get("Duration", {}) if isinstance(metadata, dict) else {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        duration_field = metadata.get("Duration", {})
         duration = _duration_seconds(duration_field.get("value", "") if isinstance(duration_field, dict) else "")
         if (
             not mime.startswith("video/")
@@ -113,6 +237,32 @@ def search_videos_wikimedia_commons(
                 "search_term": search_term,
                 "asset_id": title,
                 "source_page": "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_"), safe=":/"),
+                "license_name": _metadata_text(metadata.get("LicenseShortName")),
+                "license_url": _safe_metadata_url(metadata.get("LicenseUrl")),
+                "license_restrictions": _license_restrictions(
+                    _metadata_text(metadata.get("LicenseShortName")),
+                    _safe_metadata_url(metadata.get("LicenseUrl")),
+                ),
+                "attribution_text": (
+                    _metadata_text(metadata.get("Attribution"))
+                    or _metadata_text(metadata.get("Artist"))
+                ),
+                "attribution_required": _attribution_required(
+                    _metadata_text(metadata.get("LicenseShortName")),
+                    _safe_metadata_url(metadata.get("LicenseUrl")),
+                ),
+                "rights_status": _license_rights_status(
+                    _metadata_text(metadata.get("LicenseShortName")),
+                    _safe_metadata_url(metadata.get("LicenseUrl")),
+                ),
+                "rights_eligible_for_auto_use": _license_auto_use_eligible(
+                    _metadata_text(metadata.get("LicenseShortName")),
+                    _safe_metadata_url(metadata.get("LicenseUrl")),
+                    _metadata_text(metadata.get("Attribution"))
+                    or _metadata_text(metadata.get("Artist")),
+                ),
+                "source_retrieved_at": _source_retrieved_at(),
+                "third_party_rights_review_required": True,
                 "rendition": {"width": width, "height": height},
             },
         ))
@@ -170,6 +320,9 @@ def search_videos_internet_archive(
                 f"identifier={identifier}, error={type(exc).__name__}"
             )
             continue
+        item_metadata = metadata_payload.get("metadata")
+        if not isinstance(item_metadata, dict):
+            item_metadata = {}
         files = metadata_payload.get("files", [])
         if not isinstance(files, list):
             continue
@@ -202,6 +355,41 @@ def search_videos_internet_archive(
                     "search_term": search_term,
                     "asset_id": identifier,
                     "source_page": f"https://archive.org/details/{quote(identifier, safe='')}",
+                    "license_name": (
+                        _metadata_text(item_metadata.get("license"))
+                        or "License name not specified"
+                    ),
+                    "license_url": _safe_metadata_url(
+                        item_metadata.get("licenseurl")
+                    ),
+                    "license_restrictions": _license_restrictions(
+                        _metadata_text(item_metadata.get("license")),
+                        _safe_metadata_url(item_metadata.get("licenseurl")),
+                    ),
+                    "attribution_text": _metadata_text(
+                        item_metadata.get("creator")
+                        or document.get("creator")
+                    ),
+                    "attribution_required": _attribution_required(
+                        _metadata_text(item_metadata.get("license")),
+                        _safe_metadata_url(item_metadata.get("licenseurl")),
+                    ),
+                    "rights_status": _license_rights_status(
+                        _metadata_text(item_metadata.get("license")),
+                        _safe_metadata_url(
+                            item_metadata.get("licenseurl")
+                        ),
+                    ),
+                    "rights_eligible_for_auto_use": _license_auto_use_eligible(
+                        _metadata_text(item_metadata.get("license")),
+                        _safe_metadata_url(item_metadata.get("licenseurl")),
+                        _metadata_text(
+                            item_metadata.get("creator")
+                            or document.get("creator")
+                        ),
+                    ),
+                    "source_retrieved_at": _source_retrieved_at(),
+                    "third_party_rights_review_required": True,
                     "rendition": {"width": width, "height": height},
                 },
             ))
@@ -360,6 +548,11 @@ def search_videos_official_pages(
                     "provider": "official_product_page",
                     "search_term": search_term,
                     "source_page": page_url,
+                    "license_name": "Not stated on source page",
+                    "rights_status": "rights_review_required",
+                    "rights_eligible_for_auto_use": False,
+                    "source_retrieved_at": _source_retrieved_at(),
+                    "third_party_rights_review_required": True,
                     "rendition": {"width": width, "height": height},
                 },
             ))
@@ -379,7 +572,16 @@ def search_authorized_web_videos(
         search_videos_official_pages,
     ):
         try:
-            results.extend(provider(search_term, minimum_duration, video_aspect))
+            candidates = provider(search_term, minimum_duration, video_aspect)
+            for item in candidates:
+                source_info = item.source_info if isinstance(item.source_info, dict) else {}
+                if source_info.get("rights_eligible_for_auto_use") is not True:
+                    logger.warning(
+                        "authorized web media skipped because its asset license "
+                        f"could not be cleared for automatic use: provider={provider.__name__}"
+                    )
+                    continue
+                results.append(item)
         except Exception as exc:
             logger.warning(
                 "authorized web media source failed; continuing: "
