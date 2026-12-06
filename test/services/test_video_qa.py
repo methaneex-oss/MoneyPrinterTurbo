@@ -121,13 +121,56 @@ class TestVideoQA(unittest.TestCase):
                     expected_duration=5.0,
                     expected_resolution=(1080, 1920),
                     subtitle_path=str(srt),
+                    strict_caption_readability=True,
                 )
         self.assertTrue(report.passed, report.errors)
+        self.assertTrue(report.checks["subtitle_readability"]["passed"])
         self.assertEqual(report.checks["subtitle_cue_count"], 1)
         self.assertTrue(report.checks["audio_stream"])
         self.assertEqual(report.checks["resolution"], [1080, 1920])
 
 
+
+    def test_strict_render_qa_rejects_unreadable_subtitle_cues(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mp4 = Path(directory) / "final.mp4"
+            mp4.write_bytes(b"fake-mp4")
+            srt = Path(directory) / "captions.srt"
+            srt.write_text(
+                "1\n00:00:00,000 --> 00:00:00,500\n"
+                "This caption is much too fast to read comfortably.\n",
+                encoding="utf-8",
+            )
+            metadata = {
+                "format": {"duration": "5.1", "format_name": "mov,mp4"},
+                "streams": [
+                    {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920},
+                    {"codec_type": "audio", "codec_name": "aac"},
+                ],
+            }
+            with (
+                patch.object(video_qa, "_probe", return_value=metadata),
+                patch.object(video_qa, "_decode_video", return_value=True),
+                patch.object(
+                    video_qa,
+                    "_measure_audio_levels",
+                    return_value={
+                        "mean_volume_db": -20.0,
+                        "peak_volume_db": -1.0,
+                        "measurements_finite": True,
+                    },
+                ),
+            ):
+                report = video_qa.inspect_rendered_video(
+                    str(mp4),
+                    expected_duration=5.0,
+                    expected_resolution=(1080, 1920),
+                    subtitle_path=str(srt),
+                    strict_caption_readability=True,
+                )
+
+        self.assertFalse(report.passed)
+        self.assertIn("subtitle readability failed", " ".join(report.errors))
 
     def test_scene_coverage_requires_every_expected_narration_scene(self):
         report = video_qa.inspect_scene_coverage(
