@@ -92,7 +92,7 @@ class TestMaterialTlsVerification(unittest.TestCase):
         )
 
     def test_material_source_record_preserves_license_provenance(self):
-        item = MaterialInfo(
+        item = material.MaterialInfo(
             provider="coverr",
             duration=12,
             source_info={
@@ -113,6 +113,36 @@ class TestMaterialTlsVerification(unittest.TestCase):
         self.assertTrue(record["attribution_required"])
         self.assertTrue(record["third_party_rights_review_required"])
         self.assertEqual(record["local_file"], "demo.mp4")
+
+    def test_local_scene_label_from_filename_extracts_and_normalizes_prefix(self):
+        self.assertEqual(
+            material.local_scene_label_from_filename("Pricing__dashboard.mp4"),
+            "Pricing",
+        )
+        self.assertEqual(
+            material.local_scene_label_from_filename(
+                "uploads/[Feature walkthrough]__screen-recording.mp4"
+            ),
+            "Feature walkthrough",
+        )
+        self.assertIsNone(material.local_scene_label_from_filename("dashboard.mp4"))
+        self.assertIsNone(
+            material.local_scene_label_from_filename(("x" * 301) + "__clip.mp4")
+        )
+
+    def test_material_source_record_preserves_user_scene_assignment(self):
+        item = material.MaterialInfo(
+            provider="local",
+            duration=12,
+            source_info={
+                "provider": "local",
+                "search_term": "Pricing",
+                "scene_assignment": "user_supplied_filename",
+            },
+        )
+        record = material._material_source_record(item, "/tmp/pricing.mp4")
+        self.assertEqual(record["search_term"], "Pricing")
+        self.assertEqual(record["scene_assignment"], "user_supplied_filename")
 
     def test_search_pexels_uses_tls_verification_by_default(self):
         """
