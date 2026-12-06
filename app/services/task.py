@@ -2649,6 +2649,62 @@ def _schedule_cross_post(
     return None
 
 
+def _generate_solo_stack_thumbnails(
+    task_id: str,
+    final_video_paths: list[str],
+    video_subject: str,
+) -> tuple[list[str | None], list[dict], list[str]]:
+    """Create real-frame covers and persist their provenance before publishing."""
+    thumbnail_paths: list[str | None] = [None] * len(final_video_paths)
+    thumbnail_records: list[dict] = []
+    thumbnail_warnings: list[str] = []
+    if (
+        config.app.get("solo_stack_mode") is not True
+        or config.app.get("solo_stack_thumbnail_enabled", True) is not True
+    ):
+        return thumbnail_paths, thumbnail_records, thumbnail_warnings
+
+    headline = str(
+        config.app.get("solo_stack_thumbnail_headline") or video_subject or ""
+    )
+    frame_offset = config.app.get("solo_stack_thumbnail_frame_offset_seconds", 0.5)
+    for index, final_path in enumerate(final_video_paths):
+        destination = Path(utils.task_dir(task_id)) / (
+            f"solo-stack-thumbnail-{index + 1}.jpg"
+        )
+        try:
+            record = thumbnail.generate_solo_stack_thumbnail(
+                final_path,
+                destination,
+                headline,
+                frame_offset_seconds=frame_offset,
+            )
+            thumbnail_paths[index] = record["path"]
+            thumbnail_records.append(record)
+        except Exception as exc:
+            message = (
+                f"thumbnail {index + 1} could not be generated "
+                f"({type(exc).__name__})"
+            )
+            thumbnail_warnings.append(message)
+            logger.warning(f"task {task_id}: {message}")
+
+    if thumbnail_records:
+        try:
+            if task_artifacts.patch_script_data(
+                task_id,
+                solo_stack_thumbnails=thumbnail_records,
+            ) is not True:
+                raise RuntimeError("thumbnail provenance update was not persisted")
+        except Exception as exc:
+            message = f"thumbnail provenance could not be persisted ({type(exc).__name__})"
+            thumbnail_warnings.append(message)
+            thumbnail_paths = [None] * len(final_video_paths)
+            logger.warning(f"task {task_id}: {message}")
+
+    return thumbnail_paths, thumbnail_records, thumbnail_warnings
+
+
 def _run_pipeline(
     task_id,
     params: VideoParams,
@@ -3100,54 +3156,14 @@ def _run_pipeline(
         f"task {task_id} finished, generated {len(final_video_paths)} videos."
     )
 
-    # Generate covers from actual rendered frames. The optional overlay is
-    # branding/headline text only; it never invents a product screenshot.
     solo_stack_mode = bool(config.app.get("solo_stack_mode", False))
-    thumbnail_paths: list[str | None] = [None] * len(final_video_paths)
-    thumbnail_records: list[dict] = []
-    thumbnail_warnings: list[str] = []
-    thumbnail_enabled = config.app.get("solo_stack_thumbnail_enabled", True)
-    if solo_stack_mode and thumbnail_enabled is True:
-        headline = str(
-            config.app.get("solo_stack_thumbnail_headline")
-            or params.video_subject
-            or ""
+    thumbnail_paths, thumbnail_records, thumbnail_warnings = (
+        _generate_solo_stack_thumbnails(
+            task_id,
+            final_video_paths,
+            params.video_subject or "",
         )
-        frame_offset = config.app.get(
-            "solo_stack_thumbnail_frame_offset_seconds", 0.5
-        )
-        for index, final_path in enumerate(final_video_paths):
-            destination = Path(utils.task_dir(task_id)) / (
-                f"solo-stack-thumbnail-{index + 1}.jpg"
-            )
-            try:
-                record = thumbnail.generate_solo_stack_thumbnail(
-                    final_path,
-                    destination,
-                    headline,
-                    frame_offset_seconds=frame_offset,
-                )
-                thumbnail_paths[index] = record["path"]
-                thumbnail_records.append(record)
-            except Exception as exc:
-                message = (
-                    f"thumbnail {index + 1} could not be generated "
-                    f"({type(exc).__name__})"
-                )
-                thumbnail_warnings.append(message)
-                logger.warning(f"task {task_id}: {message}")
-        if thumbnail_records:
-            try:
-                if task_artifacts.patch_script_data(
-                    task_id,
-                    solo_stack_thumbnails=thumbnail_records,
-                ) is not True:
-                    raise RuntimeError("thumbnail provenance update was not persisted")
-            except Exception as exc:
-                message = f"thumbnail provenance could not be persisted ({type(exc).__name__})"
-                thumbnail_warnings.append(message)
-                thumbnail_paths = [None] * len(final_video_paths)
-                logger.warning(f"task {task_id}: {message}")
+    )
 
     # 7. 先完成视频生成任务，再按需提交跨平台发布。第三方上传可能耗时
     # 数分钟，不应阻塞视频结果返回，也不能反向影响已经生成的成片。
