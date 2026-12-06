@@ -283,7 +283,10 @@ class UploadPostService:
                 logger.error(error)
                 return {"success": False, "error": error}
             synthetic_disclosure = (youtube_extra or {}).get("containsSyntheticMedia")
-            if synthetic_disclosure is not None and not isinstance(synthetic_disclosure, bool):
+            if (
+                "containsSyntheticMedia" in (youtube_extra or {})
+                and not isinstance(synthetic_disclosure, bool)
+            ):
                 error = "YouTube synthetic-content disclosure setting must be a boolean"
                 logger.error(error)
                 return {"success": False, "error": error}
