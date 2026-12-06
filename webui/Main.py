@@ -2563,6 +2563,7 @@ def _render_product_research_report(task_id):
                                     str(candidate.get("claim_id") or ""),
                                     verdict=verdict,
                                     rationale=rationale,
+                                    expected_trace_sha256=current_trace_sha256,
                                 )
                                 st.success("Operator assessment saved. This is an editorial attestation, not automated verification.")
                             except (OSError, ValueError, TypeError) as exc:
