@@ -186,7 +186,7 @@ def inspect_subtitle_readability(
     violations = []
     measurements = []
     for index, (start, end, caption) in enumerate(cues, start=1):
-        clean_caption = re.sub(r"<[^>]*>|\\{[^}]*\\}", "", caption).strip()
+        clean_caption = re.sub(r"<[^>]*>|\{[^}]*\}", "", caption).strip()
         duration = end - start
         character_count = len(clean_caption)
         word_count = len(_text_tokens(clean_caption))
