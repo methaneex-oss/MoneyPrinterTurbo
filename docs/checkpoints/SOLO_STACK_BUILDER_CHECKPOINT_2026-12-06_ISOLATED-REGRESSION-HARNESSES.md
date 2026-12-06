@@ -35,7 +35,9 @@ Three more focused harnesses were run using locally assembled copies of the curr
 - Technical video QA: **14 passed**. SRT parsing, scene coverage, audio/subtitle alignment logic, stream/duration/resolution checks and fail-closed QA branches. FFmpeg/ffprobe and ASR were mocked.
 - Scene visual verifier: **21 passed**. Verdict parsing, strict score validation, local/OpenRouter route policy, zero-price/no-fallback request options, image encoding and segment-bound validation. OpenAI and provider calls were mocked; a minimal route-policy stub was used.
 
-Total isolated harness results: **85 passed** across the five bounded code paths (28 Upload-Post + 7 evidence ledger + 15 presenter + 14 technical QA + 21 visual verifier). The latter three harnesses used locally assembled/condensed module copies and minimal stubs; they are smoke evidence, not execution of the checked-in project test files or full app integration.
+Total isolated harness results: **93 passed** across six bounded code paths (28 Upload-Post + 7 evidence ledger + 15 presenter + 14 technical QA + 21 visual verifier + 8 free-only policy). The latter three harnesses used locally assembled/condensed module copies and minimal stubs; they are smoke evidence, not execution of the checked-in project test files or full app integration.
+
+- Free-only policy: **8 passed** in an isolated harness covering OpenRouter free-route enforcement, local/private Ollama routing, provider/source allowlists, Edge TTS, BGM and publishing-platform restrictions. The ninth checked-in policy test, which imports the full application schema/model defaults, was not run in this minimal harness.
 
 ### Test defect found and corrected
 
