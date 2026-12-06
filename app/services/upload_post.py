@@ -169,6 +169,57 @@ class UploadPostService:
         # 上传前严格校验类型，避免将 TOML 字符串 "false" 当作真值而误报受众。
         return config.app.get("upload_post_youtube_made_for_kids", False)
 
+    def _validate_solo_stack_free_plan_quota(self, platforms: list) -> tuple[bool, str]:
+        """Fail closed unless the account is Free and has enough monthly upload credits."""
+        requested_platforms = {
+            str(platform or "").strip().lower()
+            for platform in platforms
+            if str(platform or "").strip()
+        }
+        if not requested_platforms:
+            return False, "Select at least one publishing destination before uploading."
+
+        headers = {"Authorization": f"Apikey {self.api_key}"}
+        try:
+            response = trace_http_call(
+                "GET",
+                requests.get,
+                f"{self.API_BASE}/api/uploadposts/me",
+                headers=headers,
+                timeout=15,
+                allow_redirects=False,
+            )
+            if 300 <= response.status_code < 400:
+                return False, "Upload-Post account verification returned a redirect; publishing is blocked."
+            response.raise_for_status()
+            account = response.json()
+        except requests.exceptions.RequestException:
+            return False, "Could not verify the Upload-Post plan and quota; publishing is blocked."
+        except (ValueError, TypeError):
+            return False, "Upload-Post returned invalid account/quota data; publishing is blocked."
+
+        if not isinstance(account, dict) or account.get("success") is not True:
+            return False, "Upload-Post account verification was not successful; publishing is blocked."
+        plan = account.get("plan")
+        if not isinstance(plan, str) or plan.strip().casefold() != "free":
+            return False, "Solo Stack publishing requires a verified Upload-Post Free plan; no upload was sent."
+
+        usage = account.get("api_usage")
+        if not isinstance(usage, dict):
+            return False, "Upload-Post did not provide monthly quota data; publishing is blocked."
+        remaining = usage.get("remaining")
+        if isinstance(remaining, bool) or not isinstance(remaining, int) or remaining < 0:
+            return False, "Upload-Post monthly quota data is invalid; publishing is blocked."
+
+        required_credits = len(requested_platforms)
+        if remaining < required_credits:
+            return False, (
+                "Insufficient Upload-Post Free-plan credits: "
+                f"{remaining} remaining, {required_credits} required for the selected platforms. "
+                "No upload was sent."
+            )
+        return True, ""
+
     def is_configured(self) -> bool:
         return bool(self.api_key and self.username and self.enabled)
 
@@ -199,6 +250,12 @@ class UploadPostService:
         if not os.path.exists(video_path):
             logger.error(f"Video file not found: {video_path}")
             return {"success": False, "error": f"Video file not found: {video_path}"}
+
+        if bool(config.app.get("solo_stack_mode", False)):
+            quota_ok, quota_error = self._validate_solo_stack_free_plan_quota(platforms)
+            if not quota_ok:
+                logger.warning(quota_error)
+                return {"success": False, "error": quota_error}
 
         has_youtube = any(p.startswith("youtube") for p in platforms)
         if has_youtube:
