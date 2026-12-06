@@ -149,6 +149,20 @@ def _creator_info(value: Any) -> dict[str, str] | None:
     return creator or None
 
 
+def local_scene_label_from_filename(filename: str | None) -> str | None:
+    """Read an optional user-supplied scene label from Scene Name__clip.ext."""
+    raw_name = str(filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    stem = Path(raw_name).stem
+    if "__" not in stem:
+        return None
+    label, _remainder = stem.split("__", 1)
+    label = re.sub(r"[\x00-\x1f\x7f]+", " ", label)
+    label = re.sub(r"\s+", " ", label).strip(" []()_-")
+    if not label or len(label) > 300:
+        return None
+    return label
+
+
 def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, Any]:
     """
     为成功下载的素材生成轻量来源记录。
@@ -196,7 +210,10 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
     asset_id = source.get("asset_id")
     source_page = _safe_public_url(source.get("source_page"))
     if isinstance(search_term, str) and search_term.strip():
-        record["search_term"] = search_term.strip()
+        record["search_term"] = search_term.strip()[:300]
+    scene_assignment = source.get("scene_assignment")
+    if scene_assignment in {"user_supplied_filename", "ordered_upload_distribution"}:
+        record["scene_assignment"] = scene_assignment
     if asset_id not in (None, ""):
         record["asset_id"] = str(asset_id)
     if source_page:
