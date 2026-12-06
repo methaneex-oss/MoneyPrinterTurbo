@@ -111,6 +111,19 @@ class TestVideoQA(unittest.TestCase):
         self.assertEqual(report["unexpected_scenes"], ["unrelated product montage"])
         self.assertEqual(report["missing_scenes"], [])
 
+    def test_scene_coverage_rejects_out_of_order_timeline_scenes(self):
+        report = video_qa.inspect_scene_coverage(
+            ["Hook", "Pricing", "CTA"],
+            [
+                {"scene": "Hook"},
+                {"scene": "CTA"},
+                {"scene": "Pricing"},
+            ],
+        )
+        self.assertFalse(report["coverage_passed"])
+        self.assertEqual(report["present_scene_order"], ["Hook", "CTA", "Pricing"])
+        self.assertFalse(report["scene_order_matches"])
+
     def test_scene_coverage_rejects_unlabelled_timeline_segments(self):
         report = video_qa.inspect_scene_coverage(
             ["Hook", "Pricing"],
