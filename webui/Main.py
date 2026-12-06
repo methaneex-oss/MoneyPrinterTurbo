@@ -10686,6 +10686,13 @@ def _render_generation_controls(
             )
             st.stop()
 
+        if config.app.get("solo_stack_mode") is True and st.session_state.get(
+            "local_video_trim_validation_error", False
+        ):
+            _remove_active_generation_task(task_id)
+            st.error("Correct the local recording trim ranges before generating.")
+            st.stop()
+
         if uploaded_files:
             # 每次重新上传时都以本次选择的素材为准，避免旧素材不断重复追加。
             try:
@@ -10693,6 +10700,11 @@ def _render_generation_controls(
                     _save_uploaded_local_materials(
                         uploaded_files,
                         rights_confirmed=True,
+                        trim_ranges=(
+                            st.session_state.get("local_video_trim_ranges")
+                            if config.app.get("solo_stack_mode") is True
+                            else None
+                        ),
                     )
                 )
             except material_upload_service.MaterialUploadError as exc:
@@ -10703,6 +10715,11 @@ def _render_generation_controls(
             except material_upload_service.MaterialServiceError as exc:
                 _remove_active_generation_task(task_id)
                 logger.error(f"WebUI local material upload failed: {exc}")
+                st.error(str(exc))
+                st.stop()
+            except ValueError as exc:
+                _remove_active_generation_task(task_id)
+                logger.warning(f"WebUI local recording trim was rejected: {exc}")
                 st.error(str(exc))
                 st.stop()
             # 将已上传并保存到本地的视频素材写入会话，供后续只改文案时直接复用。
