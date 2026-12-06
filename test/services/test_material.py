@@ -53,6 +53,33 @@ class _FakeVideoDownloadResponse:
         yield self.content_bytes
 
 
+class TestLocalMaterialTrimPersistence(unittest.TestCase):
+    def test_operator_trim_manifest_persistence_failure_blocks_material_pipeline(self):
+        with patch.object(
+            material.task_artifacts,
+            "patch_script_data",
+            return_value=False,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "trim provenance"):
+                material._persist_material_sources(
+                    "task-trim",
+                    [{"local_file": "screen.mp4", "trim_start_seconds": 2.0}],
+                )
+
+    def test_ordinary_material_provenance_remains_best_effort(self):
+        with patch.object(
+            material.task_artifacts,
+            "patch_script_data",
+            return_value=False,
+        ):
+            self.assertIsNone(
+                material._persist_material_sources(
+                    "task-ordinary",
+                    [{"local_file": "stock.mp4", "provider": "pixabay"}],
+                )
+            )
+
+
 class TestLocalMaterialTrimProvenance(unittest.TestCase):
     def test_operator_trim_and_original_filename_are_persisted(self):
         item = SimpleNamespace(
