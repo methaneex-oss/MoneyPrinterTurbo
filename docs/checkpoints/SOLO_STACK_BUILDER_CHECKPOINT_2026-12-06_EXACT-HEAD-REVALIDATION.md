@@ -177,3 +177,39 @@ The checked-in test modules now contain 16 video-QA tests and 99 task tests. The
 - The product requirements still include unresolved acceptance work beyond this scene-coverage correction, including a genuine production render and exact-head independent verification.
 
 **Assurance:** no 75%+ implementation-and-test assurance is claimed. The code correction is implemented and its isolated helper logic was exercised; repository-level and production evidence remain blocked.
+
+
+---
+
+## Follow-up — YouTube synthetic-content disclosure is now explicit
+
+**Source HEAD before this checkpoint update:** `8562a9899062290bfb5fb0caa6400eb4a060901f`
+
+A publishing-path review found that the Upload-Post adapter always sent `containsSyntheticMedia=true`, even when the caller explicitly supplied `false`. The UI did not expose this choice. That was not an accurate representation of the actual content and could over-disclose ordinary stylized animation, AI-assisted scripting or captioning.
+
+Corrected the path:
+- Added an explicit YouTube AI-content disclosure selector in the existing publishing settings.
+- The selector defaults to `false`, preserves an invalid saved value as unset, and explains that it should be enabled for realistic, meaningfully AI-generated or AI-altered content that could be mistaken for real footage.
+- Captures the selected boolean when the background publishing job is scheduled.
+- `_run_cross_post()` passes that captured value through to Upload-Post.
+- The adapter now sends the selected `true` or `false` value and rejects non-boolean/null values before the upload POST.
+- Added regressions for explicit true, explicit false, invalid values, queue-time snapshotting and task-to-provider propagation. The default task test now expects false.
+
+Files changed:
+- `webui/Main.py`
+- `app/services/task.py`
+- `app/services/upload_post.py`
+- `test/services/test_task.py`
+- `test/services/test_upload_post.py`
+
+Current checked-in test counts: `test_task.py` has 102 test methods; `test_upload_post.py` has 30. These tests are authored, not executed in the full repository environment. A separate isolated boolean-contract harness exercised explicit false, explicit true, null rejection and omitted-field behavior: **4/4 passed**. This does not replace the checked-in tests or provider integration.
+
+Policy reference used for the disclosure condition: YouTube Help, [Disclosing use of GenAI content](https://support.google.com/youtube/answer/14328491?hl=en). YouTube's current guidance requires disclosure for realistic AI-generated/meaningfully altered content (and AI-generated music that is the main focus); clearly unrealistic animation and production assistance such as scripts/captions do not, by themselves, require disclosure. The setting remains an explicit creator decision; the code does not infer disclosure from the mere presence of AI assistance.
+
+## Updated verification boundary
+
+- PR #19 remains open, draft and unmerged.
+- Exact-head repository test, lint, compile, Docker E2E and commit-check evidence are still absent. No 75%+ assurance is claimed.
+- The independent runtime host is still not evidenced as provisioned.
+- Thumbnail generation/selection and per-recording trim-point controls are not established by the current source review; they remain requirements-level gaps to verify and implement before acceptance.
+- Presenter identity code exists, but the user has approved the concept of an original recurring presenter rather than the final generated Stack artwork itself. Final visual acceptance remains pending.
