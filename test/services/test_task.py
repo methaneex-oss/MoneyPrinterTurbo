@@ -53,7 +53,7 @@ class TestSoloStackThumbnailPipeline(unittest.TestCase):
         self.assertEqual(
             ranges,
             {
-                "/tmp/screen-1.mp4": {
+                "screen-1.mp4": {
                     "start_seconds": 2.5,
                     "end_seconds": 12.0,
                 }
