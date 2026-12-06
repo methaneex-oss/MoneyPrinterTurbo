@@ -342,3 +342,47 @@ A final concurrency review added a second thumbnail existence check inside the b
 **Current code/test HEAD before this checkpoint refresh:** `30e10bdaa4e1d389e196715152e218886be41450`.
 
 Latest authored test-method inventory: task 115; video QA 17; web media discovery 11; material 89; Upload-Post 35; thumbnail 4 — 271 total. No checked-in test execution or exact-head Actions/status is available.
+
+
+## Builder independent self-review and bounded tests — 2026-12-07
+
+**Code/test review target before this checkpoint update:** `a30cada64f59e25391d011b4d5d0f389487942f9`.
+
+The Builder re-reviewed the recent thumbnail, local-recording trim, render-backend, material-provenance, YouTube disclosure and relevant task/WebUI integration changes. The following defects were identified during this pass and corrected on this branch:
+
+1. **Partial thumbnail failure lost the original video association.** Successful thumbnail records were compacted into a list, so a thumbnail for video 2 could be labelled/downloaded as thumbnail 1 if video 1 failed. Each record now carries its 1-based `video_index`; the UI uses it for the caption and download filename. A regression covers first-fails/second-succeeds.
+2. **Operator trim metadata was omitted from the persisted material-source allowlist.** The renderer therefore had no durable trim instructions to recover. Valid trim metadata is now persisted only for local, permission-confirmed uploads. External provider metadata cannot inject operator trim ranges.
+3. **Trim manifest and renderer key contracts were inconsistent.** The task manifest resolver now returns basename-keyed ranges, matching the renderer's lookup. Tests cover manifest recovery and renderer resolution.
+4. **Trim provenance persistence was best-effort.** Losing an operator's trim edit could silently render the untrimmed source. If an actual non-default trim instruction exists and the manifest cannot be persisted, the material pipeline now fails closed. Ordinary stock-material provenance remains best-effort.
+5. **Stale saved trim values could exceed the current UI control bounds.** The WebUI now sanitizes non-finite, negative and over-limit saved values before creating the number inputs.
+6. **Trim ranges were not sufficiently scoped.** The task resolver now applies them only to local records with explicit `rights_status=user_confirmed`; external-provider records are ignored even if they contain similarly named fields.
+7. **A pre-existing failed-task WebUI result block had duplicate/mis-indented research rendering.** It was corrected so the failed-state branch renders the report/logs and returns in the intended scope.
+8. **YouTube synthetic/altered-content disclosure previously treated an absent setting as false.** The setting now remains unset until the operator explicitly chooses Yes or No. Scheduling and direct YouTube upload reject an unanswered/non-boolean choice before the upload request; the answer is captured in the queued job rather than inferred from AI use.
+
+### Builder test evidence
+
+These checks were performed locally in an isolated review workspace because a full repository checkout and its complete dependency environment were unavailable:
+
+- Fetched `app/services/thumbnail.py` was copied into an isolated package with its checked-in `test_thumbnail.py` cases. `pytest -q`: **4 passed**.
+- `compileall` passed for that extracted thumbnail module and its test file.
+- A real 2-second synthetic MP4 was generated with FFmpeg; the thumbnail function extracted a frame and produced a valid 1080×1920 JPEG (105,814 bytes). Source and output SHA-256 values matched the recorded provenance.
+- The partial-thumbnail-failure association helper check passed.
+- A six-case isolated trim contract check passed: permission-scoped local trim persistence, manifest/basename recovery, renderer range resolution, default full-source behaviour, open-ended trim, invalid trim rejection and out-of-duration rejection.
+
+These are isolated-source/helper checks. They are **not** execution of the repository's complete checked-in test modules and do not prove the full UI-to-render workflow end to end.
+
+### Test inventory and remaining verification
+
+At the reviewed source snapshot, 13 selected test modules contain **480 test methods**: task 118, video 81, material 96, Upload-Post 35, video QA 17, web-media discovery 11, thumbnail 4, product research 60, visual verifier 23, Solo Stack policy 9, presenter integration 9, presenter quality 15 and notebook 2. This is a method inventory, not a pass count and not the full repository test count.
+
+- Full repository pytest/coverage: **not run**.
+- Ruff: **not run**; Ruff is not installed in the isolated environment and network access is unavailable to install it.
+- Full repository compileall: **not run**.
+- Docker build/production E2E: **not run**.
+- Full WebUI runtime/manual trim interaction: **not run**.
+- Complete real-topic production episode and final MP4 editorial QA: **not run**.
+- Exact-head GitHub Actions/status: **no run/status returned**.
+
+A separate draft trigger-only PR (#20) was created against the same base branch and updated to the Builder branch snapshot to request repository-managed automatic checks. It did not create an Actions run. No workflow dispatch action is available through the connected GitHub integration; do not report CI as triggered or passed.
+
+**Builder verdict: PARTIALLY CLEAR for the reviewed changes; overall PR remains NOT VERIFIED / NOT ACCEPTED.** The identified code defects were corrected and bounded isolated checks passed, but the complete repository and production workflow have not been independently executed. PR #19 remains draft/open/unmerged. No deployment, publishing, merge, rebase or checkpoint activation occurred.
