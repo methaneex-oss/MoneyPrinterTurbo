@@ -1828,7 +1828,7 @@ def generate_final_videos(
                     scene_timeline["status"] = "no_scene_labels"
                 elif not scene_coverage["expected_scenes"]:
                     scene_timeline["status"] = "no_expected_scenes"
-                elif missing_scenes:
+                elif missing_scenes or scene_timeline.get("unlabelled_segments"):
                     scene_timeline["status"] = "failed"
             except Exception as exc:
                 scene_timeline = {
@@ -1850,6 +1850,11 @@ def generate_final_videos(
             scene_errors.append(
                 "final timeline is missing footage for narration scene(s): "
                 + ", ".join(scene_timeline["missing_scenes"])
+            )
+        if scene_timeline.get("unlabelled_segments"):
+            scene_errors.append(
+                "final timeline contains scene-unlabelled segment(s) at index: "
+                + ", ".join(str(index) for index in scene_timeline["unlabelled_segments"])
             )
         qa_report = video_qa.VideoQAReport(
             passed=qa_report.passed and not scene_errors,
