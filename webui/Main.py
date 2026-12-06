@@ -7190,12 +7190,14 @@ def _render_video_settings(panel, params):
                                 isinstance(saved_start, bool)
                                 or not isinstance(saved_start, (int, float))
                                 or not math.isfinite(float(saved_start))
+                                or not 0 <= float(saved_start) <= 3600
                             ):
                                 saved_start = 0.0
                             if (
                                 isinstance(saved_end, bool)
                                 or not isinstance(saved_end, (int, float))
                                 or not math.isfinite(float(saved_end))
+                                or not 0 <= float(saved_end) <= 3600
                             ):
                                 saved_end = 0.0
                             widget_key = hashlib.sha256(
