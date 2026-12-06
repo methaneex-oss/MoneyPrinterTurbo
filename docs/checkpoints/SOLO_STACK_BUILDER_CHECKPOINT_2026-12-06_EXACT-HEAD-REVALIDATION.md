@@ -105,3 +105,19 @@ The earlier PR #15 CI failure was also re-examined from the actual GitHub job lo
 - The implementation also uses unique temporary clip files and per-render FFmpeg concat manifests, preserving isolation between concurrent combinations.
 
 This is a source-level explanation and correction review, **not** a rerun of that test. The exact current PR #19 head still has zero Actions runs/status checks, so the corrected test and the broader suite remain unexecuted at the current head.
+
+
+## Builder self-review finding and correction — third-party B-roll licensing
+
+A source review found that Wikimedia Commons and Internet Archive candidates were considered automatically reusable whenever they exposed any non-empty licence name and URL, provided the text did not match the small NC/ND/SA restriction detector. That was too permissive: an unknown licence could be treated as eligible, and a CC BY asset could be eligible even when no creator/attribution text was available.
+
+Corrected on this branch:
+
+- `_license_rights_status()` now recognizes only explicitly supported CC0/public-domain and CC BY metadata patterns. Unknown licence labels remain `rights_review_required`; known NC/ND/SA restrictions remain blocked for review.
+- New `_license_auto_use_eligible()` requires the recognized licence status and the applicable attribution condition. CC BY requires non-empty attribution text; CC0/public-domain does not.
+- Both Wikimedia Commons and Internet Archive records use this shared gate.
+- Added a regression test for unknown licence metadata, missing CC BY attribution, valid CC BY attribution, CC0 and restrictive licences.
+
+A separate isolated logic check exercised those six cases and returned the expected results. The checked-in test module now contains 11 test methods, but has **not** been run in the repository environment.
+
+This is a conservative metadata eligibility gate, not a legal opinion or proof that an asset's uploader owned the rights. The source/creator/licence URL/attribution records remain visible provenance; third-party legal review is not claimed complete.
