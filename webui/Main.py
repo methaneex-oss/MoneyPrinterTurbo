@@ -5184,6 +5184,84 @@ def _render_settings_dialog():
                             synthetic_disclosure,
                         )
 
+                    st.markdown("#### Solo Stack thumbnail")
+                    st.caption(
+                        "The cover is built from an actual frame of the finished video. "
+                        "Only branding and headline text are added; product screenshots are never fabricated."
+                    )
+                    saved_thumbnail_enabled = app_settings.get(
+                        "solo_stack_thumbnail_enabled", True
+                    )
+                    if not isinstance(saved_thumbnail_enabled, bool):
+                        saved_thumbnail_enabled = True
+                    thumbnail_enabled = st.checkbox(
+                        "Generate a custom video-frame thumbnail",
+                        value=saved_thumbnail_enabled,
+                        key="solo_stack_thumbnail_enabled_checkbox",
+                        on_change=_save_settings_change,
+                        args=(
+                            "app",
+                            "solo_stack_thumbnail_enabled",
+                            "solo_stack_thumbnail_enabled_checkbox",
+                            lambda value: value,
+                        ),
+                    )
+                    _set_runtime_config(
+                        "app", "solo_stack_thumbnail_enabled", thumbnail_enabled
+                    )
+
+                    saved_thumbnail_headline = app_settings.get(
+                        "solo_stack_thumbnail_headline", ""
+                    )
+                    if not isinstance(saved_thumbnail_headline, str):
+                        saved_thumbnail_headline = ""
+                    thumbnail_headline = st.text_input(
+                        "Thumbnail headline (blank uses the video topic)",
+                        value=saved_thumbnail_headline,
+                        max_chars=100,
+                        key="solo_stack_thumbnail_headline_input",
+                        on_change=_save_settings_change,
+                        args=(
+                            "app",
+                            "solo_stack_thumbnail_headline",
+                            "solo_stack_thumbnail_headline_input",
+                            lambda value: value,
+                        ),
+                    )
+                    _set_runtime_config(
+                        "app", "solo_stack_thumbnail_headline", thumbnail_headline
+                    )
+
+                    saved_thumbnail_offset = app_settings.get(
+                        "solo_stack_thumbnail_frame_offset_seconds", 0.5
+                    )
+                    if (
+                        isinstance(saved_thumbnail_offset, bool)
+                        or not isinstance(saved_thumbnail_offset, (int, float))
+                        or not math.isfinite(float(saved_thumbnail_offset))
+                    ):
+                        saved_thumbnail_offset = 0.5
+                    thumbnail_offset = st.number_input(
+                        "Thumbnail frame offset (seconds)",
+                        min_value=0.0,
+                        max_value=60.0,
+                        step=0.5,
+                        value=float(saved_thumbnail_offset),
+                        key="solo_stack_thumbnail_frame_offset_input",
+                        on_change=_save_settings_change,
+                        args=(
+                            "app",
+                            "solo_stack_thumbnail_frame_offset_seconds",
+                            "solo_stack_thumbnail_frame_offset_input",
+                            lambda value: value,
+                        ),
+                    )
+                    _set_runtime_config(
+                        "app",
+                        "solo_stack_thumbnail_frame_offset_seconds",
+                        thumbnail_offset,
+                    )
+
         # 左侧面板 - 日志设置
         with left_config_panel:
             if left_config_panel.open:
