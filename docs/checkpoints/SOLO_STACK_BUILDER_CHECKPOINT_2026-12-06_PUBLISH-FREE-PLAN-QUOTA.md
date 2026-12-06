@@ -26,7 +26,7 @@ The background publishing snapshot now carries `solo_stack_mode`. The worker use
 - A queued Solo Stack snapshot still enforces the Free-plan gate after the global setting is toggled off.
 - Existing ordinary publishing tests remain in place.
 - `test/services/test_upload_post.py`: 28 authored test methods.
-- `test/services/test_task.py`: 94 authored test methods.
+- `test/services/test_task.py`: 96 authored test methods.
 - `test/services/test_product_research.py`: 60 authored test methods.
 
 ## External contract used
