@@ -333,3 +333,12 @@ At code/test HEAD `57a4a72c31308cf477a7fd73a8243a880876f421`:
 - `test/services/test_thumbnail.py`: 4 test methods.
 
 Total authored test methods in these six modules: 270. This is not a passing-test count. No repository test suite, Ruff, compileall, Docker build/E2E or production render has run at this exact HEAD.
+
+
+## Thumbnail worker race protection
+
+A final concurrency review added a second thumbnail existence check inside the background worker, in addition to the queue-admission check. If a required cover is removed after queueing but before upload, the worker records a failed cross-post and does not call Upload-Post. A regression test covers this deletion-between-queue-and-worker case.
+
+**Current code/test HEAD before this checkpoint refresh:** `30e10bdaa4e1d389e196715152e218886be41450`.
+
+Latest authored test-method inventory: task 115; video QA 17; web media discovery 11; material 89; Upload-Post 35; thumbnail 4 — 271 total. No checked-in test execution or exact-head Actions/status is available.
