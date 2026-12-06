@@ -2237,6 +2237,47 @@ class TestVideoService(unittest.TestCase):
                     self.assertEqual(result, "/some/output/dir")
 
 
+class TestSourceTrimRange(unittest.TestCase):
+    def test_resolves_task_manifest_basename_key_for_absolute_video_path(self):
+        self.assertEqual(
+            vd._resolve_source_trim_range(
+                {
+                    "screen-1.mp4": {
+                        "start_seconds": 2.5,
+                        "end_seconds": 12.0,
+                    }
+                },
+                "/tmp/task/screen-1.mp4",
+                20.0,
+            ),
+            (2.5, 12.0),
+        )
+
+    def test_missing_trim_metadata_keeps_the_complete_source(self):
+        self.assertEqual(
+            vd._resolve_source_trim_range({}, "/tmp/task/screen-1.mp4", 20.0),
+            (0.0, 20.0),
+        )
+
+    def test_open_ended_trim_uses_source_duration(self):
+        self.assertEqual(
+            vd._resolve_source_trim_range(
+                {"screen-1.mp4": {"start_seconds": 3.0, "end_seconds": None}},
+                "/tmp/task/screen-1.mp4",
+                20.0,
+            ),
+            (3.0, 20.0),
+        )
+
+    def test_trim_end_beyond_source_duration_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "exceeds source duration"):
+            vd._resolve_source_trim_range(
+                {"screen-1.mp4": {"start_seconds": 3.0, "end_seconds": 21.0}},
+                "/tmp/task/screen-1.mp4",
+                20.0,
+            )
+
+
 class TestMaterialResolutionTolerance(unittest.TestCase):
     def test_accepts_material_at_the_nominal_minimum(self):
         self.assertTrue(vd.is_material_resolution_acceptable(480, 480))
