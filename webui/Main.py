@@ -5147,6 +5147,43 @@ def _render_settings_dialog():
                             "app", "upload_post_youtube_made_for_kids", made_for_kids
                         )
 
+                    saved_synthetic_disclosure = app_settings.get(
+                        "upload_post_youtube_contains_synthetic_media", False
+                    )
+                    synthetic_disclosure_labels = {
+                        False: tr("No — no realistic synthetic/altered content"),
+                        True: tr("Yes — realistic synthetic/altered content is present"),
+                    }
+                    synthetic_disclosure = st.selectbox(
+                        tr("YouTube AI Content Disclosure"),
+                        options=[False, True],
+                        # Preserve an invalid saved value as an explicit unset choice.
+                        index=int(saved_synthetic_disclosure)
+                        if isinstance(saved_synthetic_disclosure, bool)
+                        else None,
+                        format_func=synthetic_disclosure_labels.get,
+                        help=tr(
+                            "Enable only when the video contains realistic, meaningfully "
+                            "AI-generated or AI-altered content that could be mistaken for "
+                            "real footage. A cartoon presenter, script assistance, captions "
+                            "or ordinary editing alone do not require this disclosure."
+                        ),
+                        key="upload_post_youtube_contains_synthetic_media_selectbox",
+                        on_change=_save_settings_change,
+                        args=(
+                            "app",
+                            "upload_post_youtube_contains_synthetic_media",
+                            "upload_post_youtube_contains_synthetic_media_selectbox",
+                            lambda value: value,
+                        ),
+                    )
+                    if isinstance(synthetic_disclosure, bool):
+                        _set_runtime_config(
+                            "app",
+                            "upload_post_youtube_contains_synthetic_media",
+                            synthetic_disclosure,
+                        )
+
         # 左侧面板 - 日志设置
         with left_config_panel:
             if left_config_panel.open:
