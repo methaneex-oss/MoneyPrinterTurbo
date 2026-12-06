@@ -26,6 +26,113 @@ RUN_INTEGRATION_TESTS = os.environ.get("MPT_RUN_INTEGRATION_TESTS", "").lower() 
 }
 
 
+class TestSoloStackThumbnailPipeline(unittest.TestCase):
+    def test_thumbnail_generation_persists_provenance_for_each_final_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            generated = []
+
+            def make_thumbnail(source, destination, headline, *, frame_offset_seconds):
+                generated.append((source, str(destination), headline, frame_offset_seconds))
+                return {
+                    "path": str(destination),
+                    "source_video": source,
+                    "thumbnail_sha256": f"sha-{len(generated)}",
+                }
+
+            with (
+                patch.dict(
+                    tm.config.app,
+                    {
+                        "solo_stack_mode": True,
+                        "solo_stack_thumbnail_enabled": True,
+                        "solo_stack_thumbnail_headline": "Custom headline",
+                        "solo_stack_thumbnail_frame_offset_seconds": 2.5,
+                    },
+                ),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.thumbnail,
+                    "generate_solo_stack_thumbnail",
+                    side_effect=make_thumbnail,
+                ),
+                patch.object(
+                    tm.task_artifacts,
+                    "patch_script_data",
+                    return_value=True,
+                ) as persist,
+            ):
+                paths, records, warnings = tm._generate_solo_stack_thumbnails(
+                    "task-thumb",
+                    ["/tmp/final-1.mp4", "/tmp/final-2.mp4"],
+                    "Topic headline",
+                )
+
+        self.assertEqual(len(paths), 2)
+        self.assertEqual(len(records), 2)
+        self.assertEqual(warnings, [])
+        self.assertEqual(generated[0][2:], ("Custom headline", 2.5))
+        self.assertEqual(persist.call_args.kwargs["solo_stack_thumbnails"], records)
+
+    def test_thumbnail_provenance_failure_blocks_thumbnail_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch.dict(
+                    tm.config.app,
+                    {"solo_stack_mode": True, "solo_stack_thumbnail_enabled": True},
+                ),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.thumbnail,
+                    "generate_solo_stack_thumbnail",
+                    return_value={"path": "/tmp/cover.jpg", "thumbnail_sha256": "abc"},
+                ),
+                patch.object(tm.task_artifacts, "patch_script_data", return_value=False),
+            ):
+                paths, records, warnings = tm._generate_solo_stack_thumbnails(
+                    "task-thumb", ["/tmp/final.mp4"], "Topic headline"
+                )
+
+        self.assertEqual(paths, [None])
+        self.assertEqual(len(records), 1)
+        self.assertTrue(any("provenance could not be persisted" in item for item in warnings))
+
+    def test_thumbnail_generation_is_skipped_when_solo_stack_is_disabled(self):
+        with patch.dict(tm.config.app, {"solo_stack_mode": False}):
+            with patch.object(tm.thumbnail, "generate_solo_stack_thumbnail") as generate:
+                paths, records, warnings = tm._generate_solo_stack_thumbnails(
+                    "task-standard", ["/tmp/final.mp4"], "Topic headline"
+                )
+
+        self.assertEqual(paths, [None])
+        self.assertEqual(records, [])
+        self.assertEqual(warnings, [])
+        generate.assert_not_called()
+
+    def test_schedule_cross_post_rejects_missing_required_thumbnail_before_queueing(self):
+        slots = MagicMock()
+        executor = MagicMock()
+        with (
+            patch.object(tm, "_cross_post_slots", slots),
+            patch.object(tm, "_cross_post_executor", executor),
+            patch.object(tm, "_patch_cross_post_state", return_value=True),
+        ):
+            error = tm._schedule_cross_post(
+                task_id="cross-post-thumbnail-missing",
+                video_paths=["final.mp4"],
+                params=VideoParams(video_subject="AI software"),
+                video_script="A sourced product overview.",
+                platforms=["youtube"],
+                youtube_privacy_status="private",
+                youtube_contains_synthetic_media=False,
+                youtube_thumbnail_paths=[None],
+                youtube_thumbnail_required=True,
+            )
+
+        self.assertIn("required generated thumbnail is missing", error)
+        slots.acquire.assert_not_called()
+        executor.submit.assert_not_called()
+
+
 class TestTaskService(unittest.TestCase):
     def setUp(self):
         # 发布 Future 注册表是进程级状态。测试间清理可以避免某个模拟 Future
