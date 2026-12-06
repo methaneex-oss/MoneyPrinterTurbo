@@ -1,0 +1,73 @@
+# Solo Stack Builder Checkpoint — Exact-Head Revalidation
+
+**Date:** 2026-12-06  
+**Repository:** `methaneex-oss/MoneyPrinterTurbo`  
+**PR:** #19 (open, draft, unmerged)  
+**Branch:** `feat/solo-stack-verified-production-v1-20261204`  
+**Source HEAD reviewed before this checkpoint:** `2fbd56f530f0215863260f03cc22eb86c33544a6`  
+**Base:** `feat/solo-stack-visual-intelligence`
+
+## Scope and preservation
+
+This is a verification checkpoint only. It preserves PRs #14–#18, all existing branches, the Colab initializer, Drive persistence, the existing MoneyPrinterTurbo WebUI, and the independent production-runtime design. It does not merge, rebase, retarget, reset, deploy, publish, or change provider/runtime settings.
+
+## Current exact-head facts
+
+- PR #19 is open, draft and unmerged.
+- The reviewed source HEAD is `2fbd56f530f0215863260f03cc22eb86c33544a6`. Its latest commit adds a regression test proving a user-supplied scene label overrides an earlier automatic upload-order assignment.
+- The current PR head has **zero GitHub Actions workflow runs** for both `pull_request` and `push`, and **zero commit status checks**. This is not a pass.
+- The checked-in CI workflow is active and includes Python 3.11/3.13 tests, Ruff, compileall, coverage, and native FFmpeg tests. A workflow run is still required at the exact current head.
+- The Docker video E2E workflow is present on the Builder branch, but it has not been executed at the current PR head.
+- The previous exact-head reviewer/tester requests target older commits. They do not constitute a review of the current head. No submitted GitHub review is recorded.
+
+## Implementation inspected at the reviewed HEAD
+
+The current branch contains the following implementation areas, verified by reading the actual source files rather than relying only on checkpoint claims:
+
+- `app/services/product_research.py`: bounded public-page research, URL validation, pinned-address transport, redirect checks, source metadata, JSON-LD extraction, script evidence trace, and explicit visual-rights review ledger.
+- `app/services/material.py`: material provenance records and scene assignment metadata.
+- `app/services/task.py`: script-matched scene grouping, approved-visual attachment, final timeline inspection, optional final-scene visual verification, technical QA aggregation, and fail-closed behavior when the required scene QA does not pass.
+- `app/services/video.py`: writes a post-composition `.timeline.json` with clip boundaries, source basenames and scene labels; presenter selection is based on distinct labelled scene groups.
+- `app/services/visual_verifier.py`: explicit opt-in and free/local route validation, strict JSON verdict parsing, final-segment frame sampling, and rejection on invalid/uncertain output.
+- `app/services/upload_post.py`: Solo Stack-only Free-plan and monthly-credit preflight before upload POST; queued mode snapshot; ordinary mode retains its non-Solo-Stack publishing path.
+- `app/services/solo_stack_policy.py`: free-only provider, TTS, video-source, music and publishing restrictions.
+
+The latest commit's new test asserts that a user-supplied filename/scene assignment wins over an older `ordered_upload_distribution` record. The test is authored but has not been executed in the full repository environment.
+
+## Executed evidence — limited, not full-project verification
+
+The prior isolated-harness checkpoint records:
+- 138 passing cases across eleven isolated/copy-based harness paths, with stubs/mocks for app dependencies and external providers.
+- A consolidated rerun of eight harness paths reported 113 passing cases; this is a narrower rerun, not an additional 113 on top of the 138.
+- Four synthetic local-render scenarios generated short 9:16 MP4s and exercised accepted local scene, missing timeline, rejected scene, and ordinary-mode behavior. The render backend/task flow was partly extracted/stubbed and the vision verifier was mocked.
+- A separate synthetic presenter MP4 passed FFmpeg decode and technical QA.
+
+These results are useful narrow smoke evidence only. They are **not** execution of the checked-in repository test modules, full CI, a live WebUI session, a production topic-to-video render, authentic product media, natural narration, editorial review, or platform publishing.
+
+## Current verification classification
+
+| Area | Status |
+|---|---|
+| Product-research, rights-ledger, SSRF and parser implementation | Implemented; isolated harness evidence only |
+| Local scene mapping and final-scene QA | Implemented; checked-in tests authored, not run |
+| Upload-Post Free-plan/quota gate | Implemented; isolated harness only; no live account check |
+| Visual verifier and free-only route policy | Implemented; isolated harness only |
+| Presenter and technical video QA | Implemented; synthetic MP4 evidence only |
+| Ordinary MoneyPrinterTurbo compatibility | Source-level checks and isolated ordinary-mode scenario; full regression suite not run |
+| Full checked-in pytest suite | Not run |
+| Ruff / compileall at this exact head | Not run |
+| Python 3.11 / 3.13 CI | No exact-head run |
+| Docker build / Compose / WebUI E2E | Not run at this exact head |
+| Genuine topic-to-video render and frame/audio/editorial inspection | Not run |
+| Independent Reviewer on this exact head | Pending |
+| Blind Fresh Tester on this exact head | Pending |
+| Project Director acceptance | Not requested or claimed |
+
+## Required next verification
+
+1. Run the checked-in CI workflow at the exact new PR head: dependency lock install, compileall, Ruff, full pytest/coverage on Python 3.11 and 3.13, Windows smoke, and native FFmpeg tests.
+2. Run the Docker video E2E workflow: notebook contract, Compose validation, image build, focused Solo Stack suites, narrated/subtitled 9:16 render, Streamlit health check, and artifact capture.
+3. Obtain an Independent Reviewer and Blind Fresh Tester report against the exact new head. They must inspect and execute the checked-in repository tests independently; isolated Builder harnesses are not substitutes.
+4. In the user-controlled production environment, provision the independent runtime and persistent data access, then render a real AI-tool/software topic using authentic media and natural narration. Inspect the actual MP4, subtitles, timeline, presenter placement, scene relevance, provenance, crop, pacing and audio before any publish decision.
+
+**No 75%+ assurance is claimed at this checkpoint.** Code-level progress is substantial, but exact-head CI, full application execution, independent review and real production-video QA remain open gates.
