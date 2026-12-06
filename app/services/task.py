@@ -2051,7 +2051,10 @@ def _clean_attribution_text(value: object, limit: int = 500) -> str:
     return " ".join(value.split())[:limit]
 
 
-def _build_solo_stack_attribution_block(task_id: str) -> str:
+def _build_solo_stack_attribution_block(
+    task_id: str,
+    video_paths: tuple[str, ...] | list[str],
+) -> str:
     """
     Validate the persisted media-rights manifest before automatic publishing.
 
@@ -2076,6 +2079,88 @@ def _build_solo_stack_attribution_block(task_id: str) -> str:
             "Solo Stack publishing is blocked because no persisted media-rights "
             "records are available."
         )
+    if not isinstance(video_paths, (list, tuple)) or not video_paths:
+        raise RuntimeError(
+            "Solo Stack publishing is blocked because final video paths are missing."
+        )
+
+    # Attribute only media actually used in the final MP4s. The sidecar timeline
+    # is produced by the compositor and is also consumed by final-scene QA.
+    task_root = Path(utils.task_dir(task_id)).resolve()
+    used_files = set()
+    for video_path in video_paths:
+        video_file = Path(video_path)
+        if not video_file.is_absolute():
+            video_file = task_root / video_file
+        video_file = video_file.resolve()
+        if task_root not in video_file.parents:
+            raise RuntimeError(
+                "Solo Stack publishing is blocked: a final video is outside its task directory."
+            )
+        timeline_path = Path(f"{video_file}.timeline.json")
+        if not timeline_path.is_file():
+            raise RuntimeError(
+                "Solo Stack publishing is blocked because a final video timeline "
+                "is missing."
+            )
+        try:
+            with timeline_path.open("r", encoding="utf-8") as timeline_file:
+                timeline_payload = json.load(timeline_file)
+        except (OSError, ValueError, TypeError) as exc:
+            raise RuntimeError(
+                "Solo Stack publishing is blocked because a final video timeline "
+                "could not be read."
+            ) from exc
+        segments = (
+            timeline_payload.get("segments")
+            if isinstance(timeline_payload, dict)
+            else None
+        )
+        if not isinstance(segments, list) or not segments:
+            raise RuntimeError(
+                "Solo Stack publishing is blocked because a final video timeline "
+                "has no source segments."
+            )
+        for segment in segments:
+            source_file = (
+                segment.get("source_file") if isinstance(segment, dict) else None
+            )
+            if not isinstance(source_file, str) or not source_file.strip():
+                raise RuntimeError(
+                    "Solo Stack publishing is blocked because a timeline segment "
+                    "has no source-file provenance."
+                )
+            source_name = Path(source_file).name
+            if not source_name or source_name in {".", ".."}:
+                raise RuntimeError(
+                    "Solo Stack publishing is blocked because a timeline source "
+                    "filename is invalid."
+                )
+            used_files.add(source_name)
+
+    records_by_file = {}
+    for record in records:
+        if not isinstance(record, dict):
+            raise RuntimeError("Solo Stack publishing is blocked: a media-rights record is invalid.")
+        local_file = record.get("local_file")
+        if not isinstance(local_file, str) or not local_file.strip():
+            continue
+        local_file = Path(local_file).name
+        if local_file not in used_files:
+            continue
+        if local_file in records_by_file:
+            raise RuntimeError(
+                "Solo Stack publishing is blocked because a rendered media filename "
+                "has ambiguous source-rights records."
+            )
+        records_by_file[local_file] = record
+
+    missing_records = sorted(used_files - set(records_by_file))
+    if missing_records:
+        raise RuntimeError(
+            "Solo Stack publishing is blocked because rendered timeline media "
+            "is missing source-rights records: " + ", ".join(missing_records)
+        )
 
     credits = []
     seen = set()
@@ -2085,12 +2170,8 @@ def _build_solo_stack_attribution_block(task_id: str) -> str:
         "public_domain",
         "license_allows_commercial_reuse",
     }
-    for index, record in enumerate(records, start=1):
-        if not isinstance(record, dict):
-            raise RuntimeError(
-                f"Solo Stack publishing is blocked: media-rights record {index} is invalid."
-            )
-
+    for local_file in sorted(used_files):
+        record = records_by_file[local_file]
         provider = record.get("provider")
         if provider == "official_visual_review":
             rights_basis = record.get("rights_basis")
@@ -2211,7 +2292,7 @@ def _run_cross_post(
             else config.app.get("solo_stack_mode") is True
         )
         attribution_block = (
-            _build_solo_stack_attribution_block(task_id)
+            _build_solo_stack_attribution_block(task_id, video_paths)
             if solo_stack_mode and platforms
             else ""
         )
