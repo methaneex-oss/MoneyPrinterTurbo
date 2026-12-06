@@ -213,3 +213,34 @@ Policy reference used for the disclosure condition: YouTube Help, [Disclosing us
 - The independent runtime host is still not evidenced as provisioned.
 - Thumbnail generation/selection and per-recording trim-point controls are not established by the current source review; they remain requirements-level gaps to verify and implement before acceptance.
 - Presenter identity code exists, but the user has approved the concept of an original recurring presenter rather than the final generated Stack artwork itself. Final visual acceptance remains pending.
+
+
+## Additional Builder corrections — licensing cache and YouTube disclosure
+
+### Third-party licence cache invalidation
+
+- The 24-hour `authorized_web` material-search cache previously returned old `MaterialInfo` objects directly, bypassing the tightened licence eligibility check on a cache hit.
+- Changed the cache namespace to `authorized_web_rights_v2`, invalidating entries written under the older permissive policy while leaving Pexels/Pixabay cache keys unchanged.
+- Added a regression test asserting both cache reads and writes use the new policy namespace.
+
+### YouTube synthetic/altered-content disclosure
+
+- Added a persistent WebUI setting with explicit Yes/No values and guidance limited to realistic AI-generated/altered content that could be mistaken for real footage.
+- The chosen boolean is captured when the cross-post job is scheduled and passed through the worker to Upload-Post; it is not inferred from AI assistance or a cartoon presenter.
+- Direct Upload-Post calls now use the configured value when no per-job override is supplied. Every YouTube upload sends an explicit lowercase boolean; invalid/null settings fail closed before the upload POST.
+- Added tests for queued propagation, explicit true/false, configured default true, absent-config default false and invalid configured values.
+
+### Current authored regression inventory
+
+At the branch tip before this checkpoint refresh:
+- `test/services/test_task.py`: 102 test methods.
+- `test/services/test_video_qa.py`: 17 test methods.
+- `test/services/test_web_media_discovery.py`: 11 test methods.
+- `test/services/test_material.py`: 89 test methods.
+- `test/services/test_upload_post.py`: 32 test methods.
+
+These are test-method counts, **not passing test counts**. The repository test modules have not been executed in this environment.
+
+### Current verification blocker
+
+The current PR head has no associated Actions runs and no commit status checks. The GitHub integration available in this session can inspect existing runs and rerun existing jobs, but exposes no action to start a new `workflow_dispatch` run. No exact-head full pytest, Ruff, compileall, Docker E2E or production render can be claimed. An authenticated repository-side workflow trigger is still required.
