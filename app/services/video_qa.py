@@ -168,7 +168,7 @@ def inspect_subtitle_readability(
     max_characters_per_second: float = 24.0,
     max_words_per_second: float = 4.5,
     max_characters_per_cue: int = 84,
-    min_cue_duration: float = 0.45,
+    min_cue_duration: float = 0.25,
     max_cue_duration: float = 9.0,
 ) -> dict[str, Any]:
     """Apply deterministic reading-speed and cue-duration checks to SRT captions."""
