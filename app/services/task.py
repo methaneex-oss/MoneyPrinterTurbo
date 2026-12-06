@@ -2138,7 +2138,11 @@ def _build_solo_stack_attribution_block(
                 "Solo Stack publishing is blocked because final and combined video "
                 "paths do not identify the same render index."
             )
-        timeline_path = Path(f"{video_file}.timeline.json")
+        timeline_path = Path(f"{video_file}.timeline.json").resolve()
+        if task_root not in timeline_path.parents:
+            raise RuntimeError(
+                "Solo Stack publishing is blocked: a timeline sidecar is outside its task directory."
+            )
         if not timeline_path.is_file():
             raise RuntimeError(
                 "Solo Stack publishing is blocked because a final video timeline "
