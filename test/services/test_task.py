@@ -1045,6 +1045,66 @@ class TestTaskService(unittest.TestCase):
         self.assertEqual(fail.call_args.args[1], "research")
         generate.assert_not_called()
 
+    def test_solo_stack_renderer_receives_permission_confirmed_local_trim_ranges(self):
+        with tempfile.TemporaryDirectory() as task_directory:
+            task_root = Path(task_directory)
+            (task_root / "script.json").write_text(
+                json.dumps(
+                    {
+                        "material_sources": [
+                            {
+                                "provider": "local",
+                                "rights_status": "user_confirmed",
+                                "local_file": "screen.mp4",
+                                "trim_start_seconds": 2.5,
+                                "trim_end_seconds": 8.0,
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            params = VideoParams(
+                video_subject="AI software",
+                video_count=1,
+                video_source="local",
+            )
+
+            with (
+                patch.dict(
+                    tm.config.app,
+                    {
+                        "solo_stack_mode": True,
+                        "solo_stack_presenter_enabled": False,
+                    },
+                ),
+                patch.dict(os.environ, {"SOLO_STACK_REQUIRE_FINAL_SCENE_QA": "0"}),
+                patch.object(tm.utils, "task_dir", return_value=task_directory),
+                patch.object(tm, "_get_material_source_groups", return_value={}),
+                patch.object(tm.video, "combine_videos") as combine_videos,
+                patch.object(tm.video, "generate_video"),
+                patch.object(tm.task_artifacts, "patch_script_data", return_value=True),
+                patch.object(tm.sm.state, "update_task"),
+            ):
+                tm.generate_final_videos(
+                    task_id="local-trim-render",
+                    params=params,
+                    downloaded_videos=[str(task_root / "screen.mp4")],
+                    audio_file="audio.mp3",
+                    subtitle_path="",
+                    audio_duration=5,
+                )
+
+        self.assertEqual(
+            combine_videos.call_args.kwargs["source_trim_ranges"],
+            {
+                "screen.mp4": {
+                    "start_seconds": 2.5,
+                    "end_seconds": 8.0,
+                }
+            },
+        )
+
     def test_generate_final_videos_forwards_clip_speed_and_fit_mode(self):
         """任务编排层必须把画面速度和适配模式传给视频合成服务。"""
         params = VideoParams(
