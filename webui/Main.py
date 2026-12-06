@@ -2521,8 +2521,12 @@ def _render_product_research_report(task_id):
                             )
                             st.caption(str(existing_review.get("rationale") or ""))
 
+                        # Include the exact trace snapshot in Streamlit widget identity.
+                        # Otherwise a rerun after the trace changes can retain the old
+                        # selectbox value under the same task/paragraph/claim key, making
+                        # a stale operator verdict look like a fresh assessment.
                         candidate_key = hashlib.sha256(
-                            f"{task_id}:{paragraph.get('paragraph_index')}:{candidate.get('claim_id')}".encode("utf-8")
+                            f"{task_id}:{current_trace_sha256}:{paragraph.get('paragraph_index')}:{candidate.get('claim_id')}".encode("utf-8")
                         ).hexdigest()[:16]
                         with st.form(f"script_evidence_review_{candidate_key}"):
                             verdict_options = {
