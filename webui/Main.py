@@ -5148,7 +5148,7 @@ def _render_settings_dialog():
                         )
 
                     saved_synthetic_disclosure = app_settings.get(
-                        "upload_post_youtube_contains_synthetic_media", False
+                        "upload_post_youtube_contains_synthetic_media"
                     )
                     synthetic_disclosure_labels = {
                         False: tr("No — no realistic synthetic/altered content"),
