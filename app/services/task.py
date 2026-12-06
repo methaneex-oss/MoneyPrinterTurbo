@@ -1766,7 +1766,7 @@ def generate_final_videos(
             and os.getenv("SOLO_STACK_REQUIRE_FINAL_SCENE_QA", "").strip().lower()
             in {"1", "true", "yes"}
         )
-        if params.match_materials_to_script and params.video_source != "local":
+        if params.match_materials_to_script:
             timeline_path = combined_video_path + ".timeline.json"
             try:
                 with open(timeline_path, encoding="utf-8") as timeline_file:
