@@ -218,6 +218,40 @@ class TestMaterialTlsVerification(unittest.TestCase):
         self.assertEqual(record["search_term"], "Pricing")
         self.assertEqual(record["scene_assignment"], "user_supplied_filename")
 
+    def test_material_source_record_preserves_local_trim_metadata(self):
+        item = material.MaterialInfo(
+            provider="local",
+            duration=12,
+            source_info={
+                "provider": "local",
+                "trim_start_seconds": 2.5,
+                "trim_end_seconds": 10.0,
+            },
+        )
+
+        record = material._material_source_record(item, "/tmp/screen-1.mp4")
+
+        self.assertEqual(record["local_file"], "screen-1.mp4")
+        self.assertEqual(record["trim_start_seconds"], 2.5)
+        self.assertEqual(record["trim_end_seconds"], 10.0)
+
+    def test_material_source_record_rejects_invalid_local_trim_metadata(self):
+        invalid_sources = (
+            {"trim_start_seconds": True, "trim_end_seconds": None},
+            {"trim_start_seconds": -1.0, "trim_end_seconds": None},
+            {"trim_start_seconds": 3.0, "trim_end_seconds": 3.0},
+            {"trim_start_seconds": 3.0, "trim_end_seconds": float("inf")},
+        )
+        for source_info in invalid_sources:
+            with self.subTest(source_info=source_info):
+                item = material.MaterialInfo(
+                    provider="local",
+                    duration=12,
+                    source_info={"provider": "local", **source_info},
+                )
+                with self.assertRaisesRegex(ValueError, "trim"):
+                    material._material_source_record(item, "/tmp/screen-1.mp4")
+
     def test_apply_local_scene_label_attaches_user_supplied_mapping(self):
         item = material.MaterialInfo(
             provider="local",
