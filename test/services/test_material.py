@@ -105,6 +105,7 @@ class TestLocalMaterialTrimProvenance(unittest.TestCase):
             provider="local",
             duration=30,
             source_info={
+                "rights_status": "user_confirmed",
                 "trim_start_seconds": 8.0,
                 "trim_end_seconds": 4.0,
             },
