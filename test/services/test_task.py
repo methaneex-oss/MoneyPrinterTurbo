@@ -108,6 +108,51 @@ class TestSoloStackThumbnailPipeline(unittest.TestCase):
         self.assertEqual(warnings, [])
         generate.assert_not_called()
 
+    def test_cross_post_worker_uses_the_matching_thumbnail_for_each_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory) / "cover-1.jpg"
+            second = Path(directory) / "cover-2.jpg"
+            first.write_bytes(b"jpeg")
+            second.write_bytes(b"jpeg")
+            upload = MagicMock(return_value={"success": True, "results": []})
+            with (
+                patch.object(tm, "_patch_cross_post_state", return_value=True),
+                patch.object(
+                    tm.llm,
+                    "generate_social_metadata",
+                    return_value={
+                        "title": "AI software",
+                        "caption": "Evidence-led overview.",
+                        "hashtags": ["AI", "software"],
+                    },
+                ),
+                patch.object(tm.upload_post, "cross_post_video", upload),
+            ):
+                tm._run_cross_post(
+                    "task-thumb",
+                    ("/tmp/final-1.mp4", "/tmp/final-2.mp4"),
+                    "AI software",
+                    "Evidence-led overview.",
+                    "en",
+                    ("youtube",),
+                    "private",
+                    False,
+                    False,
+                    {"solo_stack_mode": False},
+                    (str(first), str(second)),
+                    True,
+                )
+
+        self.assertEqual(upload.call_count, 2)
+        self.assertEqual(
+            upload.call_args_list[0].kwargs["youtube_extra"]["thumbnail_path"],
+            str(first),
+        )
+        self.assertEqual(
+            upload.call_args_list[1].kwargs["youtube_extra"]["thumbnail_path"],
+            str(second),
+        )
+
     def test_schedule_cross_post_rejects_missing_required_thumbnail_before_queueing(self):
         slots = MagicMock()
         executor = MagicMock()
