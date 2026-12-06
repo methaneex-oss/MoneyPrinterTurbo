@@ -20,6 +20,38 @@ class TestVideoQA(unittest.TestCase):
                 [(0.0, 1.2), (1.3, 2.0)],
             )
 
+    def test_subtitle_readability_accepts_concise_timed_captions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            subtitle = Path(directory) / "readable.srt"
+            subtitle.write_text(
+                "1\\n00:00:00,000 --> 00:00:02,000\\n"
+                "A clear readable caption.\\n\\n"
+                "2\\n00:00:02,100 --> 00:00:04,000\\n"
+                "Another concise line.\\n",
+                encoding="utf-8",
+            )
+            report = video_qa.inspect_subtitle_readability(str(subtitle))
+
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["cue_count"], 2)
+
+    def test_subtitle_readability_rejects_fast_or_overlong_cues(self):
+        with tempfile.TemporaryDirectory() as directory:
+            subtitle = Path(directory) / "unreadable.srt"
+            subtitle.write_text(
+                "1\\n00:00:00,000 --> 00:00:00,500\\n"
+                "This is a very long caption that is spoken far too quickly.\\n\\n"
+                "2\\n00:00:01,000 --> 00:00:06,000\\n"
+                + ("A" * 100)
+                + "\\n",
+                encoding="utf-8",
+            )
+            report = video_qa.inspect_subtitle_readability(str(subtitle))
+
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("reading speed" in item for item in report["violations"]))
+        self.assertTrue(any("characters" in item for item in report["violations"]))
+
     def test_parse_srt_timeline_rejects_reversed_or_overlapping_cues(self):
         with tempfile.TemporaryDirectory() as directory:
             subtitle = Path(directory) / "captions.srt"
