@@ -12,13 +12,13 @@ A source-level review found that `generate_final_videos()` skipped final scene-t
 
 Changed `app/services/task.py` so every script-matched render, including local-only Solo Stack renders, reads the post-transition `.timeline.json`, checks expected-scene coverage and invokes the configured visual verifier. The non-Solo-Stack local path remains outside this behavior because it does not enable script-matched rendering through the Solo Stack mode.
 
-Added `test_local_solo_stack_render_runs_required_final_scene_qa` to `test/services/test_task.py`. It constructs a local-only task with a labelled Hook segment, enables required final scene QA and a configured verifier, and asserts that the final MP4 segment is sent to the verifier.
+Added three regressions to `test/services/test_task.py`: a successful local-only Hook segment is passed to the configured verifier; a missing timeline manifest fails the final quality gate; and a rejected segment fails the final quality gate.
 
 ## Verification boundary
 
 - Source files were fetched again from GitHub at exact HEAD `84d57f19353378f2ef4f86d2208f1cbdcc7ba8f3`.
 - The production condition and regression test were inspected after commit.
-- `test/services/test_task.py` now contains 94 authored test methods.
+- `test/services/test_task.py` now contains 96 authored test methods.
 - The regression test has **not** been executed.
 - No Ruff, compileall, full pytest, Docker build/run, real production render, timeline/MP4 visual inspection, independent review, blind fresh test or Director acceptance is claimed.
 - PR #19 remains draft/unmerged. No merge, rebase, retarget, reset, deployment, paid provider use or publishing was performed.
