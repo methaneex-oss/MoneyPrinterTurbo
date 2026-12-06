@@ -142,3 +142,38 @@ The current checked-in files were re-fetched and confirmed at the branch tip bef
 An isolated copy of the scene-coverage logic was exercised against five cases (correct order, out-of-order, unexpected scene, unlabelled segment and missing scene); all five returned expected results. This is a logic harness, not execution of the repository's checked-in test modules. No full pytest, Ruff, compileall, exact-head Actions, Docker E2E, production render, Independent Reviewer or Blind Fresh Tester result is claimed.
 
 **Code/test HEAD before this checkpoint refresh:** `783bb53534a5c8de30c5cc9b8f2d047816982819`.
+
+
+---
+
+## Follow-up — final timeline rejects off-script scene labels
+
+**Source HEAD before this checkpoint update:** `cff8289f0467434c9b0a1318a62f5e76aca1aab6`
+
+A further source-level review found a final-scene QA gap: coverage rejected missing expected scenes and unlabelled segments, but it did not reject a labelled segment whose scene label was not part of the generated script's expected visual scenes. Such a clip could be assessed against its own unrelated label and leave the expected-scene coverage appearing complete.
+
+Corrected the coverage contract:
+- `inspect_scene_coverage()` now returns `unexpected_scenes` and fails coverage if any labelled timeline scene is outside the expected script scene set.
+- `generate_final_videos()` marks the final scene gate failed and reports unexpected labels explicitly.
+- Added checked-in regressions for both the coverage helper and task-level fail-closed behavior.
+- The task regression also confirms that the visual verifier may inspect all labelled segments, but the final render is still rejected when one label is outside the script.
+
+Changed files:
+- `app/services/video_qa.py`
+- `app/services/task.py`
+- `test/services/test_video_qa.py`
+- `test/services/test_task.py`
+
+The checked-in test modules now contain 16 video-QA tests and 99 task tests. These are authored, not executed in the full repository environment. A separate isolated Python logic harness ran five cases (complete coverage, missing scene, unexpected scene, unlabelled segment and duplicate labels): **5/5 passed**. This harness validates the coverage function logic only; it is not execution of the checked-in repository tests or task pipeline.
+
+## Updated exact-head evidence boundary
+
+- PR #19 remains open, draft and unmerged.
+- The follow-up code commits are on the existing Builder branch; no reset, rebase, merge, retarget or deployment was performed.
+- Exact-head GitHub Actions push and pull-request runs remain zero; exact-head commit checks remain zero. This is **not** a pass.
+- Updated Independent Reviewer and Blind Fresh Tester requests were posted for source HEAD `cff8289f0467434c9b0a1318a62f5e76aca1aab6` (comments `7460709436` and `7460710583`). Those requests must be refreshed after this checkpoint commit.
+- No full pytest, Ruff, compileall, notebook execution, Docker build/E2E, live WebUI run, production host deployment, genuine topic-to-video render, or actual MP4 editorial inspection is claimed.
+- The independent runtime documentation explicitly leaves host provisioning and Drive synchronization as user-controlled decisions. No production host is currently evidenced as provisioned.
+- The product requirements still include unresolved acceptance work beyond this scene-coverage correction, including a genuine production render and exact-head independent verification.
+
+**Assurance:** no 75%+ implementation-and-test assurance is claimed. The code correction is implemented and its isolated helper logic was exercised; repository-level and production evidence remain blocked.
