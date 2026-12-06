@@ -327,3 +327,11 @@ Reviewed `scripts/ci_video_e2e.py` and `.github/workflows/docker-video-e2e.yml` 
 The existing Docker E2E does generate a real 1080×1920 MP4 with Edge TTS narration, subtitles, MoviePy/FFmpeg encoding and local ASR subtitle-audio alignment. However, it uses synthetic FFmpeg test-pattern clips and a fixed generic script; it explicitly sets `SOLO_STACK_RESEARCH_ENABLED=0` and `SOLO_STACK_REQUIRE_FINAL_SCENE_QA=0`. Therefore it is a video-pipeline smoke test, **not** a complete Solo Stack product-research-to-publishable-video acceptance run, and it does not validate final visual scene QA. Do not present it as proof of the full Solo Stack workflow.
 
 The exact-head Actions queries still return zero push and pull-request runs. The Docker E2E workflow's `pull_request.paths` includes changed application, test, workflow, notebook and runtime files, but actual execution remains unobserved. A complete production acceptance run still requires a real topic/research/script/media workflow, final visual QA, and human inspection of the rendered MP4. No such render is claimed.
+
+### Builder correction — trace-scoped Streamlit review widget identity (2026-12-06)
+
+A UI lifecycle review found that the evidence-review form's Streamlit widget key depended only on task, paragraph and claim. Although the UI hid a saved ledger assessment when its trace fingerprint changed, Streamlit could retain the old selectbox value under the unchanged widget key across reruns. That stale value could appear selected for the new trace even though the old saved assessment was correctly hidden.
+
+Corrected webui/Main.py so the widget identity also includes the SHA-256 of the exact trace byte snapshot already parsed by the UI. A changed trace therefore receives a new widget key and cannot inherit the previous trace's selectbox state.
+
+**Verification boundary:** the changed source was fetched and inspected at the exact PR head after the commit. This is a source-level lifecycle correction; no Streamlit session or UI automation was executed. No new test is claimed. Existing repository tests, Ruff, compileall, CI, Docker, real topic-to-video render, independent review and blind testing remain unexecuted/unverified. PR #19 remains draft and unmerged.
