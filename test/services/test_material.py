@@ -144,6 +144,29 @@ class TestMaterialTlsVerification(unittest.TestCase):
         self.assertEqual(record["search_term"], "Pricing")
         self.assertEqual(record["scene_assignment"], "user_supplied_filename")
 
+    def test_apply_local_scene_label_attaches_user_supplied_mapping(self):
+        item = material.MaterialInfo(
+            provider="local",
+            duration=12,
+            source_info={"provider": "local", "rights_status": "user_confirmed"},
+        )
+        result = material.apply_local_scene_label(item, "Pricing__dashboard.mp4")
+        self.assertIs(result, item)
+        self.assertEqual(item.source_info["search_term"], "Pricing")
+        self.assertEqual(item.source_info["scene_assignment"], "user_supplied_filename")
+        self.assertEqual(item.source_info["rights_status"], "user_confirmed")
+
+    def test_apply_local_scene_label_leaves_unlabelled_upload_unchanged(self):
+        item = material.MaterialInfo(
+            provider="local",
+            duration=12,
+            source_info={"provider": "local", "rights_status": "user_confirmed"},
+        )
+        before = dict(item.source_info)
+        result = material.apply_local_scene_label(item, "dashboard.mp4")
+        self.assertIs(result, item)
+        self.assertEqual(item.source_info, before)
+
     def test_search_pexels_uses_tls_verification_by_default(self):
         """
         默认路径必须开启 TLS 校验，避免素材 API key 和返回的素材 URL
