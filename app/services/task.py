@@ -3138,10 +3138,11 @@ def _run_pipeline(
                 logger.warning(f"task {task_id}: {message}")
         if thumbnail_records:
             try:
-                task_artifacts.patch_script_data(
+                if task_artifacts.patch_script_data(
                     task_id,
                     solo_stack_thumbnails=thumbnail_records,
-                )
+                ) is not True:
+                    raise RuntimeError("thumbnail provenance update was not persisted")
             except Exception as exc:
                 message = f"thumbnail provenance could not be persisted ({type(exc).__name__})"
                 thumbnail_warnings.append(message)
