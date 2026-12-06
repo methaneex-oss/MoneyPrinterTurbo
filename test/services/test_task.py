@@ -40,7 +40,13 @@ class TestSoloStackThumbnailPipeline(unittest.TestCase):
                                 "trim_start_seconds": 2.5,
                                 "trim_end_seconds": 12.0,
                             },
-                            {"local_file": "screen-2.mp4"},
+                            {
+                                "provider": "pixabay",
+                                "rights_status": "user_confirmed",
+                                "local_file": "screen-2.mp4",
+                                "trim_start_seconds": 1.0,
+                                "trim_end_seconds": 5.0,
+                            },
                         ]
                     }
                 ),
