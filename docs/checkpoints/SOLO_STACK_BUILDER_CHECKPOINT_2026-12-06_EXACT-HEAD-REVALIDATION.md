@@ -244,3 +244,14 @@ These are test-method counts, **not passing test counts**. The repository test m
 ### Current verification blocker
 
 The current PR head has no associated Actions runs and no commit status checks. The GitHub integration available in this session can inspect existing runs and rerun existing jobs, but exposes no action to start a new `workflow_dispatch` run. No exact-head full pytest, Ruff, compileall, Docker E2E or production render can be claimed. An authenticated repository-side workflow trigger is still required.
+
+
+### Follow-up — direct YouTube uploads now always send the configured disclosure
+
+**Source HEAD before this correction:** `3f9e4b46f8c14f12e38c0b5cbfc8e2559d9253ab`
+
+A re-review caught a mismatch between the preceding checkpoint statement and the actual Upload-Post request construction. The configured disclosure boolean was validated for direct calls, but it was appended to the multipart request only inside `if youtube_extra and has_youtube`. A direct YouTube upload with `youtube_extra=None` therefore omitted the field despite the checkpoint claiming every YouTube upload sent it.
+
+Corrected `app/services/upload_post.py`: YouTube title/description/tags remain conditional on `youtube_extra`, but `containsSyntheticMedia` is now appended for every YouTube upload using the validated per-job override or configured value. The existing checked-in regression `test_missing_configured_synthetic_disclosure_defaults_to_false` explicitly calls `upload_video()` without `youtube_extra` and asserts the request contains `false`; it should now exercise the corrected path. This checked-in test has not been run in the full repository environment.
+
+This correction is a Builder self-review fix. It does not change the current verification boundary: no exact-head CI, full repository tests, Docker E2E or production render has been executed.
