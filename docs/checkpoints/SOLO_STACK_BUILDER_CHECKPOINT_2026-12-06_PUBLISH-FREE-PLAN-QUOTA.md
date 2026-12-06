@@ -37,6 +37,16 @@ References:
 - https://docs.upload-post.com/api/reference/
 - https://docs.upload-post.com/guides/rate-limits/
 
+## Narrow isolated execution evidence
+
+A separate local harness executed 28 Upload-Post service test cases against a copy of the exact `app/services/upload_post.py` source fetched at HEAD `b534bd40f7de3fec5b92bebfd936b4f6759e617d`.
+
+- Command: `pytest -q test_upload_post.py`
+- Result: **28 passed** in 0.23 seconds.
+- The harness stubbed the application's config object, request-trace wrapper and Solo Stack platform allowlist; all provider HTTP calls were mocked.
+- The test cases exercise normal publishing, background status handling, paid-plan rejection, Free-plan quota sufficiency, per-platform credit counting, missing/malformed quota, lookup timeout, and queued mode snapshot behavior.
+- This is an isolated harness, not execution of the checked-in repository test module, not a full application environment, and not a live Upload-Post account check. It does not replace the required exact-commit CI run.
+
 ## Verification boundary
 
 - The exact source and regression tests were fetched and inspected at HEAD `b81126ef1a97d34897b657feb08b4955b3c6ac72`.
