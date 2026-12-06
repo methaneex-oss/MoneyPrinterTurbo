@@ -292,7 +292,7 @@ class UploadPostService:
                 self.youtube_contains_synthetic_media,
             )
             if not isinstance(synthetic_disclosure, bool):
-                error = "YouTube synthetic-content disclosure setting must be a boolean"
+                error = "Choose Yes or No for YouTube's realistic synthetic-content disclosure before publishing"
                 logger.error(error)
                 return {"success": False, "error": error}
 
