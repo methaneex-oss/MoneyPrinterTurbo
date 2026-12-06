@@ -72,19 +72,37 @@ def _license_rights_status(license_name: str, license_url: str) -> str:
     if _license_restrictions(license_name, license_url):
         return "license_restrictions_require_review"
     normalized_name = re.sub(r"[^a-z0-9]+", " ", str(license_name or "").casefold()).strip()
-    normalized_url = str(license_url or "").casefold()
-    is_public_domain = (
-        "cc0" in normalized_name
+    try:
+        parsed_license_url = urlsplit(str(license_url or ""))
+    except ValueError:
+        return "rights_review_required"
+    license_host = (parsed_license_url.hostname or "").casefold().rstrip(".")
+    license_path = parsed_license_url.path.casefold()
+    if (
+        parsed_license_url.scheme != "https"
+        or license_host != "creativecommons.org"
+        or parsed_license_url.username
+        or parsed_license_url.password
+        or parsed_license_url.port not in (None, 443)
+    ):
+        return "rights_review_required"
+    is_public_domain_name = (
+        bool(re.search(r"\bcc0(?:\s|$)", normalized_name))
         or "public domain" in normalized_name
-        or "/zero/" in normalized_url
-        or "/publicdomain/mark/" in normalized_url
     )
-    is_cc_by = (
+    is_public_domain_url = (
+        license_path.startswith("/publicdomain/zero/")
+        or license_path.startswith("/publicdomain/mark/")
+    )
+    is_cc_by_name = (
         bool(re.search(r"\bcc by(?:\s|$)", normalized_name))
         or "creative commons attribution" in normalized_name
-        or "/licenses/by/" in normalized_url
     )
-    if license_url and (is_public_domain or is_cc_by):
+    is_cc_by_url = license_path.startswith("/licenses/by/")
+    if (
+        (is_public_domain_name and is_public_domain_url)
+        or (is_cc_by_name and is_cc_by_url)
+    ):
         return "asset_license_metadata_present"
     return "rights_review_required"
 
