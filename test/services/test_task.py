@@ -875,6 +875,136 @@ class TestTaskService(unittest.TestCase):
             final_paths[0], "Hook", 0.0, 5.0
         )
 
+    def test_local_solo_stack_required_scene_qa_fails_when_timeline_is_missing(self):
+        """A local-only render cannot pass required scene QA without its timeline manifest."""
+        params = VideoParams(
+            video_subject="AI software",
+            video_count=1,
+            video_source="local",
+            match_materials_to_script=True,
+        )
+
+        with tempfile.TemporaryDirectory() as task_directory:
+            task_root = Path(task_directory)
+            (task_root / "script.json").write_text(
+                json.dumps({
+                    "expected_visual_scenes": ["Hook"],
+                    "material_sources": [{
+                        "local_file": "local-clip.mp4",
+                        "search_term": "Hook",
+                    }],
+                }),
+                encoding="utf-8",
+            )
+
+            def render(**kwargs):
+                Path(kwargs["output_file"]).write_bytes(b"rendered-mp4")
+                return True
+
+            with (
+                patch.dict(
+                    tm.config.app,
+                    {"solo_stack_mode": True, "solo_stack_presenter_enabled": False},
+                ),
+                patch.dict(os.environ, {"SOLO_STACK_REQUIRE_FINAL_SCENE_QA": "1"}),
+                patch.object(tm.utils, "task_dir", return_value=task_directory),
+                patch.object(tm._render_backend, "combine_videos"),
+                patch.object(tm._render_backend, "generate_video", side_effect=render),
+                patch.object(
+                    tm.video_qa,
+                    "inspect_rendered_video",
+                    return_value=tm.video_qa.VideoQAReport(True, {}, ()),
+                ),
+                patch.object(tm.visual_verifier, "verifier_configured", return_value=True),
+                patch.object(tm.task_artifacts, "patch_script_data", return_value=True),
+                patch.object(tm.sm.state, "update_task"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Final MP4 quality checks failed"):
+                    tm.generate_final_videos(
+                        task_id="local-scene-qa-missing-timeline",
+                        params=params,
+                        downloaded_videos=[str(task_root / "local-clip.mp4")],
+                        audio_file="audio.mp3",
+                        subtitle_path="",
+                        audio_duration=5,
+                    )
+
+    def test_local_solo_stack_required_scene_qa_fails_when_verifier_rejects_segment(self):
+        """A rejected local scene segment must fail the final render quality gate."""
+        params = VideoParams(
+            video_subject="AI software",
+            video_count=1,
+            video_source="local",
+            match_materials_to_script=True,
+        )
+
+        with tempfile.TemporaryDirectory() as task_directory:
+            task_root = Path(task_directory)
+            (task_root / "script.json").write_text(
+                json.dumps({
+                    "expected_visual_scenes": ["Hook"],
+                    "material_sources": [{
+                        "local_file": "local-clip.mp4",
+                        "search_term": "Hook",
+                    }],
+                }),
+                encoding="utf-8",
+            )
+
+            def combine(**kwargs):
+                Path(kwargs["combined_video_path"] + ".timeline.json").write_text(
+                    json.dumps({
+                        "segments": [{
+                            "clip_index": 0,
+                            "source_file": "local-clip.mp4",
+                            "scene": "Hook",
+                            "start_seconds": 0.0,
+                            "end_seconds": 5.0,
+                            "duration_seconds": 5.0,
+                        }],
+                        "duration_seconds": 5.0,
+                    }),
+                    encoding="utf-8",
+                )
+
+            def render(**kwargs):
+                Path(kwargs["output_file"]).write_bytes(b"rendered-mp4")
+                return True
+
+            rejected = MagicMock(
+                accepted=False, score=0.2, rationale="The segment does not depict the Hook."
+            )
+            with (
+                patch.dict(
+                    tm.config.app,
+                    {"solo_stack_mode": True, "solo_stack_presenter_enabled": False},
+                ),
+                patch.dict(os.environ, {"SOLO_STACK_REQUIRE_FINAL_SCENE_QA": "1"}),
+                patch.object(tm.utils, "task_dir", return_value=task_directory),
+                patch.object(tm._render_backend, "combine_videos", side_effect=combine),
+                patch.object(tm._render_backend, "generate_video", side_effect=render),
+                patch.object(
+                    tm.video_qa,
+                    "inspect_rendered_video",
+                    return_value=tm.video_qa.VideoQAReport(True, {}, ()),
+                ),
+                patch.object(tm.visual_verifier, "verifier_configured", return_value=True),
+                patch.object(
+                    tm.visual_verifier, "verify_video_segment", return_value=rejected
+                ),
+                patch.object(tm.task_artifacts, "patch_script_data", return_value=True),
+                patch.object(tm.sm.state, "update_task"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "failed visual relevance"):
+                    tm.generate_final_videos(
+                        task_id="local-scene-qa-rejected",
+                        params=params,
+                        downloaded_videos=[str(task_root / "local-clip.mp4")],
+                        audio_file="audio.mp3",
+                        subtitle_path="",
+                        audio_duration=5,
+                    )
+
     def test_stage_progress_reporter_maps_fraction_into_stage_range(self):
         """
         阶段内 0~1 的完成比例要换算到该阶段占用的进度区间，并保留任务已有的
