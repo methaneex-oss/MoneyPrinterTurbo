@@ -93,3 +93,15 @@ Corrected on this branch:
 **Verification boundary:** the changed source and tests were re-fetched from the branch and confirmed present. The checked-in test files now contain 98 task tests and 15 video-QA tests. These new tests have **not** been executed. No full pytest, Ruff, compileall, Docker E2E, Actions run, live WebUI, production render, independent review or blind test is claimed.
 
 This correction closes the specific unlabelled-segment bypass by source inspection and regression-test authoring. It does not establish overall PR clearance. The current-head Actions runs and status checks remain empty; exact-head independent review and blind testing remain pending.
+
+
+## Historical PR #15 CI failure root-cause recheck
+
+The earlier PR #15 CI failure was also re-examined from the actual GitHub job logs and current branch test source:
+
+- The failing test was `test/services/test_combine_clip_isolation.py::test_concurrent_combinations_own_intermediate_clips`, not a test in `test_video.py`.
+- Both Python 3.11 and 3.13 runs reported 3,755 passed, 127 skipped, and this one failure. The failing assertion expected a decoded colour channel to exceed 200; the observed value was approximately 104.64.
+- The current PR #19 branch retains the regression test but now checks that the intended source colour channel is clearly dominant over the competing channels. Its comment explains the FFmpeg limited-range BT.709 conversion, which makes the absolute >200 threshold non-portable.
+- The implementation also uses unique temporary clip files and per-render FFmpeg concat manifests, preserving isolation between concurrent combinations.
+
+This is a source-level explanation and correction review, **not** a rerun of that test. The exact current PR #19 head still has zero Actions runs/status checks, so the corrected test and the broader suite remain unexecuted at the current head.
