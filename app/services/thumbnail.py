@@ -14,7 +14,6 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-import textwrap
 
 from imageio_ffmpeg import get_ffmpeg_exe
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -196,10 +195,12 @@ def generate_solo_stack_thumbnail(
             handle.flush()
             os.fsync(handle.fileno())
         if Path(temporary_name).stat().st_size > THUMBNAIL_MAX_BYTES:
-            with Image.open(temporary_name) as opened:
-                opened.convert("RGB").save(
-                    temporary_name, format="JPEG", quality=78, optimize=True
-                )
+            compressed = BytesIO()
+            cover.save(compressed, format="JPEG", quality=78, optimize=True)
+            with open(temporary_name, "wb") as handle:
+                handle.write(compressed.getvalue())
+                handle.flush()
+                os.fsync(handle.fileno())
         if Path(temporary_name).stat().st_size > THUMBNAIL_MAX_BYTES:
             raise ThumbnailError("Generated thumbnail exceeds the 2 MiB upload safety limit.")
         os.replace(temporary_name, destination)
