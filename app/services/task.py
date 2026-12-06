@@ -1714,6 +1714,8 @@ def generate_final_videos(
             ):
                 raise ValueError("local recording trim end is invalid")
             if float(trim_start) > 0 or trim_end is not None:
+                if not isinstance(local_material.url, str) or not local_material.url:
+                    raise ValueError("trimmed local recording has no valid source path")
                 expected_trim_ranges[os.path.basename(local_material.url)] = {
                     "start_seconds": float(trim_start),
                     "end_seconds": float(trim_end) if trim_end is not None else None,
