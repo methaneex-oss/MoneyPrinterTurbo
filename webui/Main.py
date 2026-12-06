@@ -677,6 +677,10 @@ def _save_uploaded_local_materials(uploaded_files, *, rights_confirmed=False):
                 "attribution_required": False if rights_confirmed else None,
                 "third_party_rights_review_required": True,
             }
+            scene_label = material.local_scene_label_from_filename(uploaded_file.name)
+            if scene_label:
+                material_info.source_info["search_term"] = scene_label
+                material_info.source_info["scene_assignment"] = "user_supplied_filename"
             materials.append(material_info)
             persisted.append(
                 {
@@ -6939,9 +6943,10 @@ def _render_video_settings(panel, params):
                     uploaded_files or st.session_state.get("local_video_materials")
                 ):
                     st.caption(
-                        "Unlabelled uploads are assigned across the script's expected "
-                        "scenes in upload order. Reorder files to control that default; "
-                        "explicit source scene labels take precedence."
+                        "Optional manual scene mapping: prefix a filename with "
+                        "Scene Name__ (for example Pricing__dashboard.mp4). Unlabelled "
+                        "uploads are distributed across expected scenes in upload order; "
+                        "reorder files to control that default."
                     )
                 if uploaded_files or st.session_state.get("local_video_materials"):
                     st.checkbox(
