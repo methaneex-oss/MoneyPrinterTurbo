@@ -7143,6 +7143,107 @@ def _render_video_settings(panel, params):
                         key="local_video_zoom_amount",
                     )
 
+                    if solo_stack_mode:
+                        st.markdown("#### Manual recording trim")
+                        st.caption(
+                            "Set a source start and optional end time per recording. "
+                            "End time 0 means use the remaining source. An end at or before "
+                            "the start is rejected; values beyond the source duration fail render QA."
+                        )
+                        saved_local_materials = st.session_state.get(
+                            "local_video_materials", []
+                        )
+                        if uploaded_files:
+                            trim_entries = [
+                                {
+                                    "name": str(item.name or f"Recording {index + 1}"),
+                                    "source_info": {},
+                                }
+                                for index, item in enumerate(uploaded_files)
+                            ]
+                        else:
+                            trim_entries = []
+                            for index, item in enumerate(saved_local_materials):
+                                if not isinstance(item, Mapping):
+                                    continue
+                                source_info = item.get("source_info") or {}
+                                if not isinstance(source_info, Mapping):
+                                    source_info = {}
+                                name = (
+                                    source_info.get("original_filename")
+                                    or Path(str(item.get("url") or "")).name
+                                    or f"Recording {index + 1}"
+                                )
+                                trim_entries.append(
+                                    {"name": str(name), "source_info": dict(source_info)}
+                                )
+
+                        trim_ranges = []
+                        trim_invalid = False
+                        for index, entry in enumerate(trim_entries):
+                            name = entry["name"]
+                            source_info = entry["source_info"]
+                            saved_start = source_info.get("trim_start_seconds", 0.0)
+                            saved_end = source_info.get("trim_end_seconds")
+                            if (
+                                isinstance(saved_start, bool)
+                                or not isinstance(saved_start, (int, float))
+                                or not math.isfinite(float(saved_start))
+                            ):
+                                saved_start = 0.0
+                            if (
+                                isinstance(saved_end, bool)
+                                or not isinstance(saved_end, (int, float))
+                                or not math.isfinite(float(saved_end))
+                            ):
+                                saved_end = 0.0
+                            widget_key = hashlib.sha256(
+                                f"{index}:{name}".encode("utf-8")
+                            ).hexdigest()[:12]
+                            with st.expander(f"Trim — {name}", expanded=False):
+                                trim_start = st.number_input(
+                                    "Start time (seconds)",
+                                    min_value=0.0,
+                                    max_value=3600.0,
+                                    step=0.5,
+                                    value=float(saved_start),
+                                    key=f"local_video_trim_start_{widget_key}",
+                                )
+                                trim_end = st.number_input(
+                                    "End time (seconds; 0 = source end)",
+                                    min_value=0.0,
+                                    max_value=3600.0,
+                                    step=0.5,
+                                    value=float(saved_end or 0.0),
+                                    key=f"local_video_trim_end_{widget_key}",
+                                )
+                            if trim_end > 0 and trim_end <= trim_start:
+                                trim_invalid = True
+                                st.error(
+                                    f"{name}: end time must be greater than start time."
+                                )
+                            trim_ranges.append(
+                                {
+                                    "start_seconds": float(trim_start),
+                                    "end_seconds": float(trim_end) if trim_end > 0 else None,
+                                }
+                            )
+                            if not uploaded_files and index < len(saved_local_materials):
+                                saved_entry = saved_local_materials[index]
+                                if isinstance(saved_entry, dict):
+                                    updated_info = dict(saved_entry.get("source_info") or {})
+                                    updated_info["original_filename"] = name
+                                    updated_info["trim_start_seconds"] = float(trim_start)
+                                    updated_info["trim_end_seconds"] = (
+                                        float(trim_end) if trim_end > 0 else None
+                                    )
+                                    saved_entry["source_info"] = updated_info
+
+                        st.session_state["local_video_trim_ranges"] = trim_ranges
+                        st.session_state["local_video_trim_validation_error"] = trim_invalid
+                    else:
+                        st.session_state["local_video_trim_validation_error"] = False
+
             # Solo Stack's hook/verdict/CTA presenter placement depends on the
             # narration order. Keep script-matched media enabled in this mode.
             if solo_stack_mode:
