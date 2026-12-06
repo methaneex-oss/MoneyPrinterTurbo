@@ -87,22 +87,37 @@ def _license_rights_status(license_name: str, license_url: str) -> str:
         or license_port not in (None, 443)
     ):
         return "rights_review_required"
+    # Accept only canonical versioned Creative Commons URLs, not arbitrary
+    # paths on the right host. If the source label includes a version, it must
+    # agree with the URL version.
+    source_version_match = re.search(
+        r"(?<!\d)(1\.0|2\.0|2\.5|3\.0|4\.0)(?!\d)",
+        str(license_name or "").casefold(),
+    )
+    source_version = source_version_match.group(1) if source_version_match else None
+    zero_match = re.fullmatch(r"/publicdomain/zero/(1\.0)/?", license_path)
+    mark_match = re.fullmatch(r"/publicdomain/mark/(1\.0)/?", license_path)
+    by_match = re.fullmatch(
+        r"/licenses/by/(1\.0|2\.0|2\.5|3\.0|4\.0)/?",
+        license_path,
+    )
     is_public_domain_name = (
         bool(re.search(r"\bcc0(?:\s|$)", normalized_name))
         or "public domain" in normalized_name
-    )
-    is_public_domain_url = (
-        license_path.startswith("/publicdomain/zero/")
-        or license_path.startswith("/publicdomain/mark/")
     )
     is_cc_by_name = (
         bool(re.search(r"\bcc by(?:\s|$)", normalized_name))
         or "creative commons attribution" in normalized_name
     )
-    is_cc_by_url = license_path.startswith("/licenses/by/")
+    public_domain_match = zero_match or mark_match
     if (
-        (is_public_domain_name and is_public_domain_url)
-        or (is_cc_by_name and is_cc_by_url)
+        is_public_domain_name
+        and public_domain_match
+        and (source_version is None or source_version == public_domain_match.group(1))
+    ) or (
+        is_cc_by_name
+        and by_match
+        and (source_version is None or source_version == by_match.group(1))
     ):
         return "asset_license_metadata_present"
     return "rights_review_required"
