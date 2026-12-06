@@ -53,6 +53,47 @@ class _FakeVideoDownloadResponse:
         yield self.content_bytes
 
 
+class TestAuthorizedWebCachePolicy(unittest.TestCase):
+    def test_authorized_web_cache_is_versioned_after_license_policy_hardening(self):
+        item = material.MaterialInfo()
+        item.provider = "wikimedia_commons"
+        item.url = "https://upload.wikimedia.org/example.mp4"
+        item.duration = 12
+        item.source_info = {
+            "provider": "wikimedia_commons",
+            "rights_eligible_for_auto_use": True,
+        }
+
+        def search_videos(**kwargs):
+            return [item]
+
+        with (
+            patch.object(
+                material.material_cache,
+                "load_material_search_cache",
+                return_value=None,
+            ) as load_cache,
+            patch.object(material.material_cache, "save_material_search_cache") as save_cache,
+        ):
+            result = material._search_videos_with_cache(
+                provider="authorized_web",
+                search_videos=search_videos,
+                search_term="factory automation",
+                minimum_duration=5,
+                video_aspect=material.VideoAspect.portrait,
+            )
+
+        self.assertEqual(result, [item])
+        self.assertEqual(
+            load_cache.call_args.kwargs["provider"],
+            "authorized_web_rights_v2",
+        )
+        self.assertEqual(
+            save_cache.call_args.kwargs["provider"],
+            "authorized_web_rights_v2",
+        )
+
+
 class TestMaterialTlsVerification(unittest.TestCase):
     def setUp(self):
         self.original_app_config = dict(config.app)
