@@ -303,11 +303,17 @@ def verify_image_scene(
     _validate_scene_request(scene_description, min_score)
     if not verifier_configured():
         raise RuntimeError("Visual verifier is not configured; set SOLO_STACK_VISION_VERIFY=1 and SOLO_STACK_VISION_MODEL.")
+    settings = _vision_settings()
+    if settings is None:
+        raise RuntimeError("No free/local vision route is configured.")
     try:
         payload = _encode_image_file(image_path)
     except Exception as exc:
         logger.warning("could not read image for visual verification: {}: {}", type(exc).__name__, exc)
-        return VisualMatch(False, 0.0, "Image could not be decoded for visual verification.", verifier=os.environ["SOLO_STACK_VISION_MODEL"].strip())
+        return VisualMatch(
+            False, 0.0, "Image could not be decoded for visual verification.",
+            verifier=settings["model"],
+        )
     return _request_scene_verdict([payload], scene_description, min_score=min_score)
 
 def verify_video_segment(
@@ -325,6 +331,9 @@ def verify_video_segment(
             "Visual verifier is not configured; set SOLO_STACK_VISION_VERIFY=1 "
             "and SOLO_STACK_VISION_MODEL."
         )
+    settings = _vision_settings()
+    if settings is None:
+        raise RuntimeError("No free/local vision route is configured.")
     if (
         isinstance(start_seconds, bool)
         or isinstance(end_seconds, bool)
@@ -356,7 +365,7 @@ def verify_video_segment(
         if span <= 0:
             return VisualMatch(
                 False, 0.0, "Final timeline segment contains no sampleable frames.",
-                verifier=os.environ["SOLO_STACK_VISION_MODEL"].strip(),
+                verifier=settings["model"],
             )
         for fraction in (0.1, 0.25, 0.5, 0.75, 0.9):
             position = usable_start + span * fraction
