@@ -2993,6 +2993,169 @@ class TestTaskService(unittest.TestCase):
         self.assertEqual(task["cross_post_state"], tm.const.CROSS_POST_STATE_FAILED)
         self.assertIn("metadata provider unavailable", task["cross_post_error"])
 
+    def test_solo_stack_attribution_block_includes_required_license_credit(self):
+        with tempfile.TemporaryDirectory() as task_directory:
+            (Path(task_directory) / "script.json").write_text(
+                json.dumps({
+                    "material_sources": [
+                        {
+                            "provider": "wikimedia_commons",
+                            "rights_eligible_for_auto_use": True,
+                            "attribution_required": True,
+                            "attribution_text": "Jane Doe",
+                            "license_name": "CC BY 4.0",
+                            "source_page": "https://commons.wikimedia.org/wiki/File:Demo.mp4",
+                            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+                        }
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            with patch.object(tm.utils, "task_dir", return_value=task_directory):
+                block = tm._build_solo_stack_attribution_block("attribution-task")
+
+        self.assertIn("Jane Doe", block)
+        self.assertIn("https://commons.wikimedia.org/wiki/File:Demo.mp4", block)
+        self.assertIn("CC BY 4.0", block)
+        self.assertIn("https://creativecommons.org/licenses/by/4.0/", block)
+
+    def test_solo_stack_attribution_block_includes_user_attested_official_visual_reference(self):
+        with tempfile.TemporaryDirectory() as task_directory:
+            (Path(task_directory) / "script.json").write_text(
+                json.dumps({
+                    "material_sources": [
+                        {
+                            "provider": "official_visual_review",
+                            "rights_status": "user_attested",
+                            "rights_basis": "user_owned",
+                            "rights_reference": "Operator owns this screenshot",
+                            "source_page_url": "https://example.com/product",
+                            "scene_label": "Pricing",
+                        }
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            with patch.object(tm.utils, "task_dir", return_value=task_directory):
+                block = tm._build_solo_stack_attribution_block("official-visual-task")
+
+        self.assertIn("Official visual for Pricing", block)
+        self.assertIn("Operator owns this screenshot", block)
+        self.assertIn("https://example.com/product", block)
+
+    def test_solo_stack_attribution_block_rejects_unverified_media_rights(self):
+        with tempfile.TemporaryDirectory() as task_directory:
+            (Path(task_directory) / "script.json").write_text(
+                json.dumps({
+                    "material_sources": [
+                        {
+                            "provider": "pixabay",
+                            "rights_eligible_for_auto_use": False,
+                            "attribution_required": False,
+                        }
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            with patch.object(tm.utils, "task_dir", return_value=task_directory):
+                with self.assertRaisesRegex(RuntimeError, "not eligible for automatic use"):
+                    tm._build_solo_stack_attribution_block("unverified-rights-task")
+
+    def test_solo_stack_cross_post_adds_required_credit_to_youtube_description(self):
+        state = MemoryState()
+        task_id = "cross-post-attribution"
+        state.update_task(
+            task_id,
+            state=tm.const.TASK_STATE_COMPLETE,
+            progress=100,
+            videos=["final.mp4"],
+            cross_post_state=tm.const.CROSS_POST_STATE_PENDING,
+        )
+        with tempfile.TemporaryDirectory() as task_directory:
+            (Path(task_directory) / "script.json").write_text(
+                json.dumps({
+                    "material_sources": [
+                        {
+                            "provider": "wikimedia_commons",
+                            "rights_eligible_for_auto_use": True,
+                            "attribution_required": True,
+                            "attribution_text": "Jane Doe",
+                            "license_name": "CC BY 4.0",
+                            "source_page": "https://commons.wikimedia.org/wiki/File:Demo.mp4",
+                            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+                        }
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            with (
+                patch.object(tm.sm, "state", state),
+                patch.object(tm.utils, "task_dir", return_value=task_directory),
+                patch.object(
+                    tm.llm,
+                    "generate_social_metadata",
+                    return_value={
+                        "title": "AI software",
+                        "caption": "A sourced product overview.",
+                        "hashtags": ["AI"],
+                    },
+                ),
+                patch.object(
+                    tm.upload_post,
+                    "cross_post_video",
+                    return_value={"success": True, "request_id": "attribution-upload"},
+                ) as cross_post,
+            ):
+                tm._run_cross_post(
+                    task_id,
+                    ("final.mp4",),
+                    "AI software",
+                    "A sourced product overview.",
+                    "en",
+                    ("youtube",),
+                    "private",
+                    upload_account={"solo_stack_mode": True},
+                )
+
+        description = cross_post.call_args.kwargs["youtube_extra"]["youtube_description"]
+        self.assertIn("Sources and required attribution:", description)
+        self.assertIn("Jane Doe", description)
+        self.assertIn("CC BY 4.0", description)
+
+    def test_solo_stack_cross_post_blocks_when_rights_manifest_is_missing(self):
+        state = MemoryState()
+        task_id = "cross-post-missing-rights-manifest"
+        state.update_task(
+            task_id,
+            state=tm.const.TASK_STATE_COMPLETE,
+            progress=100,
+            videos=["final.mp4"],
+            cross_post_state=tm.const.CROSS_POST_STATE_PENDING,
+        )
+        with (
+            tempfile.TemporaryDirectory() as task_directory,
+            patch.object(tm.sm, "state", state),
+            patch.object(tm.utils, "task_dir", return_value=task_directory),
+            patch.object(tm.llm, "generate_social_metadata") as generate_metadata,
+            patch.object(tm.upload_post, "cross_post_video") as cross_post,
+        ):
+            tm._run_cross_post(
+                task_id,
+                ("final.mp4",),
+                "AI software",
+                "A sourced product overview.",
+                "en",
+                ("youtube",),
+                "private",
+                upload_account={"solo_stack_mode": True},
+            )
+
+        generate_metadata.assert_not_called()
+        cross_post.assert_not_called()
+        task = state.get_task(task_id)
+        self.assertEqual(task["cross_post_state"], tm.const.CROSS_POST_STATE_FAILED)
+        self.assertIn("media-rights manifest", task["cross_post_error"])
+
     def test_cross_post_uses_explicit_youtube_synthetic_disclosure_choice(self):
         state = MemoryState()
         state.update_task(
