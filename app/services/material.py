@@ -2355,8 +2355,13 @@ def _search_videos_with_cache(
     缓存，因为现有 provider 接口使用空列表同时表示“没有结果”和“请求失败”；
     在两者尚未拆分为明确结果类型前，宁可下次重试，也不能把临时故障缓存一天。
     """
+    # Rights-policy changes must not reuse 24-hour authorized-web cache entries
+    # created under an older, more permissive licence eligibility rule.
+    cache_provider = (
+        "authorized_web_rights_v2" if provider == "authorized_web" else provider
+    )
     cache_args = {
-        "provider": provider,
+        "provider": cache_provider,
         "search_term": search_term,
         "minimum_duration": minimum_duration,
         "video_aspect": video_aspect,
