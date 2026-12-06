@@ -1289,7 +1289,7 @@ class TestTaskService(unittest.TestCase):
                     tm.video_qa,
                     "inspect_rendered_video",
                     return_value=tm.video_qa.VideoQAReport(True, {}, ()),
-                ),
+                ) as inspect_video_qa,
                 patch.object(tm.visual_verifier, "verifier_configured", return_value=True),
                 patch.object(
                     tm.visual_verifier,
@@ -1309,6 +1309,9 @@ class TestTaskService(unittest.TestCase):
                 )
 
         self.assertEqual(len(final_paths), 1)
+        self.assertTrue(
+            inspect_video_qa.call_args.kwargs["strict_caption_readability"]
+        )
         verify_segment.assert_called_once_with(
             final_paths[0], "Hook", 0.0, 5.0
         )
