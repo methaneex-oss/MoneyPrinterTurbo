@@ -2993,6 +2993,39 @@ class TestTaskService(unittest.TestCase):
         self.assertEqual(task["cross_post_state"], tm.const.CROSS_POST_STATE_FAILED)
         self.assertIn("metadata provider unavailable", task["cross_post_error"])
 
+    def test_cross_post_uses_explicit_youtube_synthetic_disclosure_choice(self):
+        state = MemoryState()
+        state.update_task(
+            "cross-post-synthetic-disclosure",
+            state=tm.const.TASK_STATE_COMPLETE,
+            progress=100,
+            videos=["final.mp4"],
+            cross_post_state=tm.const.CROSS_POST_STATE_PENDING,
+        )
+        with (
+            patch.object(tm.sm, "state", state),
+            patch.object(tm.llm, "generate_social_metadata", return_value={}),
+            patch.object(
+                tm.upload_post,
+                "cross_post_video",
+                return_value={"success": True, "request_id": "synthetic-choice"},
+            ) as cross_post,
+        ):
+            tm._run_cross_post(
+                "cross-post-synthetic-disclosure",
+                ("final.mp4",),
+                "AI software",
+                "A sourced product overview.",
+                "en",
+                ("youtube",),
+                "private",
+                youtube_contains_synthetic_media=True,
+            )
+
+        self.assertTrue(
+            cross_post.call_args.kwargs["youtube_extra"]["containsSyntheticMedia"]
+        )
+
     def test_background_upload_request_id_is_saved_while_polling(self):
         """An interrupted worker must leave the remote upload ID in task state."""
         state = MemoryState()
