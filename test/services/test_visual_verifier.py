@@ -145,7 +145,7 @@ class TestVisualVerifier(unittest.TestCase):
         self.assertTrue(encoded)
         self.assertLess(len(encoded), 20000)
 
-    @patch.object(verifier, "_vision_settings", return_value={
+    @patch.object(visual_verifier, "_vision_settings", return_value={
         "provider_id": "openrouter",
         "base_url": "https://openrouter.ai/api/v1",
         "api_key": "test-key",
@@ -157,15 +157,17 @@ class TestVisualVerifier(unittest.TestCase):
     ):
         create = mock_openai.return_value.chat.completions.create
         create.return_value.choices[0].message.content = (
-            '{"match":true,"confidence":0.99,"rationale":"relevant",'
+            '{"matches_scene":true,"match_score":0.99,"rationale":"relevant",'
             '"observed_subjects":["software interface"],'
             '"authenticity_hint":"screen_recording"}'
         )
-        verifier._request_scene_verdict(
-            ["c2FtcGxl"],
-            "A genuine software pricing page",
-            "",
-        )
+        with patch.dict("os.environ", {"SOLO_STACK_VISION_VERIFY": "1"}):
+            result = visual_verifier._request_scene_verdict(
+                ["c2FtcGxl"],
+                "A genuine software pricing page",
+                min_score=0.65,
+            )
+        self.assertTrue(result.accepted)
         request = create.call_args.kwargs
         provider_policy = request["extra_body"]["provider"]
         self.assertFalse(provider_policy["allow_fallbacks"])
