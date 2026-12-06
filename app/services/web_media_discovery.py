@@ -68,11 +68,37 @@ def _license_restrictions(license_name: str, license_url: str = "") -> list[str]
 
 
 def _license_rights_status(license_name: str, license_url: str) -> str:
+    """Recognize only explicitly supported permissive licenses; unknown is not clearance."""
     if _license_restrictions(license_name, license_url):
         return "license_restrictions_require_review"
-    if license_name.strip() and license_url:
+    normalized_name = re.sub(r"[^a-z0-9]+", " ", str(license_name or "").casefold()).strip()
+    normalized_url = str(license_url or "").casefold()
+    is_public_domain = (
+        "cc0" in normalized_name
+        or "public domain" in normalized_name
+        or "/zero/" in normalized_url
+        or "/publicdomain/mark/" in normalized_url
+    )
+    is_cc_by = (
+        bool(re.search(r"\\bcc by(?:\\s|$)", normalized_name))
+        or "creative commons attribution" in normalized_name
+        or "/licenses/by/" in normalized_url
+    )
+    if license_url and (is_public_domain or is_cc_by):
         return "asset_license_metadata_present"
     return "rights_review_required"
+
+
+def _license_auto_use_eligible(
+    license_name: str, license_url: str, attribution_text: str
+) -> bool:
+    """Require a recognized permissive license and its required attribution data."""
+    if _license_rights_status(license_name, license_url) != "asset_license_metadata_present":
+        return False
+    attribution_required = _attribution_required(license_name, license_url)
+    if attribution_required is False:
+        return True
+    return attribution_required is True and bool(str(attribution_text or "").strip())
 
 
 def _attribution_required(license_name: str, license_url: str = "") -> bool | None:
@@ -195,11 +221,11 @@ def search_videos_wikimedia_commons(
                     _metadata_text(metadata.get("LicenseShortName")),
                     _safe_metadata_url(metadata.get("LicenseUrl")),
                 ),
-                "rights_eligible_for_auto_use": (
-                    _license_rights_status(
-                        _metadata_text(metadata.get("LicenseShortName")),
-                        _safe_metadata_url(metadata.get("LicenseUrl")),
-                    ) == "asset_license_metadata_present"
+                "rights_eligible_for_auto_use": _license_auto_use_eligible(
+                    _metadata_text(metadata.get("LicenseShortName")),
+                    _safe_metadata_url(metadata.get("LicenseUrl")),
+                    _metadata_text(metadata.get("Attribution"))
+                    or _metadata_text(metadata.get("Artist")),
                 ),
                 "source_retrieved_at": _source_retrieved_at(),
                 "third_party_rights_review_required": True,
@@ -320,11 +346,13 @@ def search_videos_internet_archive(
                             item_metadata.get("licenseurl")
                         ),
                     ),
-                    "rights_eligible_for_auto_use": (
-                        _license_rights_status(
-                            _metadata_text(item_metadata.get("license")),
-                            _safe_metadata_url(item_metadata.get("licenseurl")),
-                        ) == "asset_license_metadata_present"
+                    "rights_eligible_for_auto_use": _license_auto_use_eligible(
+                        _metadata_text(item_metadata.get("license")),
+                        _safe_metadata_url(item_metadata.get("licenseurl")),
+                        _metadata_text(
+                            item_metadata.get("creator")
+                            or document.get("creator")
+                        ),
                     ),
                     "source_retrieved_at": _source_retrieved_at(),
                     "third_party_rights_review_required": True,
