@@ -53,6 +53,39 @@ class _FakeVideoDownloadResponse:
         yield self.content_bytes
 
 
+class TestLocalMaterialTrimProvenance(unittest.TestCase):
+    def test_operator_trim_and_original_filename_are_persisted(self):
+        item = SimpleNamespace(
+            provider="local",
+            duration=30,
+            source_info={
+                "original_filename": "Pricing__screen-recording.mp4",
+                "trim_start_seconds": 2.5,
+                "trim_end_seconds": 18.0,
+            },
+        )
+
+        record = material._material_source_record(item, "/storage/local/abc123.mp4")
+
+        self.assertEqual(record["local_file"], "abc123.mp4")
+        self.assertEqual(record["original_filename"], "Pricing__screen-recording.mp4")
+        self.assertEqual(record["trim_start_seconds"], 2.5)
+        self.assertEqual(record["trim_end_seconds"], 18.0)
+
+    def test_invalid_operator_trim_is_rejected(self):
+        item = SimpleNamespace(
+            provider="local",
+            duration=30,
+            source_info={
+                "trim_start_seconds": 8.0,
+                "trim_end_seconds": 4.0,
+            },
+        )
+
+        with self.assertRaisesRegex(ValueError, "trim end"):
+            material._material_source_record(item, "/storage/local/abc123.mp4")
+
+
 class TestAuthorizedWebCachePolicy(unittest.TestCase):
     def test_authorized_web_cache_is_versioned_after_license_policy_hardening(self):
         item = material.MaterialInfo()
