@@ -4,7 +4,7 @@
 **Repository:** `methaneex-oss/MoneyPrinterTurbo`  
 **PR:** #19 (open, draft, unmerged)  
 **Branch:** `feat/solo-stack-verified-production-v1-20261204`  
-**Source HEAD under test:** `aca685e6ec0ddaf755c0300356d7b03d74f0033c`
+**Source HEAD under test:** `fd1842d0245425c923d80376d92906b5c76a3454`
 
 ## Executed isolated harnesses
 
@@ -26,6 +26,20 @@ Two narrow local harnesses were executed in the available Python environment. Bo
 - Command: `pytest -q test_evidence_review.py`
 - Result: **7 passed** in 0.45 seconds.
 - Covered persistence/fingerprints, update-in-place, invalid inputs, stale displayed-trace rejection with byte-preservation, changed-trace reassessment, 12-thread concurrent updates, and corrupt-ledger preservation.
+
+### Additional isolated visual-pipeline harnesses
+
+Three more focused harnesses were run using locally assembled copies of the current implementation logic and corresponding checked-in test cases:
+
+- Presenter renderer/overlay: **15 passed**. Pillow rendering, deterministic frames, expressions/actions/wardrobes, alpha compositing, fade behavior and placement heuristics. MoviePy was available locally.
+- Technical video QA: **14 passed**. SRT parsing, scene coverage, audio/subtitle alignment logic, stream/duration/resolution checks and fail-closed QA branches. FFmpeg/ffprobe and ASR were mocked.
+- Scene visual verifier: **21 passed**. Verdict parsing, strict score validation, local/OpenRouter route policy, zero-price/no-fallback request options, image encoding and segment-bound validation. OpenAI and provider calls were mocked; a minimal route-policy stub was used.
+
+Total isolated harness results: **85 passed** across the five bounded code paths (28 Upload-Post + 7 evidence ledger + 15 presenter + 14 technical QA + 21 visual verifier). The latter three harnesses used locally assembled/condensed module copies and minimal stubs; they are smoke evidence, not execution of the checked-in project test files or full app integration.
+
+### Test defect found and corrected
+
+Static inspection of the checked-in `test/services/test_visual_verifier.py` found an undefined `verifier` alias in the OpenRouter request test, a mismatched verdict JSON schema, a missing explicit verifier opt-in and an invalid positional argument for a keyword-only parameter. Corrected the test to use `visual_verifier`, the actual `matches_scene/match_score` response schema, explicit opt-in, and `min_score=0.65`. The corrected checked-in test file was re-fetched at exact HEAD `fd1842d0245425c923d80376d92906b5c76a3454`; the alias defect is absent. The 21-case harness passed after the correction, but the checked-in test module has not been executed in the full repository environment.
 
 ## What these results do and do not establish
 
