@@ -222,7 +222,7 @@ class TestTaskService(unittest.TestCase):
                     "url": str(Path(directory) / f"clip-{index}.mp4"),
                     "duration": 4,
                     "source_info": (
-                        {"search_term": "Operator-selected scene"}
+                        {"search_term": "Operator-selected scene", "scene_assignment": "user_supplied_filename"}
                         if index == 1 else {}
                     ),
                 })()
@@ -245,7 +245,10 @@ class TestTaskService(unittest.TestCase):
             records[0]["scene_assignment"],
             "ordered_upload_distribution",
         )
-        self.assertNotIn("scene_assignment", records[1])
+        self.assertEqual(
+            records[1]["scene_assignment"],
+            "user_supplied_filename",
+        )
         self.assertEqual(
             records[2]["scene_assignment"],
             "ordered_upload_distribution",
