@@ -1606,7 +1606,12 @@ def _get_material_source_trim_ranges(
         if not isinstance(record, dict):
             continue
         local_file = record.get("local_file")
-        if not isinstance(local_file, str) or not local_file:
+        if (
+            record.get("provider") != "local"
+            or record.get("rights_status") != "user_confirmed"
+            or not isinstance(local_file, str)
+            or not local_file
+        ):
             continue
         if "trim_start_seconds" not in record and "trim_end_seconds" not in record:
             continue
