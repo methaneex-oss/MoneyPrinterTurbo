@@ -335,3 +335,15 @@ A UI lifecycle review found that the evidence-review form's Streamlit widget key
 Corrected webui/Main.py so the widget identity also includes the SHA-256 of the exact trace byte snapshot already parsed by the UI. A changed trace therefore receives a new widget key and cannot inherit the previous trace's selectbox state.
 
 **Verification boundary:** the changed source was fetched and inspected at the exact PR head after the commit. This is a source-level lifecycle correction; no Streamlit session or UI automation was executed. No new test is claimed. Existing repository tests, Ruff, compileall, CI, Docker, real topic-to-video render, independent review and blind testing remain unexecuted/unverified. PR #19 remains draft and unmerged.
+
+### Builder correction — reject evidence-review submissions against changed traces (2026-12-06)
+
+A second lifecycle review found a save-time race: the operator could display trace snapshot A, the task trace could change to snapshot B before form submission, and the service could then reread B and save the operator's assessment under B's fingerprint. The previous widget-key correction prevents stale selectbox state after a rerun, but cannot protect a submission made before that rerun.
+
+Corrected:
+- record_script_evidence_review() accepts the SHA-256 of the trace snapshot displayed by the UI and compares it with the bytes read at submission time.
+- The WebUI passes the same current_trace_sha256 calculated from the exact bytes it parsed and displayed.
+- If the trace changed between display and submission, the service rejects the assessment and asks the operator to reload/review the current trace.
+- Added a regression test that mutates the trace after capturing the displayed fingerprint and asserts the stale submission is rejected without creating a ledger.
+
+**Verification boundary:** source and test changes were fetched at the exact branch head for inspection. The new regression is authored, not executed. No Streamlit session, repository test suite, Ruff, compileall, CI, Docker run or real Solo Stack production render is claimed. Independent review and blind fresh testing remain pending; PR #19 remains draft/unmerged.
