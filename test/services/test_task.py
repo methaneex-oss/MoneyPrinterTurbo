@@ -153,6 +153,32 @@ class TestSoloStackThumbnailPipeline(unittest.TestCase):
             str(second),
         )
 
+    def test_cross_post_worker_rechecks_thumbnail_after_queueing(self):
+        upload = MagicMock()
+        with (
+            patch.object(tm, "_patch_cross_post_state", return_value=True),
+            patch.object(tm, "_record_cross_post_failure") as record_failure,
+            patch.object(tm.upload_post, "cross_post_video", upload),
+        ):
+            tm._run_cross_post(
+                "task-thumb-deleted",
+                ("/tmp/final-1.mp4",),
+                "AI software",
+                "Evidence-led overview.",
+                "en",
+                ("youtube",),
+                "private",
+                False,
+                False,
+                {"solo_stack_mode": False},
+                ("/tmp/thumbnail-deleted-after-queue.jpg",),
+                True,
+            )
+
+        upload.assert_not_called()
+        record_failure.assert_called_once()
+        self.assertIn("required generated thumbnail is missing", str(record_failure.call_args.args[1]))
+
     def test_schedule_cross_post_rejects_missing_required_thumbnail_before_queueing(self):
         slots = MagicMock()
         executor = MagicMock()
