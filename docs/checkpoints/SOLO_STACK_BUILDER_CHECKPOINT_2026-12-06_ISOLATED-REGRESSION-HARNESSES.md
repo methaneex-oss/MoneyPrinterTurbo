@@ -82,6 +82,19 @@ All eight isolated harnesses were rerun sequentially after the visual-verifier f
 
 One Pillow deprecation warning was emitted by a presenter test using `Image.getdata()`; no harness failed. These remain isolated copied/condensed implementations and focused test cases, not full repository test runs.
 
+### Integrated local-render scenario smoke
+
+A second integration harness exercised the extracted local-render task flow with actual MoviePy/FFmpeg encoding and the real technical-QA implementation. Each scenario generated a **540×960 (9:16), 3-second H.264/AAC MP4** from a synthetic local clip, added the presenter overlay and a generated test tone, then ran ffprobe/full-decode/audio-level/duration/resolution QA. The final scene verifier itself was mocked.
+
+| Scenario | Result |
+|---|---|
+| Solo Stack local scene with timeline and accepted verifier | PASS |
+| Required timeline manifest missing | BLOCKED_AS_EXPECTED |
+| Visual verifier rejects final segment | BLOCKED_AS_EXPECTED |
+| Ordinary local render with Solo Stack disabled | PASS |
+
+The failure cases persisted a failed QA record and stopped the task; ordinary local mode remained unaffected. This exercises the extracted task control flow with a stubbed render backend and app state, not the full checked-in task module. The footage and audio are synthetic; the visual verifier is mocked. It is not genuine topic-to-video production acceptance.
+
 ## What these results do and do not establish
 
 These results provide executed evidence for two isolated code paths. They do **not** establish:
