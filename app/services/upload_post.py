@@ -171,7 +171,7 @@ class UploadPostService:
         return config.app.get("upload_post_youtube_made_for_kids", False)
 
     @property
-    def youtube_contains_synthetic_media(self) -> bool:
+    def youtube_contains_synthetic_media(self) -> bool | None:
         """Return the configured YouTube altered/synthetic-content declaration."""
         return self._account_setting("upload_post_youtube_contains_synthetic_media", None)
 
