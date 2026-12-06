@@ -2778,20 +2778,27 @@ def _render_generation_task_snapshot(task_id, task):
         for index, record in enumerate(thumbnail_records):
             if not isinstance(record, Mapping):
                 continue
+            video_index = record.get("video_index")
+            if (
+                isinstance(video_index, bool)
+                or not isinstance(video_index, int)
+                or video_index < 1
+            ):
+                video_index = index + 1
             thumbnail_path = record.get("path")
             if not isinstance(thumbnail_path, str) or not os.path.isfile(thumbnail_path):
-                st.warning(f"Thumbnail {index + 1} is unavailable.")
+                st.warning(f"Thumbnail for video {video_index} is unavailable.")
                 continue
             st.image(
                 thumbnail_path,
-                caption=f"Generated from the finished video — thumbnail {index + 1}",
+                caption=f"Generated from video {video_index}",
                 use_container_width=True,
             )
             with open(thumbnail_path, "rb") as thumbnail_file:
                 st.download_button(
-                    f"Download thumbnail {index + 1}",
+                    f"Download thumbnail for video {video_index}",
                     data=thumbnail_file,
-                    file_name=f"solo-stack-thumbnail-{index + 1}.jpg",
+                    file_name=f"solo-stack-thumbnail-{video_index}.jpg",
                     mime="image/jpeg",
                     key=f"download_solo_stack_thumbnail_{task_id}_{index}",
                     on_click="ignore",
