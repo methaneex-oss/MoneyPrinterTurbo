@@ -2542,7 +2542,7 @@ def _schedule_cross_post(
         any(platform.startswith("youtube") for platform in platforms)
         and not isinstance(youtube_contains_synthetic_media, bool)
     ):
-        error = "YouTube synthetic-content disclosure setting must be a boolean; publishing was skipped."
+        error = "Choose Yes or No for YouTube's realistic synthetic-content disclosure before publishing."
         _patch_cross_post_state(
             task_id,
             cross_post_state=const.CROSS_POST_STATE_FAILED,
