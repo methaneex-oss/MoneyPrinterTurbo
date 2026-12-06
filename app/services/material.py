@@ -163,6 +163,18 @@ def local_scene_label_from_filename(filename: str | None) -> str | None:
     return label
 
 
+def apply_local_scene_label(item: MaterialInfo, filename: str | None) -> MaterialInfo:
+    """Attach an explicit filename-derived scene label to a local upload."""
+    scene_label = local_scene_label_from_filename(filename)
+    if not scene_label:
+        return item
+    source = dict(item.source_info) if isinstance(item.source_info, dict) else {}
+    source["search_term"] = scene_label
+    source["scene_assignment"] = "user_supplied_filename"
+    item.source_info = source
+    return item
+
+
 def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, Any]:
     """
     为成功下载的素材生成轻量来源记录。
