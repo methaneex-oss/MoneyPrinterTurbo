@@ -47,6 +47,17 @@ Total isolated harness results: **111 passed** across eight bounded code paths (
 
 Static inspection of the checked-in `test/services/test_visual_verifier.py` found an undefined `verifier` alias in the OpenRouter request test, a mismatched verdict JSON schema, a missing explicit verifier opt-in and an invalid positional argument for a keyword-only parameter. Corrected the test to use `visual_verifier`, the actual `matches_scene/match_score` response schema, explicit opt-in, and `min_score=0.65`. The corrected checked-in test file was re-fetched at exact HEAD `fd1842d0245425c923d80376d92906b5c76a3454`; the alias defect is absent. The 21-case harness passed after the correction, but the checked-in test module has not been executed in the full repository environment.
 
+### Real MP4 renderer/technical-QA smoke
+
+A short local MP4 was rendered using the copied presenter overlay implementation, then muxed with a generated test tone using FFmpeg. The resulting **1080×1920, 3-second H.264/AAC MP4** was inspected by the local technical-QA implementation.
+
+- FFmpeg encode and audio mux completed.
+- Full decode passed.
+- Video/audio streams, codecs, resolution, duration and audio levels were detected.
+- Technical QA result: `passed=True`, no errors.
+
+This is a real encoded MP4 and a useful renderer/QA smoke, but its background was a synthetic solid-color test frame and its audio was a generated tone. It is **not** a topic-to-video production render, genuine product footage, natural narration, scene relevance review, or acceptance evidence for the full Solo Stack pipeline.
+
 ## What these results do and do not establish
 
 These results provide executed evidence for two isolated code paths. They do **not** establish:
