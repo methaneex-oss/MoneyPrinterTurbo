@@ -6960,6 +6960,7 @@ def _render_script_settings(panel, params):
 def _render_video_settings(panel, params):
     """渲染视频设置并返回本次选择的本地素材。"""
     uploaded_files = []
+    st.session_state["local_video_trim_validation_error"] = False
     with panel:
         with st.container(border=True):
             st.write(tr("Video Settings"))
