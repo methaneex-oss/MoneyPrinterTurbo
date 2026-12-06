@@ -517,6 +517,24 @@ class TestUploadPostYouTubePayload(unittest.TestCase):
     @patch("builtins.open", mock_open(read_data=b"fake"))
     @patch("app.services.upload_post.requests.get")
     @patch("app.services.upload_post.requests.post")
+    def test_solo_stack_blocks_malformed_monthly_quota_values(
+        self, mock_post, mock_get, _exists
+    ):
+        response = self._account_response(remaining=5)
+        response.json.return_value["api_usage"]["remaining"] = "5"
+        mock_get.return_value = response
+
+        result = UploadPostService().upload_video("/fake/v.mp4", "Title")
+
+        self.assertFalse(result["success"])
+        self.assertIn("monthly quota data is invalid", result["error"])
+        mock_post.assert_not_called()
+
+    @patch("app.services.upload_post.config.app", {**_CONFIG_BASE, "solo_stack_mode": True})
+    @patch("app.services.upload_post.os.path.exists", return_value=True)
+    @patch("builtins.open", mock_open(read_data=b"fake"))
+    @patch("app.services.upload_post.requests.get")
+    @patch("app.services.upload_post.requests.post")
     def test_solo_stack_blocks_when_account_quota_cannot_be_verified(
         self, mock_post, mock_get, _exists
     ):
