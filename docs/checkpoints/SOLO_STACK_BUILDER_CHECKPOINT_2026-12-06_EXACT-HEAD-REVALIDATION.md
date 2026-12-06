@@ -304,3 +304,32 @@ A final review tightened the CC metadata gate again. Matching only the Creative 
 - An isolated nine-case helper check returned the expected classifications for canonical CC BY, mismatched versions, arbitrary paths, NC/SA restrictions, CC0, Public Domain Mark and malformed URL ports. This is not execution of the checked-in test module.
 
 **Current code/test HEAD before this checkpoint refresh:** `f0c5621ac1bc7c1aa0f27fe6293a03b829343b55`.
+
+
+## Solo Stack thumbnail generation and YouTube packaging
+
+Implemented a bounded first version of the missing v1 thumbnail workflow:
+
+- New `app/services/thumbnail.py` extracts a real frame from the finished MP4 using the installed FFmpeg binary and produces a 1080×1920 JPEG cover.
+- The cover preserves the real video frame as its background. It adds only a small Solo Stack brand label and an operator-configurable headline; it does not fabricate product screenshots or product-interface imagery.
+- The WebUI exposes thumbnail enable/disable, headline text and frame offset settings. Blank headline uses the video subject.
+- Each generated cover records source-video SHA-256, thumbnail SHA-256, source path, headline, frame offset, dimensions, size, renderer version and timestamp.
+- Provenance must persist to the task's `script.json`; a failed provenance write clears the publishable thumbnail paths.
+- Completed task UI previews and offers a download for each thumbnail.
+- YouTube cross-post jobs carry the matching thumbnail path per final video. Required missing thumbnails block queue admission and are rechecked in the worker.
+- Upload-Post sends the image as multipart `thumbnail`, after local extension/existence/size validation. The implementation uses a conservative 2 MiB maximum. Upload-Post documents the multipart thumbnail field and 1080×1920 Shorts recommendation at https://docs.upload-post.com/api/upload-video/ and https://docs.upload-post.com/api/youtube-thumbnail/.
+- Added thumbnail generation, task-pipeline, worker-propagation, upload-payload, size and failure-path tests.
+
+The WebUI failed-task result branch also had a pre-existing duplicate/mis-indented research-render block. It was corrected so the failed state renders research/logs and returns within the failed-state branch. This source defect was found during the current self-review; it had existed before the thumbnail changes.
+
+### Current authored regression inventory
+
+At code/test HEAD `57a4a72c31308cf477a7fd73a8243a880876f421`:
+- `test/services/test_task.py`: 114 test methods.
+- `test/services/test_video_qa.py`: 17 test methods.
+- `test/services/test_web_media_discovery.py`: 11 test methods.
+- `test/services/test_material.py`: 89 test methods.
+- `test/services/test_upload_post.py`: 35 test methods.
+- `test/services/test_thumbnail.py`: 4 test methods.
+
+Total authored test methods in these six modules: 270. This is not a passing-test count. No repository test suite, Ruff, compileall, Docker build/E2E or production render has run at this exact HEAD.
