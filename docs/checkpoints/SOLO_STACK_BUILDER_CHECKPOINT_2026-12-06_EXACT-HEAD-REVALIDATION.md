@@ -291,3 +291,16 @@ At code/test HEAD `8bc0bd7226f2b9acd7812f872446b4c70b84cc80`:
 These counts do not represent executed or passing tests.
 
 No Actions run or commit status was returned for this exact code/test HEAD. The checked-in test modules, Ruff, compileall, Docker build/E2E and WebUI runtime remain unexecuted in this session. The current connector exposes no workflow-dispatch action; do not report the added workflow trigger as a successful run.
+
+
+## Licence-gate version binding correction
+
+A final review tightened the CC metadata gate again. Matching only the Creative Commons hostname and a broad URL prefix could still accept a non-canonical path or a source label whose version disagreed with the URL.
+
+- Auto-use now requires exact versioned URL paths for supported CC BY versions (1.0, 2.0, 2.5, 3.0, 4.0), CC0 1.0 or Public Domain Mark 1.0.
+- If the licence label contains a version, it must match the version in the URL.
+- Arbitrary paths, non-canonical versions and mismatched label/URL versions remain ineligible.
+- Regression assertions cover mismatched CC BY versions and non-canonical paths.
+- An isolated nine-case helper check returned the expected classifications for canonical CC BY, mismatched versions, arbitrary paths, NC/SA restrictions, CC0, Public Domain Mark and malformed URL ports. This is not execution of the checked-in test module.
+
+**Current code/test HEAD before this checkpoint refresh:** `f0c5621ac1bc7c1aa0f27fe6293a03b829343b55`.
