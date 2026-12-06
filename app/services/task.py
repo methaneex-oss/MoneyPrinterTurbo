@@ -1831,6 +1831,7 @@ def generate_final_videos(
                 elif (
                     missing_scenes
                     or scene_timeline.get("unexpected_scenes")
+                    or scene_timeline.get("scene_order_matches") is False
                     or scene_timeline.get("unlabelled_segments")
                 ):
                     scene_timeline["status"] = "failed"
@@ -1859,6 +1860,11 @@ def generate_final_videos(
             scene_errors.append(
                 "final timeline contains scene label(s) outside the script: "
                 + ", ".join(scene_timeline["unexpected_scenes"])
+            )
+        if scene_timeline.get("scene_order_matches") is False:
+            scene_errors.append(
+                "final timeline scene order does not match the script: "
+                + " -> ".join(scene_timeline.get("present_scene_order", []))
             )
         if scene_timeline.get("unlabelled_segments"):
             scene_errors.append(
