@@ -3000,6 +3000,7 @@ class TestTaskService(unittest.TestCase):
                     "material_sources": [
                         {
                             "provider": "wikimedia_commons",
+                            "local_file": "ccby.mp4",
                             "rights_eligible_for_auto_use": True,
                             "attribution_required": True,
                             "attribution_text": "Jane Doe",
@@ -3011,8 +3012,15 @@ class TestTaskService(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
+            final_video = Path(task_directory) / "final.mp4"
+            Path(f"{final_video}.timeline.json").write_text(
+                json.dumps({"segments": [{"source_file": str(Path(task_directory) / "ccby.mp4") }]}),
+                encoding="utf-8",
+            )
             with patch.object(tm.utils, "task_dir", return_value=task_directory):
-                block = tm._build_solo_stack_attribution_block("attribution-task")
+                block = tm._build_solo_stack_attribution_block(
+                    "attribution-task", [str(final_video)]
+                )
 
         self.assertIn("Jane Doe", block)
         self.assertIn("https://commons.wikimedia.org/wiki/File:Demo.mp4", block)
@@ -3026,6 +3034,7 @@ class TestTaskService(unittest.TestCase):
                     "material_sources": [
                         {
                             "provider": "official_visual_review",
+                            "local_file": "official.mp4",
                             "rights_status": "user_attested",
                             "rights_basis": "user_owned",
                             "rights_reference": "Operator owns this screenshot",
@@ -3036,8 +3045,15 @@ class TestTaskService(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
+            final_video = Path(task_directory) / "final.mp4"
+            Path(f"{final_video}.timeline.json").write_text(
+                json.dumps({"segments": [{"source_file": str(Path(task_directory) / "official.mp4") }]}),
+                encoding="utf-8",
+            )
             with patch.object(tm.utils, "task_dir", return_value=task_directory):
-                block = tm._build_solo_stack_attribution_block("official-visual-task")
+                block = tm._build_solo_stack_attribution_block(
+                    "official-visual-task", [str(final_video)]
+                )
 
         self.assertIn("Official visual for Pricing", block)
         self.assertIn("Operator owns this screenshot", block)
@@ -3050,6 +3066,7 @@ class TestTaskService(unittest.TestCase):
                     "material_sources": [
                         {
                             "provider": "pixabay",
+                            "local_file": "unverified.mp4",
                             "rights_eligible_for_auto_use": False,
                             "attribution_required": False,
                         }
@@ -3057,9 +3074,16 @@ class TestTaskService(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
+            final_video = Path(task_directory) / "final.mp4"
+            Path(f"{final_video}.timeline.json").write_text(
+                json.dumps({"segments": [{"source_file": str(Path(task_directory) / "unverified.mp4") }]}),
+                encoding="utf-8",
+            )
             with patch.object(tm.utils, "task_dir", return_value=task_directory):
                 with self.assertRaisesRegex(RuntimeError, "not eligible for automatic use"):
-                    tm._build_solo_stack_attribution_block("unverified-rights-task")
+                    tm._build_solo_stack_attribution_block(
+                        "unverified-rights-task", [str(final_video)]
+                    )
 
     def test_solo_stack_cross_post_adds_required_credit_to_youtube_description(self):
         state = MemoryState()
@@ -3077,6 +3101,7 @@ class TestTaskService(unittest.TestCase):
                     "material_sources": [
                         {
                             "provider": "wikimedia_commons",
+                            "local_file": "ccby.mp4",
                             "rights_eligible_for_auto_use": True,
                             "attribution_required": True,
                             "attribution_text": "Jane Doe",
@@ -3086,6 +3111,11 @@ class TestTaskService(unittest.TestCase):
                         }
                     ]
                 }),
+                encoding="utf-8",
+            )
+            final_video = Path(task_directory) / "final.mp4"
+            Path(f"{final_video}.timeline.json").write_text(
+                json.dumps({"segments": [{"source_file": str(Path(task_directory) / "ccby.mp4") }]}),
                 encoding="utf-8",
             )
             with (
@@ -3108,7 +3138,7 @@ class TestTaskService(unittest.TestCase):
             ):
                 tm._run_cross_post(
                     task_id,
-                    ("final.mp4",),
+                    (str(final_video),),
                     "AI software",
                     "A sourced product overview.",
                     "en",
@@ -3121,6 +3151,37 @@ class TestTaskService(unittest.TestCase):
         self.assertIn("Sources and required attribution:", description)
         self.assertIn("Jane Doe", description)
         self.assertIn("CC BY 4.0", description)
+
+    def test_solo_stack_attribution_block_rejects_timeline_source_without_rights_record(self):
+        with tempfile.TemporaryDirectory() as task_directory:
+            (Path(task_directory) / "script.json").write_text(
+                json.dumps({
+                    "material_sources": [
+                        {
+                            "provider": "local",
+                            "local_file": "recorded-demo.mp4",
+                            "rights_eligible_for_auto_use": True,
+                            "attribution_required": False,
+                        }
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            final_video = Path(task_directory) / "final.mp4"
+            Path(f"{final_video}.timeline.json").write_text(
+                json.dumps({
+                    "segments": [
+                        {"source_file": str(Path(task_directory) / "recorded-demo.mp4")},
+                        {"source_file": str(Path(task_directory) / "untracked-clip.mp4")},
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            with patch.object(tm.utils, "task_dir", return_value=task_directory):
+                with self.assertRaisesRegex(RuntimeError, "missing source-rights records"):
+                    tm._build_solo_stack_attribution_block(
+                        "missing-source-rights-task", [str(final_video)]
+                    )
 
     def test_solo_stack_cross_post_blocks_when_rights_manifest_is_missing(self):
         state = MemoryState()
