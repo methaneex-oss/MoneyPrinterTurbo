@@ -677,10 +677,7 @@ def _save_uploaded_local_materials(uploaded_files, *, rights_confirmed=False):
                 "attribution_required": False if rights_confirmed else None,
                 "third_party_rights_review_required": True,
             }
-            scene_label = material.local_scene_label_from_filename(uploaded_file.name)
-            if scene_label:
-                material_info.source_info["search_term"] = scene_label
-                material_info.source_info["scene_assignment"] = "user_supplied_filename"
+            material.apply_local_scene_label(material_info, uploaded_file.name)
             materials.append(material_info)
             persisted.append(
                 {
