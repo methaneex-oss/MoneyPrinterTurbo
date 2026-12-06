@@ -111,6 +111,30 @@ class TestScriptEvidenceReview(unittest.TestCase):
                     verdict="supports_paragraph", rationale=" ",
                 )
 
+    def test_rejects_review_when_trace_changed_after_ui_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trace_path = self._trace_file(directory)
+            displayed_trace_sha256 = hashlib.sha256(trace_path.read_bytes()).hexdigest()
+            trace = json.loads(trace_path.read_text(encoding="utf-8"))
+            trace["paragraphs"][0]["paragraph_text"] = (
+                "The Pro plan includes ten projects and shared workspaces."
+            )
+            trace_path.write_text(json.dumps(trace), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "changed after it was displayed"):
+                record_script_evidence_review(
+                    trace_path,
+                    1,
+                    "claim-pro-1",
+                    verdict="supports_paragraph",
+                    rationale="The displayed source appeared to support this statement.",
+                    expected_trace_sha256=displayed_trace_sha256,
+                )
+
+            self.assertFalse(
+                (Path(directory) / "script_evidence_review.json").exists()
+            )
+
     def test_changed_trace_refreshes_fingerprints_for_reassessment(self):
         with tempfile.TemporaryDirectory() as directory:
             trace_path = self._trace_file(directory)
