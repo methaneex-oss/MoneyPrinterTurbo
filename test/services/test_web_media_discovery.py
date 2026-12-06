@@ -42,6 +42,36 @@ class TestAuthorizedWebMediaDiscovery(unittest.TestCase):
             ["noncommercial"],
         )
 
+    def test_auto_use_requires_recognized_license_and_required_attribution(self):
+        self.assertFalse(
+            discovery._license_auto_use_eligible(
+                "Unspecified free license",
+                "https://example.org/license",
+                "Creator Name",
+            )
+        )
+        self.assertFalse(
+            discovery._license_auto_use_eligible(
+                "CC BY 4.0",
+                "https://creativecommons.org/licenses/by/4.0/",
+                "",
+            )
+        )
+        self.assertTrue(
+            discovery._license_auto_use_eligible(
+                "CC BY 4.0",
+                "https://creativecommons.org/licenses/by/4.0/",
+                "Creator Name",
+            )
+        )
+        self.assertTrue(
+            discovery._license_auto_use_eligible(
+                "CC0 1.0",
+                "https://creativecommons.org/publicdomain/zero/1.0/",
+                "",
+            )
+        )
+
     def test_duration_parser(self):
         self.assertEqual(discovery._duration_seconds("0:00:12.500"), 12.5)
         self.assertEqual(discovery._duration_seconds("1:02:03"), 3723)
