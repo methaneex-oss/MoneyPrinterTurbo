@@ -254,6 +254,41 @@ class TestTaskService(unittest.TestCase):
             "ordered_upload_distribution",
         )
 
+    def test_user_scene_label_overrides_prior_upload_order_assignment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "script.json").write_text(
+                json.dumps({
+                    "expected_visual_scenes": ["Hook", "Pricing"],
+                    "material_sources": [{
+                        "provider": "local",
+                        "local_file": "clip-0.mp4",
+                        "search_term": "Hook",
+                        "scene_assignment": "ordered_upload_distribution",
+                    }],
+                }),
+                encoding="utf-8",
+            )
+            local_material = type("LocalMaterial", (), {
+                "provider": "local",
+                "url": str(Path(directory) / "clip-0.mp4"),
+                "duration": 4,
+                "source_info": {
+                    "search_term": "Pricing",
+                    "scene_assignment": "user_supplied_filename",
+                },
+            })()
+            with (
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(tm.material, "_persist_material_sources") as persist,
+            ):
+                tm._append_local_material_source_records(
+                    "local-scene-manual-override", [local_material]
+                )
+
+        record = persist.call_args.args[1][0]
+        self.assertEqual(record["search_term"], "Pricing")
+        self.assertEqual(record["scene_assignment"], "user_supplied_filename")
+
     def test_approved_official_visual_can_supply_local_material_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             self._write_operator_approved_visual_task(directory)
