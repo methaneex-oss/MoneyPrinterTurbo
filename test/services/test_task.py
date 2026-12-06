@@ -72,6 +72,40 @@ class TestSoloStackThumbnailPipeline(unittest.TestCase):
         self.assertEqual(warnings, [])
         self.assertEqual(generated[0][2:], ("Custom headline", 2.5))
         self.assertEqual(persist.call_args.kwargs["solo_stack_thumbnails"], records)
+        self.assertEqual([record["video_index"] for record in records], [1, 2])
+
+    def test_thumbnail_records_preserve_video_index_when_an_earlier_generation_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch.dict(
+                    tm.config.app,
+                    {"solo_stack_mode": True, "solo_stack_thumbnail_enabled": True},
+                ),
+                patch.object(tm.utils, "task_dir", return_value=directory),
+                patch.object(
+                    tm.thumbnail,
+                    "generate_solo_stack_thumbnail",
+                    side_effect=[
+                        RuntimeError("frame extraction failed"),
+                        {
+                            "path": "/tmp/cover-2.jpg",
+                            "source_video": "/tmp/final-2.mp4",
+                            "thumbnail_sha256": "sha-2",
+                        },
+                    ],
+                ),
+                patch.object(tm.task_artifacts, "patch_script_data", return_value=True),
+            ):
+                paths, records, warnings = tm._generate_solo_stack_thumbnails(
+                    "task-thumb-partial",
+                    ["/tmp/final-1.mp4", "/tmp/final-2.mp4"],
+                    "Topic headline",
+                )
+
+        self.assertEqual(paths, [None, "/tmp/cover-2.jpg"])
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["video_index"], 2)
+        self.assertTrue(any("thumbnail 1 could not be generated" in item for item in warnings))
 
     def test_thumbnail_provenance_failure_blocks_thumbnail_paths(self):
         with tempfile.TemporaryDirectory() as directory:
