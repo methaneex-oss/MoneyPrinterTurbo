@@ -647,23 +647,51 @@ def _build_uploaded_file_path(uploaded_file, target_dir, allowed_extensions, pre
     return file_path
 
 
-def _save_uploaded_local_materials(uploaded_files, *, rights_confirmed=False):
+def _save_uploaded_local_materials(
+    uploaded_files,
+    *,
+    rights_confirmed=False,
+    trim_ranges=None,
+):
     """Validate a WebUI material batch and undo earlier files on failure."""
     local_videos_dir = utils.storage_dir("local_videos", create=True)
     materials = []
     persisted = []
     saved_paths = []
     try:
-        for uploaded_file in uploaded_files:
+        trim_ranges = trim_ranges if isinstance(trim_ranges, list) else []
+        for index, uploaded_file in enumerate(uploaded_files):
             stored_name = material_upload_service.save_material_upload(
                 uploaded_file.name, uploaded_file
             )
             file_path = os.path.join(local_videos_dir, stored_name)
             saved_paths.append(file_path)
+            trim = trim_ranges[index] if index < len(trim_ranges) else {}
+            if not isinstance(trim, dict):
+                trim = {}
+            trim_start = trim.get("start_seconds", 0.0)
+            trim_end = trim.get("end_seconds")
+            if (
+                isinstance(trim_start, bool)
+                or not isinstance(trim_start, (int, float))
+                or not math.isfinite(float(trim_start))
+                or float(trim_start) < 0
+            ):
+                raise ValueError("recording trim start must be finite and non-negative")
+            if trim_end is not None and (
+                isinstance(trim_end, bool)
+                or not isinstance(trim_end, (int, float))
+                or not math.isfinite(float(trim_end))
+                or float(trim_end) <= float(trim_start)
+            ):
+                raise ValueError("recording trim end must be greater than trim start")
             material_info = MaterialInfo()
             material_info.provider = "local"
             material_info.url = file_path
             material_info.source_info = {
+                "original_filename": os.path.basename(str(uploaded_file.name or ""))[:255],
+                "trim_start_seconds": float(trim_start),
+                "trim_end_seconds": float(trim_end) if trim_end is not None else None,
                 "provider": "local",
                 "license_name": (
                     "User-owned or permission-confirmed material"
